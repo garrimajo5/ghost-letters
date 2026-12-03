@@ -162,6 +162,8 @@ public sealed class LobbyService(
     public async Task<LobbyDto> AddBotAsync(Guid lobbyId, Guid hostId, CancellationToken ct, Guid? botId = null)
     {
         var lobby = await RequireHostAsync(lobbyId, hostId, ct);
+        var summoned = botId is { } selected ? Bots.SummonedBot.Find(selected) : null;
+        if (summoned is not null) services.GetRequiredService<Bots.BotAdminService>().RequireAdmin(hostId);
         if (lobby.Status != LobbyStatuses.Open)
         {
             throw AppException.Conflict(AppException.Codes.GameInProgress, "Ботов добавляют до начала партии.");
@@ -184,7 +186,19 @@ public sealed class LobbyService(
                 throw AppException.Conflict(AppException.Codes.Conflict, "Этот бот уже в лобби.");
             }
 
-            chosen = available.Contains(wanted) ? wanted : throw AppException.NotFound("Такого бота нет или он выключен.");
+            if (summoned is not null)
+            {
+                if (!services.GetRequiredService<Speech.SpeechWriter>().Enabled)
+                    throw new AppException("MODEL_UNAVAILABLE", "Для Призванных подключите языковую модель в настройках сервера.", 503);
+                // Two lobbies may invite this character for the very first time together.
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO users (id, nickname, gender, avatar_color, avatar_media_id, is_bot, created_at, last_seen_at)
+                    VALUES ({wanted}, {summoned.Nickname}, {(summoned.Male ? Genders.Male : Genders.Female)}, {summoned.Card.AvatarColor}, {wanted}, true, {now}, {now})
+                    ON CONFLICT (id) DO NOTHING
+                    """, ct);
+                chosen = wanted;
+            }
+            else chosen = available.Contains(wanted) ? wanted : throw AppException.NotFound("Такого бота нет или он выключен.");
         }
         else if (available.Count > 0)
         {

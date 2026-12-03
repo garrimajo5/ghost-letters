@@ -139,7 +139,7 @@ public sealed class GameService(
         });
     }
 
-    public async Task<CommandResult> ExecuteAsync(Guid gameId, Guid userId, CommandRequest request, CancellationToken ct)
+    public async Task<CommandResult> ExecuteAsync(Guid gameId, Guid userId, CommandRequest request, CancellationToken ct, string? botMemory = null)
     {
         var clientId = string.IsNullOrWhiteSpace(request.ClientCommandId) ? null : request.ClientCommandId.Trim();
         if (clientId is { Length: > MaxClientCommandIdLength })
@@ -177,6 +177,12 @@ public sealed class GameService(
 
             if (command is HurryDiscussion) await RequireHumansReadyAsync(state, ct);
             var events = GameEngine.Execute(state, userId, command);
+            if (botMemory is not null)
+            {
+                var seat = await db.GamePlayers.SingleAsync(p => p.GameId == gameId && p.UserId == userId, ct);
+                seat.AiMemory = botMemory;
+                seat.AiMemoryVersion = state.Version;
+            }
             return (new CommandResult(state.Version, Duplicate: false),
                 new Applied(events, userId, clientId, $"Command:{command.GetType().Name}"));
         });

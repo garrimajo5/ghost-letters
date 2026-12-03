@@ -175,11 +175,13 @@ class FakeApi extends Api {
 
   bool admin = false;
   List<BotInfo> botList = [];
+  List<BotCard> summoned = [];
 
   @override
   Future<List<BotCard>> bots() async => _record('bots', const [], () => [
         for (final b in botList.where((b) => b.enabled))
           BotCard(id: b.id, nickname: b.nickname, avatarColor: b.avatarColor, about: b.about),
+        if (admin) ...summoned,
       ]);
 
   @override

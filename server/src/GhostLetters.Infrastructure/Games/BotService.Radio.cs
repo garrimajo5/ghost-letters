@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GhostLetters.Domain.Game;
+using GhostLetters.Infrastructure.Bots;
 using GhostLetters.Infrastructure.Persistence.Entities;
 using GhostLetters.Infrastructure.Speech;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ namespace GhostLetters.Infrastructure.Games;
 
 public sealed partial class BotService
 {
-    private sealed record Opening(string Signature, PreparedSpeech Speech);
+    private sealed record Opening(string Signature, PreparedSpeech Speech, Guid? LastMessage);
     private sealed record RadioWork(int Round, Guid Bot, Task<Opening?> Draft);
     private static readonly ConcurrentDictionary<Guid, RadioWork> RadioDrafts = new();
 
@@ -52,8 +53,9 @@ public sealed partial class BotService
                 intent = opening.Intent;
             }
             else return null;
+            var last = SummonedBot.Find(bot) == null ? null : await service.LastPublicMessageAsync(state.Id, ct);
             var speech = await service.PrepareSpeechAsync(state, bot, request, ct, false, intent);
-            return new(Signature(request, intent), speech);
+            return new(Signature(request, intent), speech, last);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -64,10 +66,15 @@ public sealed partial class BotService
 
     private void LogDraftFailure(Exception e, Guid bot) => logger.LogWarning(e, "Не удалось подготовить реплику бота {Bot}", bot);
 
+    private Task<Guid?> LastPublicMessageAsync(Guid game, CancellationToken ct) =>
+        db.ChatMessages.AsNoTracking().Where(m => m.GameId == game && m.Channel == ChatChannels.Public && m.AuthorId != null)
+            .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id).Select(m => (Guid?)m.Id).FirstOrDefaultAsync(ct);
+
     private async Task SayOpeningAsync(GameState state, Guid bot, SendChatRequest request, SpeechIntent? intent, CancellationToken ct)
     {
         if (state.CurrentSpeaker == bot && RadioDrafts.TryGetValue(state.Id, out var work) && work.Round == state.Round && work.Bot == bot &&
-            await work.Draft is { } opening && opening.Signature == Signature(request, intent))
+            await work.Draft is { } opening && opening.Signature == Signature(request, intent) &&
+            (SummonedBot.Find(bot) == null || opening.LastMessage == await LastPublicMessageAsync(state.Id, ct)))
             await PublishSpeechAsync(state, bot, opening.Speech, ct);
         else
             await SayAsync(state, bot, request, ct, intent: intent);

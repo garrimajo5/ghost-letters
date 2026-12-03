@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<GameService>();
         services.AddScoped<GameRecorder>();
         services.AddScoped<BotService>();
+        services.AddScoped<Bots.SummonedSession>();
         services.AddScoped<BotSandboxService>();
         services.AddScoped<BotLabService>();
         services.AddSingleton<SandboxGate>();

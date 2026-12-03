@@ -51,6 +51,9 @@ public sealed class GamePlayer
     public string? CharacterCode { get; set; }
 
     public bool IsConnected { get; set; }
+    // Private running journal for this character in this game. Never included in player projections.
+    public string? AiMemory { get; set; }
+    public int? AiMemoryVersion { get; set; }
 }
 
 public static class EventVisibility

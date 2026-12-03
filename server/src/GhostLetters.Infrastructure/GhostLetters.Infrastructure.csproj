@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Bots/Portraits/*.jpg" LogicalName="Summoned.%(Filename).jpg" />
     <EmbeddedResource Include="Speech\Personas\*.json" LogicalName="Personas.%(Filename).json" />
     <EmbeddedResource Include="Games/retag_labels.json" LogicalName="CardFeatureLabels.json" />
   </ItemGroup>

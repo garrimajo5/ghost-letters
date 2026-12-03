@@ -122,6 +122,25 @@ void main() {
     expect(find.byKey(const Key('bot-random')), findsNothing);
   });
 
+  testWidgets('админ приглашает Призванную из отдельного раздела лобби', (tester) async {
+    final app = await _start(tester, admin: true, user: host);
+    app.api.summoned = [
+      BotCard.fromJson({'id': 'lida', 'nickname': 'Бот Лида', 'avatarColor': '#555372', 'avatarId': 'portrait-lida', 'advanced': true}),
+    ];
+    app.realtime.lobby = lobby();
+    app.api.lobbyResult = lobby();
+    app.go('/lobby/l1');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('add-bot')));
+    await tester.tap(find.byKey(const Key('add-bot')));
+    await tester.pumpAndSettle();
+    expect(find.text('ПРИЗВАННЫЕ · ИИ'), findsOneWidget);
+    expect(find.byKey(const Key('avatar-photo-portrait-lida')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('bot-lida')));
+    await tester.pumpAndSettle();
+    expect(app.api.named('addBot').single.$2, ['l1', 'lida']);
+  });
+
   testWidgets('админ ставит фото боту: обрезка, превью, загрузка при сохранении; можно убрать', (tester) async {
     final app = await _start(tester, admin: true);
     app.api.botList = const [
