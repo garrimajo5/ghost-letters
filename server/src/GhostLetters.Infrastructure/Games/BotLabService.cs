@@ -120,7 +120,8 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
 
     public async Task<GameReview> ReviewAsync(Guid gameId, CancellationToken ct)
     {
-        var game = await db.Games.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameId && g.Status == GameStatuses.Finished, ct);
+        var game = await db.Games.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameId &&
+            (g.Status == GameStatuses.Finished || g.Status == GameStatuses.Abandoned), ct);
         if (game is null) throw AppException.NotFound("Завершённая партия с таким кодом не найдена.");
         var state = GameStore.Read(game);
         if (state.Result is not { } result || state.Truth is not { } truth)

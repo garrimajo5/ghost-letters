@@ -56,20 +56,43 @@ class _GameReviewState extends ConsumerState<GameReviewScreen> {
           const SizedBox(height: 16),
           Text('${T.sides[review['winner']] ?? review['winner']} · угадано рядов ${review['correctRows']} из ${(review['board'] as List).length}'),
           for (final row in (review['board'] as List).cast<Json>())
-            ListTile(contentPadding: EdgeInsets.zero, title: Text(T.category(row['category'] as String)),
-                subtitle: Text('Истина — ${name(row['cards'][row['truth']])}. Выбор стола — ${row['vote'] == null ? 'нет' : name(row['cards'][row['vote']])}.')),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(T.category(row['category'] as String)),
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                for (var i = 0; i < (row['cards'] as List).length; i++)
+                  SizedBox(width: 84, child: Column(children: [
+                    CardImage(cardId: row['cards'][i] as String, size: 52),
+                    Text(name(row['cards'][i]), textAlign: TextAlign.center),
+                    if (i == row['truth']) const Text('Истина', style: TextStyle(fontWeight: FontWeight.bold)),
+                    if (i == row['vote']) const Text('Выбор стола'),
+                  ])),
+              ]),
+            ])),
           for (final hint in (review['hints'] as List).cast<Json>())
             Text('${hint['round'] == 0 ? 'Зацепка' : 'Раунд ${hint['round']}'} · ${(hint['cards'] as List).isEmpty ? 'нет открытых писем' : (hint['cards'] as List).map(name).join(', ')}'),
           const Divider(),
           for (final m in (review['messages'] as List).cast<Json>())
             Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Раунд ${m['round']} · ${m['author']} · ${T.role(m['role'] as String)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text('Раунд ${m['round']} · ${TimeOfDay.fromDateTime(DateTime.parse(m['at'] as String).toLocal()).format(context)} · ${m['author']} · ${T.role(m['role'] as String)}', style: const TextStyle(fontWeight: FontWeight.bold)),
               SelectableText((m['text'] as String).isEmpty ? 'Сообщение без текста' : m['text'] as String),
               for (var i = 0; i < (m['cards'] as List).length; i++)
-                Text('${name(m['cards'][i])}${i < (m['notes'] as List).length ? ' · ${m['notes'][i]}' : ''}'),
+                Row(children: [
+                  CardImage(cardId: m['cards'][i] as String, size: 32),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text('${name(m['cards'][i])}${i < (m['notes'] as List).length ? ' · ${_note(m, i, name)}' : ''}')),
+                ]),
             ])),
         ],
       ]),
     );
+  }
+
+  String _note(Json message, int index, String Function(Object?) name) {
+    final note = message['notes'][index] as String;
+    final ref = RegExp(r':(\d+)$').firstMatch(note);
+    if (ref == null) return note;
+    final source = int.parse(ref.group(1)!);
+    return source < (message['cards'] as List).length
+        ? '${note.substring(0, ref.start)} (${name(message['cards'][source])})' : note.substring(0, ref.start);
   }
 }

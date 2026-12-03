@@ -30,6 +30,8 @@ public sealed class EndToEndTests(PostgresFixture postgres) : IAsyncLifetime
 
         async Task AssertInHistory()
         {
+            var replay = await player.GetAsync($"/api/v1/lab/replays/{game.GameId}");
+            replay.GetProperty("board").GetArrayLength().Should().BeGreaterThan(0);
             var history = await player.GetAsync("/api/v1/me/games?status=finished");
             var entry = history.EnumerateArray().Single(g => g.Id("gameId") == game.GameId);
             entry.GetProperty("yourTurn").GetBoolean().Should().BeFalse();

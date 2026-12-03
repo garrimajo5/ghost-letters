@@ -134,7 +134,8 @@ public sealed class GhostRiskAndLetterTacticsTests
         BotLetterTactics.Pending(Me, messages).Should().BeTrue();
         BotLetterTactics.Compose(Tags, view, mind, messages, new Random(1), Now.AddSeconds(10)).Should().BeNull();
         var reclaim = BotLetterTactics.Compose(Tags, view, mind, messages, new Random(1), Now.AddSeconds(46))!.Value;
-        reclaim.Cards.Should().Equal("clear");
+        reclaim.Cards.Should().Equal("clear", "truth");
+        reclaim.Notes.Should().Equal("кидал эту", "проверял эту:0");
         messages.Add(new(Other, "Это моё", ["clear"], Now.AddSeconds(15), Notes: ["кидал эту"]));
         var caught = BotLetterTactics.Compose(Tags, view, mind, messages, new Random(1), Now.AddSeconds(20))!.Value;
         caught.Text.Should().Contain("ты назвал моё письмо своим");
