@@ -278,6 +278,7 @@ class Api {
   Future<List<Json>> labSuggest(Json request) async => ((await post('/admin/sandbox/lab/suggest', request)) as List).cast<Json>();
   /// Перенос завершённой партии в лабораторию: поле, истина и подсказки, как были за столом.
   Future<Json> labGame(String id) async => await get('/admin/sandbox/lab/game/$id') as Json;
+  Future<Json> labReplay(String id) async => await get('/lab/replays/${Uri.encodeComponent(id)}') as Json;
 
   Future<bool> isAdmin() async => ((await get('/admin/me')) as Json)['isAdmin'] as bool? ?? false;
 

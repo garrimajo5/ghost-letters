@@ -58,6 +58,14 @@ public sealed class ChatTests(PostgresFixture postgres) : IAsyncLifetime
         var forGhost = await ghost.GetAsync(Chat(game));
         forGhost.EnumerateArray().Select(m => m.Str("text")).Should().Contain("Валим на детектива");
         forGhost.EnumerateArray().Select(m => m.Str("text")).Should().Equal("Отправляю что-то про ключ", "Думаю, это нож", "Валим на детектива");
+        var visitor = await TestPlayer.LoginAsync(_factory, "Читатель");
+        var reviewUrl = $"/api/v1/lab/replays/{game.GameId}";
+        await visitor.GetAsync(reviewUrl, HttpStatusCode.NotFound);
+        await driver.RunUntilAsync(p => p == "Finished");
+        var review = await visitor.GetAsync(reviewUrl);
+        var messages = review.GetProperty("messages").EnumerateArray().ToList();
+        messages.Select(m => m.Str("text")).Should().Contain("Думаю, это нож").And.NotContain("Валим на детектива");
+        messages.Single(m => m.Str("text") == "Думаю, это нож").GetProperty("cards")[0].GetString().Should().Be(boardCard);
     }
 
     [Fact]

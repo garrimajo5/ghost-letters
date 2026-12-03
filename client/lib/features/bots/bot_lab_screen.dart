@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api.dart';
 import '../../core/theme.dart';
@@ -244,7 +245,10 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-      appBar: AppBar(title: const Text('ЛАБОРАТОРИЯ МЫСЛЕЙ')),
+      appBar: AppBar(title: const Text('ЛАБОРАТОРИЯ МЫСЛЕЙ'), actions: [
+        IconButton(tooltip: 'Разбор партии по коду', icon: const Icon(Icons.forum_outlined),
+            onPressed: () => context.push(Uri(path: '/lab/replay', queryParameters: {'game': _gameId.text.trim()}).toString())),
+      ]),
       body: ListView(padding: pageInsets(context, max: 1100, bottom: 32), children: [
         const Text(
             'Раздай поле или собери своё, открывай подсказки по раундам — и смотри, во что верит каждый характер. '

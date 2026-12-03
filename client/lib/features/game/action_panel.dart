@@ -135,6 +135,9 @@ class ActionPanel extends StatelessWidget {
       return Cta(v.round >= v.totalRounds ? 'К голосованию' : 'Следующий раунд', () => screen.send('HurryDiscussion'), icon: Icons.fast_forward);
     }
     // «Можно поднять руку» — и кнопка там же, где эта надпись, а не в глубине панели.
+    if (v.can('ReturnFloor')) {
+      return Cta('Вернуть слово', () => screen.send('ReturnFloor'), icon: Icons.check);
+    }
     if (v.can('RaiseHand')) {
       final raised = v.raisedHands.contains(v.me?.id);
       return Cta(raised ? 'Опустить руку' : 'Поднять руку', () => screen.send('RaiseHand', {'raised': !raised}),

@@ -91,5 +91,6 @@ public sealed class SemanticTableTests
     {
         BotDiscussion.SpeechTime(new string('а', 500)).Should().BeGreaterThan(BotDiscussion.SpeechTime("Да"));
         BotDiscussion.SpeechTime(new string('а', 1000)).Should().Be(TimeSpan.FromSeconds(45));
+        BotDiscussion.SpeechTime(new string('а', 1000), 8000).Should().Be(TimeSpan.FromSeconds(8.5));
     }
 }

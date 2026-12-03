@@ -92,7 +92,7 @@ public sealed class GhostRiskAndLetterTacticsTests
             foreach (var seed in Enumerable.Range(0, 30))
             {
                 ((SendLetter)BotPlayer.Decide(view, new Random(seed), tags, mind)!).CardIds.Should().Equal(claimed == "a" ? "b" : "a");
-                BotLetterTactics.Compose(revealed, mind, [], new Random(seed)).Should().BeNull();
+                BotLetterTactics.Compose(Tags, revealed, mind, [], new Random(seed)).Should().BeNull();
             }
             BotLetterTactics.Exposure(view, FromChat(author, claimed, false), claimed).Should().Be(0);
         }
@@ -104,16 +104,21 @@ public sealed class GhostRiskAndLetterTacticsTests
     {
         var view = View(Role.Killer) with { Me = View(Role.Killer).Me! with { Letters = [] } };
         var low = Mind(0);
-        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(view, low, [], new Random(s))).Should().OnlyContain(x => x == null);
-        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(view, Mind(1), [], new Random(s))).Should().Contain(x => x != null);
+        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(Tags, view, low, [], new Random(s))).Should().OnlyContain(x => x == null);
+        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(Tags, view, Mind(1), [], new Random(s))).Should().Contain(x => x != null);
         List<DiscussionLine> spoken = [new(Other, "Моя версия", [], Now)];
-        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(view, low, spoken, new Random(s))).Should().Contain(x => x != null);
+        var claim = Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(Tags, view, low, spoken, new Random(s))).First(x => x != null)!.Value;
+        claim.Cards.Should().Equal("clear", "truth");
+        claim.Notes.Should().Equal("кидал эту", "проверял эту:0");
+        claim.Text.Should().Contain("мотив 1").And.Contain(Tags.AtBoard(view.Board, low.Personality).Explain("clear", "truth"));
+        var unrelated = view with { Hints = [new(1, ["empty"])] };
+        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(Tags, unrelated, low, spoken, new Random(s))).Should().OnlyContain(x => x == null);
         spoken.Add(new(Other, "Моё письмо", ["clear"], Now.AddSeconds(1), Notes: ["кидал эту"]));
-        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(view, Mind(1), spoken, new Random(s))).Should().OnlyContain(x => x == null);
+        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(Tags, view, Mind(1), spoken, new Random(s))).Should().OnlyContain(x => x == null);
         spoken = [new(Other, "Я отправлял вот эту", ["clear"], Now)];
-        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(view, Mind(1), spoken, new Random(s))).Should().OnlyContain(x => x == null);
+        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(Tags, view, Mind(1), spoken, new Random(s))).Should().OnlyContain(x => x == null);
         var allies = view with { Players = view.Players.Select(p => p.Id == Other ? p with { KnownRole = Role.Accomplice } : p).ToList() };
-        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(allies, low, [], new Random(s))).Should().Contain(x => x != null);
+        Enumerable.Range(0, 100).Select(s => BotLetterTactics.Compose(Tags, allies, low, [], new Random(s))).Should().Contain(x => x != null);
     }
 
     [Theory]
@@ -123,19 +128,20 @@ public sealed class GhostRiskAndLetterTacticsTests
     {
         var view = View(role);
         var mind = Mind(1) with { Accusations = [new(Me, Other, .9)] };
-        var first = BotLetterTactics.Compose(view, mind, [], new Random(1))!.Value;
+        var first = BotLetterTactics.Compose(Tags, view, mind, [], new Random(1))!.Value;
         first.Text.Should().Be(BotLetterTactics.WaitLine);
         List<DiscussionLine> messages = [new(Me, first.Text, first.Cards, Now, Notes: first.Notes)];
         BotLetterTactics.Pending(Me, messages).Should().BeTrue();
-        BotLetterTactics.Compose(view, mind, messages, new Random(1), Now.AddSeconds(10)).Should().BeNull();
-        var reclaim = BotLetterTactics.Compose(view, mind, messages, new Random(1), Now.AddSeconds(46))!.Value;
-        reclaim.Cards.Should().Equal("clear");
+        BotLetterTactics.Compose(Tags, view, mind, messages, new Random(1), Now.AddSeconds(10)).Should().BeNull();
+        var reclaim = BotLetterTactics.Compose(Tags, view, mind, messages, new Random(1), Now.AddSeconds(46))!.Value;
+        reclaim.Cards.Should().Equal("clear", "truth");
+        reclaim.Notes.Should().Equal("кидал эту", "проверял эту:0");
         messages.Add(new(Other, "Это моё", ["clear"], Now.AddSeconds(15), Notes: ["кидал эту"]));
-        var caught = BotLetterTactics.Compose(view, mind, messages, new Random(1), Now.AddSeconds(20))!.Value;
+        var caught = BotLetterTactics.Compose(Tags, view, mind, messages, new Random(1), Now.AddSeconds(20))!.Value;
         caught.Text.Should().Contain("ты назвал моё письмо своим");
         messages.Add(new(Me, caught.Text, caught.Cards, Now.AddSeconds(20), Notes: caught.Notes));
         BotLetterTactics.Pending(Me, messages).Should().BeFalse();
-        BotLetterTactics.Compose(view, mind, messages, new Random(1), Now.AddSeconds(50)).Should().BeNull();
+        BotLetterTactics.Compose(Tags, view, mind, messages, new Random(1), Now.AddSeconds(50)).Should().BeNull();
     }
 
     [Fact]
@@ -144,15 +150,15 @@ public sealed class GhostRiskAndLetterTacticsTests
         var view = View(Role.Detective);
         var mind = Mind(.2);
         List<DiscussionLine> spoken = [new(Other, "Я отправлял вот эту — она открылась.", ["clear"], Now, Notes: ["кидал эту"])];
-        var callout = BotLetterTactics.Compose(view, mind, spoken, new Random(1), Now.AddSeconds(5))!.Value;
+        var callout = BotLetterTactics.Compose(Tags, view, mind, spoken, new Random(1), Now.AddSeconds(5))!.Value;
         callout.Cards.Should().Equal("clear");
         callout.Notes.Should().Equal("кидал эту");
         AccusationReader.Read(Me, callout.Text, mind.Names).Should().Contain(a => a.Target == Other && a.Strength >= .6);
         spoken.Add(new(Me, callout.Text, callout.Cards, Now.AddSeconds(5), Notes: callout.Notes));
-        BotLetterTactics.Compose(view, mind, spoken, new Random(1), Now.AddSeconds(30)).Should().BeNull("второй раз не повторяет");
+        BotLetterTactics.Compose(Tags, view, mind, spoken, new Random(1), Now.AddSeconds(30)).Should().BeNull("второй раз не повторяет");
 
         // Чёрный, у которого «украли» письмо, не разоблачает.
-        BotLetterTactics.Compose(View(Role.Killer), Mind(0), spoken.Take(1).ToList(), new Random(1), Now.AddSeconds(5)).Should().BeNull();
+        BotLetterTactics.Compose(Tags, View(Role.Killer), Mind(0), spoken.Take(1).ToList(), new Random(1), Now.AddSeconds(5)).Should().BeNull();
 
         // Назвал моё письмо своим — бот уверен, что он врёт: подозрение уже без других улик.
         var told = mind with { Claims = [new ClaimedLetter(Other, "clear", 1)] };

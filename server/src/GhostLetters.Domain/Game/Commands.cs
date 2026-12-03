@@ -28,6 +28,7 @@ public sealed record EndTurn : GameCommand;
 
 /// <summary>Говорящий даёт слово другому игроку до конца своего хода.</summary>
 public sealed record GiveFloor(Guid To) : GameCommand;
+public sealed record ReturnFloor : GameCommand;
 
 public sealed record RaiseHand(bool Raised) : GameCommand;
 

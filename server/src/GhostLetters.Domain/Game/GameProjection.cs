@@ -225,6 +225,10 @@ public static class GameProjection
                         list.Add(nameof(EndTurn));
                         list.Add(nameof(GiveFloor));
                     }
+                    else if (viewer.Id == state.FloorGrantedTo)
+                    {
+                        list.Add(nameof(ReturnFloor));
+                    }
                     else
                     {
                         list.Add(nameof(RaiseHand));

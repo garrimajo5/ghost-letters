@@ -140,6 +140,8 @@ public static partial class GameEngine
             case RaiseHand hand:
                 RequirePhase(state, Phase.Discussion);
                 RequireInvestigator(actor);
+                if (state.CurrentSpeaker is null || state.CurrentSpeaker == actor.Id || state.FloorGrantedTo == actor.Id)
+                    throw GameRuleException.NotAllowed("Руку поднимают в ожидании слова.");
                 if (hand.Raised)
                 {
                     state.RaisedHands.Add(actor.Id);
@@ -150,6 +152,14 @@ public static partial class GameEngine
                 }
 
                 events.Add(new GameEvent(hand.Raised ? "HandRaised" : "HandLowered", actor.Id));
+                break;
+            case ReturnFloor:
+                RequirePhase(state, Phase.Discussion);
+                if (state.CurrentSpeaker is null || state.FloorGrantedTo is null ||
+                    actor.Id != state.FloorGrantedTo && actor.Id != state.CurrentSpeaker)
+                    throw GameRuleException.NotAllowed("Слово можно вернуть только во время выступления.");
+                state.FloorGrantedTo = null;
+                events.Add(new GameEvent("FloorReturned", actor.Id));
                 break;
             case ReadyNextRound:
                 RequirePhase(state, Phase.Discussion);
