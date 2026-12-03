@@ -33,7 +33,7 @@ public static class BotLetterTactics
     }
 
     public static (string Text, IReadOnlyList<string> Cards, IReadOnlyList<string> Notes)? Compose(
-        PlayerView view, BotMind mind, IReadOnlyList<DiscussionLine> messages, Random rng, DateTimeOffset? now = null)
+        CardTags tags, PlayerView view, BotMind mind, IReadOnlyList<DiscussionLine> messages, Random rng, DateTimeOffset? now = null)
     {
         if (view.Me is not { Role: not Role.Ghost } me) return null;
         var own = messages.Where(m => m.Author == me.Id).ToList();
@@ -78,6 +78,24 @@ public static class BotLetterTactics
         var unclaimed = view.Hints.Where(h => h.Round == view.Round).SelectMany(h => h.Cards)
             .Where(c => c != letter?.CardId && !claims.Any(x => x.Card == c) &&
                 rng.NextDouble() >= Exposure(view, mind, c)).ToList();
-        return unclaimed.Count == 0 ? null : ("Я отправлял вот эту — она открылась.", [unclaimed[rng.Next(unclaimed.Count)]], ["кидал эту"]);
+        if (unclaimed.Count == 0) return null;
+        var reading = tags.AtBoard(view.Board, p);
+        var links = from hint in unclaimed
+                    from row in view.Board
+                    from column in Enumerable.Range(0, row.Cards.Count)
+                    let target = row.Cards[column]
+                    let score = reading.Similarity(hint, target)
+                    where target != hint && score >= GhostCluePolicy.PlausibleMatch(p.Risk)
+                    orderby score descending
+                    select (Hint: hint, Target: target, Row: row, Column: column);
+        foreach (var link in links)
+        {
+            var reason = reading.Explain(link.Hint, link.Target);
+            if (reason == "явной связи не вижу") continue;
+            var place = BotDiscussion.CardRef(link.Row, link.Column);
+            return ($"Я отправлял вот эту — она открылась.\nПроверял: {place} — {reason}.",
+                [link.Hint, link.Target], ["кидал эту", "проверял эту:0"]);
+        }
+        return null;
     }
 }

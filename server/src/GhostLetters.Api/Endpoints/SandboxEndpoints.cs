@@ -6,6 +6,8 @@ public static class SandboxEndpoints
 {
     public static void MapSandbox(this RouteGroupBuilder api)
     {
+        api.MapGet("/lab/replays/{id:guid}", (Guid id, BotLabService lab, CancellationToken ct) => lab.ReviewAsync(id, ct))
+            .RequireAuthorization().WithTags("Lab");
         var group = api.MapGroup("/admin/sandbox").RequireAuthorization().WithTags("Admin sandbox");
         group.MapGet("", (HttpContext h, BotSandboxService s, CancellationToken ct) => s.ListAsync(h.User.UserId(), ct));
         group.MapPost("", (SandboxRequest request, HttpContext h, BotSandboxService s, CancellationToken ct) => s.RunAsync(h.User.UserId(), request, ct));

@@ -350,7 +350,7 @@ public sealed class GameService(
     {
         var payload = GameJson.Deserialize<EventPayload>(e.Payload);
         if (payload.Schema == 1) return payload.Actor;
-        return e.Type is "FloorGiven" or "HandRaised" or "HandLowered" or "ReadyNextRound"
+        return e.Type is "FloorGiven" or "FloorReturned" or "HandRaised" or "HandLowered" or "ReadyNextRound"
             or "TeamSuggested" or "RoleAcknowledged" or "FirstClue" or "LetterSent"
             or "RadioTaken" or "HintsRevealed" or "HandKept" or "CardDiscarded" or "SpeakerChanged"
             ? e.ActorUserId : null;

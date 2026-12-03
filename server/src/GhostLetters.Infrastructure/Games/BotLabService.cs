@@ -3,12 +3,18 @@ using GhostLetters.Domain.Game;
 using GhostLetters.Domain.Roles;
 using GhostLetters.Infrastructure.Bots;
 using GhostLetters.Infrastructure.Persistence;
+using GhostLetters.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace GhostLetters.Infrastructure.Games;
 
 public sealed record LabRow(string Category, IReadOnlyList<string> Cards);
 public sealed record LabHint(int Round, IReadOnlyList<string> Cards);
+public sealed record ReviewMessage(int Round, DateTimeOffset At, int? DurationMs, string Author, string Role, string Text,
+    IReadOnlyList<string> Cards, IReadOnlyList<string> Notes);
+public sealed record ReviewRow(string Category, IReadOnlyList<string> Cards, int Truth, int? Vote);
+public sealed record GameReview(string Discussion, string Winner, int CorrectRows, IReadOnlyList<ReviewRow> Board, IReadOnlyList<LabHint> Hints,
+    IReadOnlyList<ReviewMessage> Messages, IReadOnlyDictionary<string, string> Names);
 
 /// <param name="Players">Состав по правилам Озона (поле, раунды): 3–11.</param>
 /// <param name="Seed">Номер раздачи; null — случайный.</param>
@@ -110,6 +116,31 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         var names = board.SelectMany(r => r.Cards).Concat(pool).Concat(hints.SelectMany(h => h.Cards)).Distinct()
             .ToDictionary(c => c, c => tags.NameOf(c) ?? c);
         return new LabGame(game.Id, game.FinishedAt, state.Players.Count, state.TotalRounds, board, truth.ToList(), hints, pool, names);
+    }
+
+    public async Task<GameReview> ReviewAsync(Guid gameId, CancellationToken ct)
+    {
+        var game = await db.Games.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameId && g.Status == GameStatuses.Finished, ct);
+        if (game is null) throw AppException.NotFound("Завершённая партия с таким кодом не найдена.");
+        var state = GameStore.Read(game);
+        if (state.Result is not { } result || state.Truth is not { } truth)
+            throw AppException.NotFound("У партии нет результата.");
+        var board = state.Board.Select((r, i) => new ReviewRow(r.Category.ToString(), r.Cards, truth[i],
+            state.VoteOutcomes.LastOrDefault(o => o.Kind == VoteStageKind.Row && o.Row == i)?.Column)).ToList();
+        var hints = state.Hints.Select(h => new LabHint(h.Round, h.Cards)).ToList();
+        var publicMessages = await (from m in db.ChatMessages.AsNoTracking()
+            join u in db.Users on m.AuthorId equals u.Id
+            where m.GameId == gameId && m.Channel == ChatChannels.Public
+            orderby m.CreatedAt, m.Id
+            select new { u.Id, u.Nickname, m.Round, m.Text, m.CardIds, m.CardNotes, m.CreatedAt,
+                Duration = db.MediaFiles.Where(f => f.Id == m.MediaId).Select(f => (int?)f.DurationMs).FirstOrDefault() }).ToListAsync(ct);
+        var roles = state.Players.ToDictionary(p => p.Id, p => p.Role.ToString());
+        var messages = publicMessages.Select(m => new ReviewMessage(m.Round, m.CreatedAt, m.Duration, m.Nickname, roles.GetValueOrDefault(m.Id, ""),
+            m.Text ?? "", m.CardIds, m.CardNotes)).ToList();
+        var tags = await tagStore.LoadAsync(ct);
+        var names = board.SelectMany(r => r.Cards).Concat(hints.SelectMany(h => h.Cards)).Concat(messages.SelectMany(m => m.Cards))
+            .Distinct().ToDictionary(c => c, c => tags.NameOf(c) ?? c);
+        return new(state.Settings.Discussion.ToString(), result.Side.ToString(), result.CorrectRows, board, hints, messages, names);
     }
 
     public async Task<LabResult> ThinkAsync(Guid admin, LabThinkRequest request, CancellationToken ct)

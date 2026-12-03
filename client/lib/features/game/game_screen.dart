@@ -1053,7 +1053,7 @@ class _PlayerChip extends StatelessWidget {
     final isMe = p.id == v.me?.id;
     final ghost = p.isGhost || p.knownRole == 'Ghost';
     final selected = screen.target == p.id;
-    final speaking = v.currentSpeaker == p.id;
+    final speaking = (v.floorGrantedTo ?? v.currentSpeaker) == p.id;
     final arrested = v.finale?.arrested.contains(p.id) == true;
     final name = isMe ? 'Вы' : (ghost ? 'Призрак' : screen.nick(p.id));
     final nameColor = isMe ? AppColors.amber : (ghost ? AppColors.ice : AppColors.muted);

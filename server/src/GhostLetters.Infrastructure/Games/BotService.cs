@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace GhostLetters.Infrastructure.Games;
 
 /// <summary>Ходы ботов: за такт — по одному ходу в каждой партии, где боту есть что делать.</summary>
-public sealed class BotService(GhostLettersDbContext db, GameService games, ChatService chat, CardTags baselineTags, CardTagStore tagStore, ILogger<BotService> logger, TimeProvider time, ReactionService reactions,
+public sealed partial class BotService(GhostLettersDbContext db, GameService games, ChatService chat, CardTags baselineTags, CardTagStore tagStore, ILogger<BotService> logger, TimeProvider time, ReactionService reactions, IServiceScopeFactory scopes,
     Speech.SpeechKit speech, Speech.SpeechWriter writer, Speech.PhraseLearner phrases)
 {
     private CardTags tags = baselineTags;
@@ -36,6 +36,15 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
     /// <param name="intent">Что бот решил сказать мыслями: слова подберёт <see cref="Speech.SpeechComposer"/>; null — пересказ шаблона.</param>
     public async Task SayAsync(GameState state, Guid botId, SendChatRequest request, CancellationToken ct, bool answering = false,
         Speech.SpeechIntent? intent = null)
+    {
+        var draft = await PrepareSpeechAsync(state, botId, request, ct, answering, intent);
+        await PublishSpeechAsync(state, botId, draft, ct);
+    }
+
+    private sealed record PreparedSpeech(SendChatRequest Request, Speech.SpeechAudio? Audio);
+
+    private async Task<PreparedSpeech> PrepareSpeechAsync(GameState state, Guid botId, SendChatRequest request, CancellationToken ct,
+        bool answering, Speech.SpeechIntent? intent)
     {
         var manner = Speech.SpokenStyle.MannerOf(botId);
         var profile = await (from b in db.BotProfiles.AsNoTracking()
@@ -87,11 +96,27 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
         }
 
         // Голос читает то же, что написано в чате (раньше — свой пересказ шаблона, и текст с голосом расходились).
-        if (speech.Enabled && state.Settings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null &&
-            await VoiceAsync(state, botId, request, new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male),
-                voice, role, manner, learned, risk ?? .5, intent?.Mood, ct, rephrase: !aiWritten) is { } mediaId)
-            request = request with { MediaId = mediaId };
+        var audio = speech.Enabled && state.Settings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
+            ? await VoiceAsync(state, request, new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male),
+                voice, role, manner, learned, risk ?? .5, intent?.Mood, ct, rephrase: !aiWritten) : null;
+        return new(request, audio);
+    }
 
+    private async Task PublishSpeechAsync(GameState state, Guid botId, PreparedSpeech draft, CancellationToken ct)
+    {
+        var request = draft.Request;
+        if (state.CurrentSpeaker is not null && request.Channel == ChatChannels.Public)
+        {
+            var latest = GameStore.Read(await db.Games.AsNoTracking().FirstAsync(g => g.Id == state.Id, ct));
+            if (latest.Round != state.Round || latest.CurrentSpeaker != state.CurrentSpeaker ||
+                latest.FloorGrantedTo != state.FloorGrantedTo ||
+                botId == latest.CurrentSpeaker && latest.RaisedHands.Count > 0) return;
+        }
+        if (draft.Audio is { } audio)
+        {
+            try { request = request with { MediaId = await chat.SaveBotVoiceAsync(botId, audio, ct) }; }
+            catch (AppException e) { logger.LogWarning("Озвучка бота не сохранена: {Error}", e.Message); }
+        }
         await chat.SendAsync(state.Id, botId, request, ct);
     }
 
@@ -99,7 +124,7 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
     /// Озвучка реплики голосом бота: названия карт вместо ссылок, пересказ YandexGPT (если подключён), ударение на карте,
     /// амплуа по настроению (замысла реплики, если он есть), темп по манере. Не вышло — null, реплика уйдёт текстом.
     /// </summary>
-    private async Task<Guid?> VoiceAsync(GameState state, Guid botId, SendChatRequest request, Speech.Speaker speaker, string voice, string? role,
+    private async Task<Speech.SpeechAudio?> VoiceAsync(GameState state, SendChatRequest request, Speech.Speaker speaker, string voice, string? role,
         Speech.SpokenStyle.Manner manner, IReadOnlyList<(string Intent, string Emotion, string Template)>? learned, double risk,
         Speech.SpeechMood? mood, CancellationToken ct, bool rephrase = true)
     {
@@ -115,13 +140,7 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
         // а лишние предложения оставляем только в чате (там текст целиком).
         var (spoken, speed) = Speech.SpeechProsody.Fit(text, Speech.SpeechProsody.SpeedOf(manner));
         text = Speech.SpeechProsody.Mark(spoken, names);
-        if (await speech.SynthesizeAsync(text, voice, spokenRole, ct, speed) is not { } audio) return null;
-        try { return await chat.SaveBotVoiceAsync(botId, audio, ct); }
-        catch (AppException e)
-        {
-            logger.LogWarning("Озвучка бота не сохранена: {Error}", e.Message);
-            return null;
-        }
+        return await speech.SynthesizeAsync(text, voice, spokenRole, ct, speed);
     }
 
     /// <summary>Включены ли в партии Боты 2.0 (настройка лобби, её меняет только админ — и во время партии).</summary>
@@ -197,6 +216,7 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
         {
             Changed.TryRemove(gone, out _);
             PhaseStarted.TryRemove(gone, out _);
+            RadioDrafts.TryRemove(gone, out _);
         }
 
         foreach (var key in PastGames.Keys.Where(k => !active.Contains(k.Game)).ToList())
@@ -234,12 +254,33 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
         var now = time.GetUtcNow();
         var phaseSince = PhaseStarted.AddOrUpdate(gameId, _ => (state.Phase, state.Round, now),
             (_, old) => old.Phase == state.Phase && old.Round == state.Round ? old : (state.Phase, state.Round, now)).Since;
+        if (state.CurrentSpeaker is null) RadioDrafts.TryRemove(gameId, out _);
+        else await PrepareNextSpeakerAsync(state, bots, ct);
         var since = Changed.AddOrUpdate(gameId, _ => (state.Version, now), (_, old) => old.Version == state.Version ? old : (state.Version, now)).Since;
         // Один человек с ботами — таймеров нет, боты ждут человека.
         var solo = state.Players.Count - bots.Count <= 1;
         // Люди уже нажали «Готов» в финальном обсуждении — боты договаривают коротко, а не по шесть реплик.
         var humansReady = state.Phase == Phase.Discussion && state.Investigators.Any(p => !bots.Contains(p.Id)) &&
             state.Investigators.Where(p => !bots.Contains(p.Id)).All(p => state.Done.Contains(p.Id));
+        if (state.CurrentSpeaker is { } holder && bots.Contains(holder))
+        {
+            if (state.FloorGrantedTo is { } guest && !bots.Contains(guest))
+            {
+                var granted = await db.GameEvents.Where(e => e.GameId == gameId && e.Type == "FloorGiven")
+                    .OrderByDescending(e => e.Seq).Select(e => (DateTimeOffset?)e.CreatedAt).FirstOrDefaultAsync(ct);
+                if (granted is { } at && now - at < TimeSpan.FromMinutes(1) &&
+                    !await db.ChatMessages.AnyAsync(m => m.GameId == gameId && m.Round == state.Round &&
+                        m.Channel == ChatChannels.Public && m.AuthorId == guest && m.CreatedAt >= at, ct)) return 0;
+                await games.ExecuteAsync(gameId, holder, Request(new ReturnFloor(), state.Version), ct);
+                return 1;
+            }
+            var hand = state.RaisedHands.FirstOrDefault(id => !bots.Contains(id) && id != holder);
+            if (state.FloorGrantedTo is null && hand != Guid.Empty)
+            {
+                await games.ExecuteAsync(gameId, holder, Request(new GiveFloor(hand), state.Version), ct);
+                return 1;
+            }
+        }
         foreach (var botId in bots.OrderBy(_ => rng.Next()))
         {
             if (state.Phase == Phase.Night && state.Player(botId).Role.IsKillerTeam())
@@ -625,11 +666,12 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
         if (lastPublic is not null && time.GetUtcNow() - lastPublic.CreatedAt < await ReadingTimeAsync(lastPublic, ct)) return false;
         var letterDiscussion = await DiscussionAsync(state, ct);
         if (mind is not null && letterDiscussion.Count(m => m.Author == botId) < BotDiscussion.MaxMessages &&
-            BotLetterTactics.Compose(view, mind, letterDiscussion, rng, time.GetUtcNow()) is { } tactic)
+            BotLetterTactics.Compose(tags, view, mind, letterDiscussion,
+                view.Discussion == DiscussionMode.Radio ? LetterRandom(state, botId) : rng, time.GetUtcNow()) is { } tactic)
         {
             try
             {
-                await SayAsync(state, botId, new SendChatRequest(ChatChannels.Public, tactic.Text, null, tactic.Cards, tactic.Notes), ct);
+                await SayOpeningAsync(state, botId, new SendChatRequest(ChatChannels.Public, tactic.Text, null, tactic.Cards, tactic.Notes), null, ct);
                 return true;
             }
             catch (AppException e) { logger.LogDebug("Заявление о письме пропущено: {Error}", e.Message); return false; }
@@ -698,7 +740,7 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
             return false;
         Speech.SpeechIntent? intent = null;
         (string Text, IReadOnlyList<string> Cards, IReadOnlyList<string> Notes)? speech;
-        if (said.Count == 0 && BotPlayer.SayPlanned(view, rng, tags, mind) is { } planned)
+        if (said.Count == 0 && BotPlayer.SayPlanned(view, view.Discussion == DiscussionMode.Radio ? OpeningRandom(state, botId) : rng, tags, mind) is { } planned)
             (speech, intent) = (planned.Line, planned.Intent);
         else if (said.Count > 0 && BotPlayer.ReplyPlanned(view, rng, tags, mind) is { } replied)
             (speech, intent) = (replied.Line, replied.Intent);
@@ -718,7 +760,11 @@ public sealed class BotService(GhostLettersDbContext db, GameService games, Chat
 
         try
         {
-            await SayAsync(state, botId, TableReasoning.Speech(view, tags, mind, line), ct, intent: intent);
+            var request = TableReasoning.Speech(view, tags, mind, line);
+            if (said.Count == 0)
+                await SayOpeningAsync(state, botId, request, intent, ct);
+            else
+                await SayAsync(state, botId, request, ct, intent: intent);
             return true;
         }
         catch (AppException e)

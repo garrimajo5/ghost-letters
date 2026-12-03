@@ -13,6 +13,36 @@ public sealed class BotDiscussionFlowTests(PostgresFixture postgres) : IAsyncLif
     public async Task DisposeAsync() => await _factory.DisposeAsync();
 
     [Fact]
+    public async Task RadioBotLetsRaisedHandSpeakBeforeContinuing()
+    {
+        var game = await GameHarness.StartAsync(_factory, 5, new LobbySettings { Rounds = 2, Discussion = DiscussionMode.Radio });
+        await new GameDriver(game).RunUntilAsync(p => p == "Discussion");
+        var view = await game.Host.ViewAsync(game.GameId);
+        var holder = view.GetProperty("currentSpeaker").GetGuid();
+        var people = view.GetProperty("players").EnumerateArray().Where(p => !p.GetProperty("isGhost").GetBoolean())
+            .Select(p => p.GetProperty("id").GetGuid()).ToList();
+        var guest = game.Players.First(p => p.Id != holder && people.Contains(p.Id));
+        await _factory.WithDbAsync(db => db.Users.Where(u => u.Id == holder).ExecuteUpdateAsync(x => x.SetProperty(u => u.IsBot, true)));
+        try
+        {
+            Task<int> Tick() => _factory.WithServiceAsync<BotService, int>(s => s.TickAsync(CancellationToken.None));
+            await guest.CommandAsync(game.GameId, "RaiseHand", new { raised = true });
+            await Tick();
+            (await guest.ViewAsync(game.GameId)).GetProperty("floorGrantedTo").GetGuid().Should().Be(guest.Id);
+            _factory.Time.Advance(TimeSpan.FromSeconds(12));
+            await Tick();
+            (await guest.ViewAsync(game.GameId)).GetProperty("currentSpeaker").GetGuid().Should().Be(holder);
+            await guest.PostAsync($"/api/v1/games/{game.GameId}/chat", new { text = "Мне дали договорить" });
+            await Tick();
+            (await guest.ViewAsync(game.GameId)).GetProperty("floorGrantedTo").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        }
+        finally
+        {
+            await _factory.WithDbAsync(db => db.Users.Where(u => u.Id == holder).ExecuteUpdateAsync(x => x.SetProperty(u => u.IsBot, false)));
+        }
+    }
+
+    [Fact]
     public async Task FinalRound_BotsExchangeQuestionsAndAnswers_AndThenStop()
     {
         var game = await GameHarness.StartAsync(_factory, 5, new LobbySettings { Rounds = 1, Discussion = DiscussionMode.FreeChat });

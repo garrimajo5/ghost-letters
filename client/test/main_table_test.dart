@@ -592,7 +592,8 @@ void main() {
   });
 
   testWidgets('пока говорит другой, по портрету можно сделать заметку об игроке', (tester) async {
-    await _open(tester, phone, allowed: const ['RaiseHand']);
+    await _open(tester, phone, allowed: const ['RaiseHand'], edit: (view) => view['raisedHands'] = ['u2']);
+    expect(find.byKey(const Key('floor-badge-u2')), findsOneWidget);
     await tester.tap(find.byKey(const Key('player-u3')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('note-player-u3')));

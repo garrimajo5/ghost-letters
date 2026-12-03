@@ -184,7 +184,7 @@ public static class BotSandboxRunner
                     var own = discussion.Where(m => m.Author == seat.Id).ToList();
                     var mayReply = own.Count == 1 && discussion.Any(m => m.Author != seat.Id && m.At > own[0].At);
                     var now = clock;
-                    var tactic = own.Count < BotDiscussion.MaxMessages ? BotLetterTactics.Compose(view, mind, discussion, rng, now) : null;
+                    var tactic = own.Count < BotDiscussion.MaxMessages ? BotLetterTactics.Compose(tags, view, mind, discussion, rng, now) : null;
                     Speech.SpeechIntent? intent = null;
                     (string Text, IReadOnlyList<string> Cards, IReadOnlyList<string> Notes)? line;
                     // Откуда реплика — для метрик речи: первая, ответ, тактика писем, финальное обсуждение.

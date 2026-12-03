@@ -1022,7 +1022,7 @@ class _SeatTile extends StatelessWidget {
     final isMe = p.id == v.me?.id;
     final ghost = p.isGhost || p.knownRole == 'Ghost';
     final bot = screen.isBot(p.id);
-    final speaking = v.currentSpeaker == p.id;
+    final speaking = (v.floorGrantedTo ?? v.currentSpeaker) == p.id;
     final selected = screen.target == p.id;
     final arrested = v.finale?.arrested.contains(p.id) == true;
     // Говорит вслух (голосовой чат) — зелёное кольцо, как у того, кто держит рацию.
@@ -1100,6 +1100,19 @@ class _SeatTile extends StatelessWidget {
             decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(99), border: Border.all(color: AppColors.bg)),
             child: Text('${screen.reactions.lastWhere((r) => r.userId == p.id).emoji}${n > 1 ? '×$n' : ''}',
                 style: const TextStyle(fontSize: 11)),
+          ),
+        ),
+      if (v.raisedHands.contains(p.id) || v.floorGrantedTo == p.id)
+        Positioned(
+          right: -3, bottom: -3,
+          child: Tooltip(
+            message: v.floorGrantedTo == p.id ? 'Слово предоставлено' : 'Поднята рука',
+            child: DecoratedBox(
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.surface2),
+              child: Padding(padding: const EdgeInsets.all(2), child: Icon(
+                v.floorGrantedTo == p.id ? Icons.mic : Icons.pan_tool,
+                key: Key('floor-badge-${p.id}'), size: 16, color: AppColors.amber)),
+            ),
           ),
         ),
     ]);
@@ -1584,7 +1597,7 @@ ChatMessage? _statement(GameScreenState screen) {
     if (m.channel != 'public' || m.authorId == null || m.round != v.round) continue;
     if (m.cardIds.isEmpty && (m.text ?? '').trim().isEmpty) continue;
     last = m;
-    if (m.authorId == v.currentSpeaker) speaker = m;
+    if (m.authorId == (v.floorGrantedTo ?? v.currentSpeaker)) speaker = m;
   }
   // Слово у меня, а я ещё ничего не показал: строка свободна под крупную кнопку «Показать на столе»,
   // а не занята прошлой чужой репликой с маленьким значком.
@@ -1594,7 +1607,7 @@ ChatMessage? _statement(GameScreenState screen) {
 
 bool _myFloorFree(GameScreenState screen) {
   final v = screen.view!;
-  if (!v.isRadio || v.me == null || v.currentSpeaker != v.me!.id) return false;
+  if (!v.isRadio || v.me == null || (v.floorGrantedTo ?? v.currentSpeaker) != v.me!.id) return false;
   return !screen.chat.any((m) => m.channel == 'public' && m.round == v.round && m.authorId == v.me!.id);
 }
 

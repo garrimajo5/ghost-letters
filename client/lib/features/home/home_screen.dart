@@ -126,6 +126,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       context.push('/admin/sandbox');
                     } else if (v == 'lab') {
                       context.push('/admin/lab');
+                    } else if (v == 'review') {
+                      context.push('/lab/replay');
                     } else if (v == 'bots') {
                       context.push('/admin/bots');
                     } else if (v == 'phrases') {
@@ -158,6 +160,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     const PopupMenuItem(value: 'presets', child: Text('Мои пресеты настроек')),
                     if (isAdmin) const PopupMenuItem(value: 'sandbox', child: Text('Песочница ботов')),
                     if (isAdmin) const PopupMenuItem(value: 'lab', child: Text('Лаборатория мыслей')),
+                    const PopupMenuItem(value: 'review', child: Text('Разбор партии по коду')),
                     if (isAdmin) const PopupMenuItem(value: 'bots', child: Text('Боты (кабинет)')),
                     if (isAdmin) const PopupMenuItem(value: 'phrases', child: Text('Фразы ботов (кабинет)')),
                     if (isAdmin) const PopupMenuItem(value: 'cards', child: Text('Карточки (кабинет)')),

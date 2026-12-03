@@ -19,8 +19,11 @@ public static class BotDiscussion
     /// <summary>Ссылка на подсказку в реплике: первая улика — «Зацепка», остальные — «Подсказка р.N №M» (клиент рисует их картой).</summary>
     public static string HintRef(int round, int number) => round == 0 ? "Зацепка" : $"Подсказка р.{round} №{number}";
 
+    internal static string CardRef(BoardRowView row, int column) =>
+        $"{row.Category switch { Category.Motive => "мотив", Category.Place => "место", Category.Method => "способ", _ => "тайна" }} {column + 1}";
+
     public static TimeSpan SpeechTime(string text, int? durationMs = null) => TimeSpan.FromSeconds(
-        Math.Max(Math.Clamp(2 + text.Length / 14.0, 4, 45), Math.Clamp((durationMs ?? 0) / 1000.0, 0, 60)));
+        durationMs is > 0 ? Math.Clamp(durationMs.Value / 1000.0 + .5, 1, 60) : Math.Clamp(2 + text.Length / 14.0, 4, 45));
 
     // A public story can differ from a killer's private vote. Decide the mask
     // once per game/player, without exposing that decision in public text.
@@ -83,7 +86,7 @@ public static class BotDiscussion
         var beliefs = new Dictionary<string, double>();
         var plan = PublicPlan(view, tags, mind, beliefs);
         var cards = view.Board.Select((r, i) => r.Cards[plan[i]]).Take(ChatService.MaxCards).ToList();
-        string Where(int r, int c) => $"{view.Board[r].Category switch { Category.Motive => "мотив", Category.Place => "место", Category.Method => "способ", _ => "тайна" }} {c + 1}";
+        string Where(int r, int c) => CardRef(view.Board[r], c);
         string Name(Guid id) => mind.Names.GetValueOrDefault(id, "Игрок");
         // Обращаются, как люди за столом: «Ватсон, …», а не «Бот Ватсон, …».
         string Call(Guid id) => BotNames.Bare(Name(id));
