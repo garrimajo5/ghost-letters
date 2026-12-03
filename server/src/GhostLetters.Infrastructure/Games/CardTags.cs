@@ -267,8 +267,9 @@ public sealed class CardTags
 
     public enum LinkKind { None, Surface, Shape, Detail, Meaning }
 
-    private readonly record struct Match(double Meaning, double Details, double Shape, double Color, double Material, bool HasStructure)
+    private readonly record struct Match(double Meaning, double MeaningOverlap, double Details, double Shape, double Color, double Material, bool HasStructure)
     {
+        public Match WithoutAssociationBonus => this with { Meaning = MeaningOverlap };
         private double Subject => Meaning + (1 - Meaning) * Details;
         public bool ShapeLeads => Shape > Subject;
         // A shared silhouette is another way to read the same drawing. It can corroborate
@@ -290,7 +291,7 @@ public sealed class CardTags
     {
         var w = Contributions(a, b, attention, secondary);
         var detail = DetailMatch(a, b, secondary);
-        return new(w.Meaning, .20 * Math.Clamp(details, 0, 1) * detail, w.Shape, w.Color, w.Material,
+        return new(w.Meaning, w.MeaningOverlap, .20 * Math.Clamp(details, 0, 1) * detail, w.Shape, w.Color, w.Material,
             w.Meaning > 0 || detail > 0 || w.Shape > 0 || attention.Shape <= 0 && Of(a).Any(t => Group(t) == 1 && Of(b).Contains(t)));
     }
 
@@ -317,6 +318,10 @@ public sealed class CardTags
         }
 
         public double Similarity(string letter, string target) => letter == target ? 1 : For(letter, target).Score;
+
+        // A bluff has to stand up to a listener's scrutiny. Use the actual overlap
+        // without the single-association bonus used to explore possible readings.
+        public double BluffSupport(string letter, string target) => For(letter, target).WithoutAssociationBonus.Score;
         public double Support(string letter, string target, double focus)
         {
             if (!_top.TryGetValue(letter, out var top))
@@ -325,8 +330,8 @@ public sealed class CardTags
         }
         public LinkKind Kind(string letter, string target) => For(letter, target).Kind;
 
-        public string Explain(string letter, string target) => Similarity(letter, target) <= 0 ? "явной связи не вижу"
-            : tags.Explain(letter, target, attention, details, secondary);
+        public string Explain(string letter, string target, bool bluff = false) => Similarity(letter, target) <= 0 ? "явной связи не вижу"
+            : tags.Explain(letter, target, attention, details, secondary, bluff);
 
         public string? ReasonChip(string letter, string target) => Similarity(letter, target) <= 0 ? null
             : tags.ReasonChip(letter, target, attention, secondary, details);
@@ -337,13 +342,14 @@ public sealed class CardTags
             : new(this, rows, (.8, .15, .05), 0, .35);
 
     /// <summary>Причины из тех же признаков, по которым бот действительно сравнил карты.</summary>
-    public string Explain(string a, string b, (double Meaning, double Shape, double Color) attention, double details, double secondaryMeanings = 0.35)
+    public string Explain(string a, string b, (double Meaning, double Shape, double Color) attention, double details, double secondaryMeanings = 0.35, bool bluff = false)
     {
         var va = Visible(a, secondaryMeanings);
         var vb = Visible(b, secondaryMeanings);
         var da = (_details.GetValueOrDefault(a) ?? []).Where(d => Group(d.Tag) == 0 && !IsMaterial(d.Tag)).ToList();
         var db = (_details.GetValueOrDefault(b) ?? []).Where(d => Group(d.Tag) == 0 && !IsMaterial(d.Tag)).ToList();
         var weights = Read(a, b, attention, details, secondaryMeanings);
+        if (bluff) weights = weights.WithoutAssociationBonus;
         var reasons = new List<(double Score, string Text)>();
         var common = va.Intersect(vb).ToList();
         foreach (var (group, weight) in new[] { (0, weights.Meaning), (1, weights.Shape), (2, weights.Color) })
@@ -646,7 +652,7 @@ public sealed class CardTags
     private bool SharedSubject(string a, string b, string tag) => tag.StartsWith("subject-", StringComparison.Ordinal)
         && Salience(a, tag, 0) == 1 && Salience(b, tag, 0) == 1;
 
-    private (double Meaning, double Shape, double Color, double Material) Contributions(string a, string b,
+    private (double Meaning, double MeaningOverlap, double Shape, double Color, double Material) Contributions(string a, string b,
         (double Meaning, double Shape, double Color) attention, double secondary)
     {
         var x = Of(a);
@@ -678,7 +684,8 @@ public sealed class CardTags
             return union > 0 ? Math.Min(peakA, peakB) * shared / union : 0;
         }
 
-        var meaning = Match(0, out var anchor);
+        var overlap = Match(0, out var anchor);
+        var meaning = overlap;
         if (_graded.Contains(a) || _graded.Contains(b))
         {
             // Two well-described objects can share one defining function while most of
@@ -686,7 +693,10 @@ public sealed class CardTags
             meaning += (1 - meaning) * .45 * anchor * anchor;
         }
         if (Of(a).Any(t => SharedSubject(a, b, t) && Of(b).Contains(t)))
+        {
+            overlap = Math.Max(overlap, .70);
             meaning = Math.Max(meaning, .70);
+        }
         var material = AccentMaterials(a).Intersect(AccentMaterials(b)).Any() ? 1 : 0;
         var sum = Math.Max(0, attention.Meaning) + Math.Max(0, attention.Shape) + Math.Max(0, attention.Color);
         var m = sum <= 0 ? .8 : Math.Max(.7, attention.Meaning / sum);
@@ -699,7 +709,7 @@ public sealed class CardTags
             ? Of(a).Where(t => t.StartsWith("dominant-") && Of(b).Contains(t))
                 .Sum(t => Math.Min(Salience(a, t, secondary), Salience(b, t, secondary)))
             : Match(2, out _);
-        return (m * meaning, Math.Min(.12, Math.Max(0, attention.Shape)) * shape,
+        return (m * meaning, m * overlap, Math.Min(.12, Math.Max(0, attention.Shape)) * shape,
             Math.Min(.08, Math.Max(0, attention.Color)) * color,
             Math.Max(0, BotTuning.Current.MaterialWeight) * material);
     }
