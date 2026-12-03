@@ -84,6 +84,8 @@ public sealed class UserService(GhostLettersDbContext db, IMediaStorage storage,
     /// <summary>Аватарку видят все (как ник и цвет), поэтому отдаётся без входа; id не угадать.</summary>
     public async Task<(Stream Content, string ContentType)> OpenAvatarAsync(Guid mediaId, CancellationToken ct)
     {
+        if (Bots.SummonedBot.Find(mediaId) is { } bot)
+            return (typeof(Bots.SummonedBot).Assembly.GetManifestResourceStream($"Summoned.{bot.Portrait}.jpg")!, "image/jpeg");
         var isAvatar = await db.Users.AsNoTracking().AnyAsync(u => u.AvatarMediaId == mediaId, ct);
         var media = isAvatar ? await db.MediaFiles.AsNoTracking().FirstOrDefaultAsync(m => m.Id == mediaId, ct) : null;
         var stream = media is null ? null : storage.Open(media.StorageKey);

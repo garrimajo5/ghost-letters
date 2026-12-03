@@ -15,7 +15,7 @@ namespace GhostLetters.Infrastructure.Games;
 
 /// <summary>Ходы ботов: за такт — по одному ходу в каждой партии, где боту есть что делать.</summary>
 public sealed partial class BotService(GhostLettersDbContext db, GameService games, ChatService chat, CardTags baselineTags, CardTagStore tagStore, ILogger<BotService> logger, TimeProvider time, ReactionService reactions, IServiceScopeFactory scopes,
-    Speech.SpeechKit speech, Speech.SpeechWriter writer, Speech.PhraseLearner phrases)
+    Speech.SpeechKit speech, Speech.SpeechWriter writer, Speech.PhraseLearner phrases, SummonedSession sessions)
 {
     private CardTags tags = baselineTags;
     /// <summary>Сколько бот-Убийца в партии без таймеров ждёт подсказку живого Сообщника после последнего хода.</summary>
@@ -51,12 +51,13 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                              join u in db.Users.AsNoTracking() on b.UserId equals u.Id
                              where b.UserId == botId
                              select new { b.Voice, b.VoiceRole, b.About, u.Nickname, u.Gender }).FirstOrDefaultAsync(ct);
-        var (voice, role) = Speech.BotVoices.For(botId, profile?.Voice, profile?.VoiceRole);
+        var summoned = SummonedBot.Find(botId);
+        var (voice, role) = Speech.BotVoices.For(botId, summoned?.Voice ?? profile?.Voice, profile?.VoiceRole);
         // Род бота — из кабинета; не указан — по голосу.
         var male = (Genders.IsFemale(profile?.Gender) ?? Speech.PersonaLines.IsFemale(profile?.Nickname)) is { } female ? !female : Speech.BotVoices.Find(voice)?.Male ?? true;
         IReadOnlyList<(string Intent, string Emotion, string Template)>? learned = null;
         double? risk = null;
-        if (request.Channel == ChatChannels.Public && request.MediaId is null)
+        if (summoned is null && request.Channel == ChatChannels.Public && request.MediaId is null)
         {
             risk = (await MindAsync(state, botId, ct))?.Personality.Risk ?? .5;
             // Фразы, выученные у людей с той же манерой, — тем же ботам, по характеру подходящих эмоций.
@@ -65,7 +66,18 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
 
         var aiWritten = false;
         // В чат — как написал бы человек: короче, своими словами, в манере бота и его роде; карты остаются ссылками.
-        if (request.Channel == ChatChannels.Public && !string.IsNullOrWhiteSpace(request.Text))
+        if (summoned is not null)
+        {
+            // These exact lines also acknowledge game events (waiting and debrief).
+            if (request.Text != BotLetterTactics.WaitLine && request.Text?.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal) != true)
+            {
+                var viewer = request.Channel == ChatChannels.KillerTeam ? botId : (Guid?)null;
+                var written = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct);
+                if (written is not null) request = request with { Text = written };
+            }
+            aiWritten = true; // TTS reads the published words, including a fallback, verbatim.
+        }
+        else if (request.Channel == ChatChannels.Public && !string.IsNullOrWhiteSpace(request.Text))
         {
             var earlier = answering ? new List<string>() : await db.ChatMessages.AsNoTracking()
                 .Where(m => m.GameId == state.Id && m.AuthorId == botId && m.Channel == ChatChannels.Public)
@@ -390,7 +402,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var pick = new Random(HashCode.Combine(state.Id, bot, state.Phase));
         try
         {
-            await chat.SendAsync(state.Id, bot, new SendChatRequest(ChatChannels.KillerTeam, lines[pick.Next(lines.Length)], null, [], []), ct);
+            await SayAsync(state, bot, new SendChatRequest(ChatChannels.KillerTeam, lines[pick.Next(lines.Length)], null, [], []), ct);
             return true;
         }
         catch (AppException e) { logger.LogDebug("Реплика на охоте пропущена: {Error}", e.Message); return false; }
@@ -428,7 +440,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var text = own.Count == 0 ? first[pick.Next(first.Length)] : next[pick.Next(next.Length)];
         try
         {
-            await chat.SendAsync(state.Id, bot, new SendChatRequest(ChatChannels.KillerTeam, text, null, cards,
+            await SayAsync(state, bot, new SendChatRequest(ChatChannels.KillerTeam, text, null, cards,
                 cards.Select(_ => "думаю, эта").ToList()), ct);
             return true;
         }
@@ -569,7 +581,10 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
 
         try
         {
-            await games.ExecuteAsync(state.Id, botId, Request(command, state.Version), ct);
+            var decision = SummonedBot.Find(botId) is { } summoned
+                ? await sessions.ChooseAsync(summoned, view, tags, command, ct)
+                : new SummonedSession.Decision(command);
+            await games.ExecuteAsync(state.Id, botId, Request(decision.Command, state.Version), ct, decision.Memory);
             return true;
         }
         catch (AppException e) when (command is HuntPick hunt && e.Code == AppException.Codes.Validation)
@@ -878,7 +893,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             profile = new BotProfile { UserId = botId };
         }
 
-        var personality = BotAdminService.Personality(profile).ForGame(state.Id, botId);
+        var personality = (SummonedBot.Find(botId)?.Traits ?? BotAdminService.Personality(profile)).ForGame(state.Id, botId);
         var others = state.Players.Select(p => p.Id).Where(id => id != botId).ToList();
 
         var past = personality.Memory <= 0 ? [] : await PastGamesAsync(state.Id, botId, others, ct);

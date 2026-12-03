@@ -682,6 +682,14 @@ namespace GhostLetters.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
+                    b.Property<string>("AiMemory")
+                        .HasColumnType("text")
+                        .HasColumnName("ai_memory");
+
+                    b.Property<int?>("AiMemoryVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_memory_version");
+
                     b.Property<string>("CharacterCode")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")

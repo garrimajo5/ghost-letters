@@ -8,7 +8,7 @@ public static class BotEndpoints
 {
     public static RouteGroupBuilder MapBots(this RouteGroupBuilder api)
     {
-        api.MapGet("/bots", (BotAdminService bots, CancellationToken ct) => bots.PublicListAsync(ct))
+        api.MapGet("/bots", (HttpContext http, BotAdminService bots, CancellationToken ct) => bots.PublicListAsync(http.User.UserId(), ct))
             .RequireAuthorization().WithTags("Bots").WithName("ListBots");
 
         api.MapGet("/bots/{id:guid}/relationships", (Guid id, BotRelationshipService relationships, CancellationToken ct) => relationships.PublicAsync(id, ct))

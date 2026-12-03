@@ -56,7 +56,7 @@ public sealed record SaveBotRequest(string Nickname, string? AvatarColor, string
     string? Voice = null, string? VoiceRole = null, string? Gender = null);
 
 /// <summary>Бот для выбора в лобби: имя, цвет и пара слов о характере.</summary>
-public sealed record BotCardDto(Guid Id, string Nickname, string AvatarColor, Guid? AvatarId, string About);
+public sealed record BotCardDto(Guid Id, string Nickname, string AvatarColor, Guid? AvatarId, string About, bool Advanced = false);
 
 /// <summary>
 /// Кабинет ботов: общий набор характеров, который настраивает админ (Admin:UserIds — id игроков через запятую).
@@ -170,13 +170,17 @@ public sealed class BotAdminService(GhostLettersDbContext db, IConfiguration con
     }
 
     /// <summary>Включённые боты — для выбора в лобби.</summary>
-    public async Task<IReadOnlyList<BotCardDto>> PublicListAsync(CancellationToken ct) =>
-        await (from b in db.BotProfiles.AsNoTracking()
+    public async Task<IReadOnlyList<BotCardDto>> PublicListAsync(Guid viewer, CancellationToken ct)
+    {
+        var cards = await (from b in db.BotProfiles.AsNoTracking()
                join u in db.Users.AsNoTracking() on b.UserId equals u.Id
                where b.Enabled
                orderby u.Nickname
-               select new BotCardDto(u.Id, u.Nickname, u.AvatarColor, u.AvatarMediaId, b.About))
+               select new BotCardDto(u.Id, u.Nickname, u.AvatarColor, u.AvatarMediaId, b.About, false))
             .ToListAsync(ct);
+        if (IsAdmin(viewer)) cards.AddRange(SummonedBot.All.Select(b => b.Card));
+        return cards;
+    }
 
     public static BotPersonality Personality(BotProfile p) => new BotPersonality
     {

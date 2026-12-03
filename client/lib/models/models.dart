@@ -1209,9 +1209,10 @@ class VoiceOption {
 
 /// Бот для выбора в лобби.
 class BotCard {
-  const BotCard({required this.id, required this.nickname, required this.avatarColor, this.avatarId, this.about = ''});
+  const BotCard({required this.id, required this.nickname, required this.avatarColor, this.avatarId, this.about = '', this.advanced = false});
 
   factory BotCard.fromJson(Json j) => BotCard(
+        advanced: j['advanced'] as bool? ?? false,
         id: j['id'] as String,
         nickname: j['nickname'] as String,
         avatarColor: j['avatarColor'] as String,
@@ -1224,6 +1225,7 @@ class BotCard {
   final String avatarColor;
   final String? avatarId;
   final String about;
+  final bool advanced;
 }
 
 // ---------- Доска улик ----------

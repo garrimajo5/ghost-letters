@@ -98,8 +98,14 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
       try {
         final next = await api.addBot(lobby.id, botId: id);
         if (mounted) setState(() => _lobby = next);
-      } catch (_) {
-        await _apply((api) => api.addBot(lobby.id));
+      } catch (e) {
+        final error = ApiError.from(e);
+        if (error.status == 404) {
+          await _apply((api) => api.addBot(lobby.id));
+        } else {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+          return;
+        }
       }
     }
   }
@@ -108,9 +114,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
   Future<void> _pickBot(Lobby lobby, List<LobbyMember> players) async {
     final api = ref.read(apiProvider);
     final all = await runAction(context, api.bots);
-    if (!mounted) return;
+    if (!mounted || all == null) return;
     final inLobby = players.map((p) => p.userId).toSet();
-    final free = [for (final b in all ?? const <BotCard>[]) if (!inLobby.contains(b.id)) b];
+    final free = [for (final b in all) if (!inLobby.contains(b.id)) b];
     if (free.isEmpty) {
       await _apply((api) => api.addBot(lobby.id));
       return;
@@ -136,6 +142,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
         }
 
         final left = [for (final b in free) if (!added.contains(b.id)) b];
+        final ordinary = left.where((b) => !b.advanced);
         return SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.75),
@@ -144,15 +151,15 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 4, 12, 0),
                 child: Row(children: [
                   Expanded(child: Text(count == 0 ? 'КОГО ПОЗВАТЬ' : 'ПОЗВАЛИ: $count', style: sectionLabel())),
-                  if (left.length > 1 && room > 1)
+                  if (ordinary.length > 1 && room > 1)
                     TextButton(
                       key: const Key('bot-all'),
                       onPressed: () async {
-                        for (final b in left.take(room)) {
+                        for (final b in ordinary.take(room)) {
                           await add(b.id);
                         }
                       },
-                      child: const Text('Всех'),
+                      child: Text(left.any((b) => b.advanced) ? 'Всех обычных' : 'Всех'),
                     ),
                   FilledButton.tonal(key: const Key('bot-done'), onPressed: () => Navigator.pop(sheet), child: const Text('Готово')),
                 ]),
@@ -166,7 +173,9 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                 title: const Text('Случайный бот'),
                 onTap: () => add(null),
               ),
-              for (final b in left)
+              for (final b in left) ...[
+                if (b.advanced && b == left.firstWhere((b) => b.advanced))
+                  Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 4), child: Text('ПРИЗВАННЫЕ · ИИ', style: sectionLabel())),
                 ListTile(
                   key: Key('bot-${b.id}'),
                   enabled: room > 0,
@@ -176,6 +185,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                   trailing: const Icon(Icons.add),
                   onTap: () => add(b.id),
                 ),
+              ],
             ]),
           ),
         );
