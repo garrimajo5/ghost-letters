@@ -63,7 +63,7 @@ public static class BotLetterTactics
             if ((now ?? messages.LastOrDefault()?.At ?? waited.At) - waited.At >= TimeSpan.FromSeconds(45) || remaining.Count == 0 || messages.Count(m => m.At > waited.At && m.Author != me.Id) >= view.Players.Count - 2)
             {
                 const string reclaim = "Проверил заявления: никто не назвал мою карту. Это письмо отправлял я.";
-                return ExplainClaim(tags, view, mind, [letter.CardId], reclaim)
+                return ExplainClaim(tags, view, mind, [letter.CardId], reclaim, bluff: false)
                     ?? (reclaim + " Явной связи с полем не вижу.", [letter.CardId], ["кидал эту"]);
             }
             return null;
@@ -82,24 +82,28 @@ public static class BotLetterTactics
         var unclaimed = view.Hints.Where(h => h.Round == view.Round).SelectMany(h => h.Cards)
             .Where(c => c != letter?.CardId && !claims.Any(x => x.Card == c) && view.Table?.Claims.Any(x => x.Card == c) != true &&
                 rng.NextDouble() >= Exposure(view, mind, c)).ToList();
-        return ExplainClaim(tags, view, mind, unclaimed, "Я отправлял вот эту — она открылась.");
+        return ExplainClaim(tags, view, mind, unclaimed, "Я отправлял вот эту — она открылась.", bluff: true);
     }
 
     private static (string Text, IReadOnlyList<string> Cards, IReadOnlyList<string> Notes)? ExplainClaim(
-        CardTags tags, PlayerView view, BotMind mind, IReadOnlyList<string> candidates, string claim)
+        CardTags tags, PlayerView view, BotMind mind, IReadOnlyList<string> candidates, string claim, bool bluff)
     {
         var reading = tags.AtBoard(view.Board, mind.Personality);
+        // Risk changes the willingness to lie, but the table must still be able
+        // to see why the Ghost would have revealed the claimed letter.
+        var minimum = GhostCluePolicy.PlausibleMatch(bluff ? 0 : mind.Personality.Risk);
         var links = from hint in candidates
                     from row in view.Board
                     from column in Enumerable.Range(0, row.Cards.Count)
                     let target = row.Cards[column]
-                    let score = reading.Similarity(hint, target)
-                    where target != hint && score >= GhostCluePolicy.PlausibleMatch(mind.Personality.Risk)
+                    where target != hint
+                    let score = bluff ? reading.BluffSupport(hint, target) : reading.Similarity(hint, target)
+                    where score >= minimum
                     orderby score descending
                     select (Hint: hint, Target: target, Row: row, Column: column);
         foreach (var link in links)
         {
-            var reason = reading.Explain(link.Hint, link.Target);
+            var reason = reading.Explain(link.Hint, link.Target, bluff);
             if (reason == "явной связи не вижу") continue;
             var place = BotDiscussion.CardRef(link.Row, link.Column);
             return ($"{claim}\nПроверял: {place} — {reason}.",

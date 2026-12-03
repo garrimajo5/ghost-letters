@@ -32,6 +32,43 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void WatsonPassesOnTheGlovesButCanClaimTheFlaskForTheCauldron()
+    {
+        // Public field and available letters when Watson spoke last in game 8cba07e5.
+        var tags = Catalog();
+        BoardRowView[] board = [
+            new(Category.Motive, ["orig_0558", "orig_0185", "orig_0364", "orig_0726", "orig_0138"]),
+            new(Category.Place, ["orig_0180", "orig_0196", "orig_0696", "orig_0243", "orig_0446"]),
+            new(Category.Method, ["orig_0188", "orig_0115", "orig_0248", "orig_0420", "orig_0210"]),
+            new(Category.Secret, ["orig_0392", "orig_0687", "orig_0637", "orig_0221", "orig_0695"])
+        ];
+        const string gloves = "orig_0292", flask = "orig_0647", cauldron = "orig_0188";
+        var watson = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var mind = BotMind.Neutral with { Personality = BotPresets.All.Single(p => p.Name == "Ватсон").P };
+        PlayerView view = new(Guid.NewGuid(), 1, Phase.Discussion, 1, 4, DiscussionMode.Radio, board,
+            [new(1, [gloves, "orig_0413", "orig_0275"])], 0,
+            [new(watson, 0, false, Role.Killer, false, 0), new(other, 1, false, null, true, 0)],
+            new(watson, Role.Killer, [], []), null, 0, null, null, null, null, [], [], null);
+        var earlier = new[] { "orig_0413", "orig_0275" }.Select(card =>
+            new DiscussionLine(other, "Моё письмо", [card], DateTimeOffset.UnixEpoch, Notes: ["кидал эту"])).ToArray();
+        var seeds = Enumerable.Range(0, 32);
+        seeds.Select(s => BotLetterTactics.Compose(tags, view, mind, earlier, new Random(s)))
+            .Should().OnlyContain(claim => claim == null);
+
+        view = view with { Round = 2, Hints = [.. view.Hints, new(2, [flask])] };
+        var bluffs = seeds.Select(s => BotLetterTactics.Compose(tags, view, mind, [], new Random(s)))
+            .Where(claim => claim.HasValue).Select(claim => claim!.Value).ToList();
+        bluffs.Should().NotBeEmpty();
+        foreach (var claim in bluffs)
+        {
+            claim.Cards.Should().Equal(flask, cauldron);
+            claim.Notes.Should().Equal("кидал эту", "проверял эту:0");
+            claim.Text.Should().Contain("наливать").And.Contain("крышка");
+        }
+    }
+
+    [Fact]
     public void ColorSharesAndShapeSalienceAffectTheVotesEvidence()
     {
         var tags = CardTags.Parse("""{"a":[],"b":[],"c":[]}""").WithReviewedWeights("""
