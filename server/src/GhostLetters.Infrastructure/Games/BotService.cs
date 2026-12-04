@@ -41,7 +41,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         await PublishSpeechAsync(state, botId, draft, ct);
     }
 
-    private sealed record PreparedSpeech(SendChatRequest Request, Speech.SpeechAudio? Audio);
+    private sealed record PreparedSpeech(SendChatRequest Request, Speech.SpeechAudio? Audio, string? SummonedSource);
 
     private async Task<PreparedSpeech> PrepareSpeechAsync(GameState state, Guid botId, SendChatRequest request, CancellationToken ct,
         bool answering, Speech.SpeechIntent? intent)
@@ -65,14 +65,17 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         }
 
         var aiWritten = false;
+        string? summonedSource = null;
         // В чат — как написал бы человек: короче, своими словами, в манере бота и его роде; карты остаются ссылками.
         if (summoned is not null)
         {
+            summonedSource = "game_line";
             // These exact lines also acknowledge game events (waiting and debrief).
             if (request.Text != BotLetterTactics.WaitLine && request.Text?.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal) != true)
             {
                 var viewer = request.Channel == ChatChannels.KillerTeam ? botId : (Guid?)null;
                 var written = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct);
+                summonedSource = written is null ? "fallback" : "model";
                 if (written is not null) request = request with { Text = written };
             }
             aiWritten = true; // TTS reads the published words, including a fallback, verbatim.
@@ -111,7 +114,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var audio = speech.Enabled && state.Settings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
             ? await VoiceAsync(state, request, new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male),
                 voice, role, manner, learned, risk ?? .5, intent?.Mood, ct, rephrase: !aiWritten) : null;
-        return new(request, audio);
+        return new(request, audio, summonedSource);
     }
 
     private async Task PublishSpeechAsync(GameState state, Guid botId, PreparedSpeech draft, CancellationToken ct)
@@ -130,6 +133,9 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             catch (AppException e) { logger.LogWarning("Озвучка бота не сохранена: {Error}", e.Message); }
         }
         await chat.SendAsync(state.Id, botId, request, ct);
+        if (draft.SummonedSource is { } source)
+            logger.LogInformation("SummonedAI game={GameId} bot={BotId} round={Round} op=speech_published source={Source}",
+                state.Id, botId, state.Round, source);
     }
 
     /// <summary>
@@ -585,6 +591,9 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                 ? await sessions.ChooseAsync(summoned, view, tags, command, ct)
                 : new SummonedSession.Decision(command);
             await games.ExecuteAsync(state.Id, botId, Request(decision.Command, state.Version), ct, decision.Memory);
+            if (decision.FromModel)
+                logger.LogInformation("SummonedAI game={GameId} bot={BotId} round={Round} op=move_committed source=model",
+                    state.Id, botId, state.Round);
             return true;
         }
         catch (AppException e) when (command is HuntPick hunt && e.Code == AppException.Codes.Validation)
