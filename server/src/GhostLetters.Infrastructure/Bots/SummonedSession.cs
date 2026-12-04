@@ -7,12 +7,13 @@ using GhostLetters.Infrastructure.Persistence;
 using GhostLetters.Infrastructure.Persistence.Entities;
 using GhostLetters.Infrastructure.Speech;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace GhostLetters.Infrastructure.Bots;
 
-public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter writer)
+public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter writer, ILogger<SummonedSession> logger)
 {
-    public sealed record Decision(GameCommand Command, string? Memory = null);
+    public sealed record Decision(GameCommand Command, string? Memory = null, bool FromModel = false);
     // This JSON is text for a language model. Keep Russian labels readable in its context window.
     private static readonly JsonSerializerOptions PromptJson = new(GameJson.Options) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static string Describe<T>(T value) => JsonSerializer.Serialize(value, PromptJson);
@@ -21,14 +22,24 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     {
         var choices = Choices(view, proposed).Prepend(proposed)
             .DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
-        if (!writer.Enabled || choices.Count < 2) return new(proposed);
+        if (choices.Count < 2) return new(proposed);
+        if (!writer.Enabled)
+        {
+            Trace(view, bot, "move", "disabled", "fallback");
+            return new(proposed);
+        }
         var messages = await ContextAsync(bot, view, tags, privateTurn: true, [], ct);
         messages.Add(new("user", "Выбери ход ради победы своей роли. У смысловых связей карт приоритет над цветом и формой. " +
             "Верни только JSON: choice — целый индекс, memory — короткая личная запись о ситуации, своём замысле и впечатлениях об игроках. " +
             "Обнови прошлую запись, сохрани важное. Не выдавай догадки за факты. Ход: " + proposed.GetType().Name +
             ". Варианты: " + Describe(choices.Select((c, i) => new { i, move = (object)c }))));
-        var answer = await writer.ContinueAsync(messages, ct);
-        if (string.IsNullOrEmpty(answer)) return new(proposed);
+        var reply = await writer.ContinueAsync(messages, ct);
+        var answer = reply.Text;
+        if (string.IsNullOrEmpty(answer))
+        {
+            Trace(view, bot, "move", reply.Outcome, "fallback");
+            return new(proposed);
+        }
         try
         {
             using var json = JsonDocument.Parse(answer);
@@ -37,10 +48,15 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 index.ValueKind == JsonValueKind.Number && index.TryGetInt32(out var i) && i >= 0 && i < choices.Count)
             {
                 var note = root.TryGetProperty("memory", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
-                return new(choices[i], string.IsNullOrWhiteSpace(note) ? null : Clip(note, 800));
+                Trace(view, bot, "move", reply.Outcome, string.IsNullOrWhiteSpace(note) ? "accepted_no_memory" : "accepted");
+                return new(choices[i], string.IsNullOrWhiteSpace(note) ? null : Clip(note, 800), FromModel: true);
             }
+            Trace(view, bot, "move", reply.Outcome, "invalid_choice");
         }
-        catch (JsonException) { /* A malformed response uses the proposed move. */ }
+        catch (JsonException)
+        {
+            Trace(view, bot, "move", reply.Outcome, answer.StartsWith("```", StringComparison.Ordinal) ? "markdown_fence" : "invalid_json");
+        }
         return new(proposed);
     }
 
@@ -82,7 +98,12 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
 
     public async Task<string?> SpeakAsync(SummonedBot bot, PlayerView view, CardTags tags, SendChatRequest request, CancellationToken ct)
     {
-        if (!writer.Enabled || string.IsNullOrWhiteSpace(request.Text)) return null;
+        if (string.IsNullOrWhiteSpace(request.Text)) return null;
+        if (!writer.Enabled)
+        {
+            Trace(view, bot, "speech", "disabled", "fallback");
+            return null;
+        }
         var team = request.Channel == ChatChannels.KillerTeam;
         var messages = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct);
         messages.Add(new("user", (team ? "Ответь своим союзникам." : "Сейчас твоё слово перед всем столом.") +
@@ -90,11 +111,24 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Сохрани смысл заявленной проверки, цель, адресата, ссылки на ряд и колонку. Приложения к сообщению уже выбраны. " +
             "Не раскрывай секреты роли. Верни только реплику. " +
             Describe(new { draft = request.Text, cards = request.CardIds, notes = request.CardNotes })));
-        var line = await writer.ContinueAsync(messages, ct);
-        if (line is not { Length: >= 3 and <= SpeechCheck.MaxLength } || line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) return null;
-        var refs = SpeechCheck.Refs(request.Text);
-        return refs.SetEquals(SpeechCheck.Refs(line)) ? line : null;
+        var reply = await writer.ContinueAsync(messages, ct);
+        var line = reply.Text;
+        var result = line switch
+        {
+            null or "" => "fallback",
+            { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
+            _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
+            _ when !SpeechCheck.Refs(request.Text).SetEquals(SpeechCheck.Refs(line)) => "card_refs_mismatch",
+            _ => "accepted"
+        };
+        Trace(view, bot, "speech", reply.Outcome, result);
+        return result == "accepted" ? line : null;
     }
+
+    // Only controlled reason codes. The chat, cards, role and memory never enter the diagnostic log.
+    private void Trace(PlayerView view, SummonedBot bot, string operation, string provider, string outcome) =>
+        logger.LogInformation("SummonedAI game={GameId} bot={BotId} round={Round} op={Operation} provider={Provider} outcome={Outcome}",
+            view.GameId, bot.Id, view.Round, operation, provider, outcome);
 
     private static string Clip(string value, int length) => value.Length <= length ? value : value[..length];
 
