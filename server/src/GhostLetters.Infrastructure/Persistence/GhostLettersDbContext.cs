@@ -63,10 +63,12 @@ public sealed class GhostLettersDbContext(DbContextOptions<GhostLettersDbContext
     public DbSet<PhraseTemplate> PhraseTemplates => Set<PhraseTemplate>();
 
     public DbSet<BotProfile> BotProfiles => Set<BotProfile>();
+    public DbSet<SummonedPersona> SummonedPersonas => Set<SummonedPersona>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("public");
+        modelBuilder.Entity<SummonedPersona>().ToTable("summoned_personas");
         ConfigureAccounts(modelBuilder);
         ConfigureCatalog(modelBuilder);
         ConfigureLobbies(modelBuilder);

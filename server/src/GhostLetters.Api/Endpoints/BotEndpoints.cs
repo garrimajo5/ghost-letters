@@ -16,6 +16,11 @@ public static class BotEndpoints
 
         var admin = api.MapGroup("/admin").WithTags("Admin").RequireAuthorization();
 
+        admin.MapGet("/bots/summoned", (HttpContext http, BotAdminService bots, CancellationToken ct) =>
+            bots.SummonedAsync(http.User.UserId(), ct));
+        admin.MapPut("/bots/summoned/{id:guid}", (Guid id, EditSummonedProfile request, HttpContext http, BotAdminService bots, CancellationToken ct) =>
+            bots.UpdateSummonedAsync(http.User.UserId(), id, request, ct));
+
         admin.MapGet("/bots/{id:guid}/relationships", (Guid id, HttpContext http, BotRelationshipService relationships, CancellationToken ct) =>
             relationships.DetailsAsync(http.User.UserId(), id, ct));
 

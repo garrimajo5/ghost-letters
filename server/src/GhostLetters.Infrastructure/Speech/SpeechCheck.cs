@@ -66,7 +66,7 @@ public static partial class SpeechCheck
             .Select(g => (g.Key, Level: g.Max(a => a.Strength) switch { >= 1 => 2, >= .5 => 1, _ => 0 }))
             .OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Level}"));
 
-    [GeneratedRegex(@"(?<![\p{L}])(?<c>тайн|мотив|способ|мест)\p{L}*\s*[—–-]?\s*(?<n>\d)(?!\d)")]
+    [GeneratedRegex(@"(?<![\p{L}])(?<c>тайн|мотив|способ|мест)\p{L}*\s*[:—–-]?\s*(?:карт\p{L}*\s*)?№?\s*(?<n>\d)(?!\d)")]
     private static partial Regex Category();
 
     [GeneratedRegex(@"подсказк\p{L}*\s*р\.\s*(?<r>\d+)\s*№\s*(?<n>\d+)")]

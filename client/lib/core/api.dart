@@ -302,6 +302,12 @@ class Api {
   Future<List<BotInfo>> adminBots() async =>
       ((await get('/admin/bots')) as List).map((e) => BotInfo.fromJson(Map<String, dynamic>.from(e as Map))).toList();
 
+  Future<List<SummonedProfile>> summonedProfiles() async =>
+      ((await get('/admin/bots/summoned')) as List).map((e) => SummonedProfile.fromJson(e as Json)).toList();
+
+  Future<SummonedProfile> saveSummonedProfile(String id, {required String lore, required String character, required String prompt}) async =>
+      SummonedProfile.fromJson(await put('/admin/bots/summoned/$id', {'lore': lore, 'character': character, 'prompt': prompt}) as Json);
+
   Future<BotInfo> saveBot({String? id, required String nickname, required String color, required String about, required BotSpectra spectra, required bool enabled,
       String voice = '', String voiceRole = '', String gender = ''}) async {
     final body = {'nickname': nickname, 'avatarColor': color, 'about': about, 'spectra': spectra.toJson(), 'enabled': enabled,

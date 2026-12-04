@@ -36,6 +36,29 @@ void main() {
     expect(find.text('Фразы ботов (кабинет)'), findsNothing);
   });
 
+  testWidgets('продвинутые: лор, характер и промпт сохраняются отдельно от обычных ботов', (tester) async {
+    final app = await _start(tester, admin: true);
+    app.api.profileList = [const SummonedProfile(id: 's1', name: 'Ивра', lore: 'Помнит хор.', character: 'Сдержанная.',
+        prompt: 'Говори тихо.', systemPrompt: 'Ты Ивра. Помнит хор. Сдержанная. Говори тихо.')];
+    await tester.tap(find.byIcon(Icons.more_horiz).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Боты (кабинет)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Продвинутые'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('bot-new')), findsNothing);
+    await tester.tap(find.text('Ивра'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextFormField, 'Лор'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Характер'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Промпт для сессии'), 'Помни победителей.');
+    await tester.ensureVisible(find.text('Сохранить'));
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(app.api.profileList.single.prompt, 'Помни победителей.');
+    expect(find.text('Ивра'), findsOneWidget);
+  });
+
   testWidgets('админ: готовые характеры, новый бот со спектрами', (tester) async {
     final app = await _start(tester, admin: true);
 
@@ -88,6 +111,8 @@ void main() {
     expect(BotSpectra.fromJson((saved[2] as BotSpectra).toJson()).secondaryMeanings, 1.0);
     expect(BotSpectra.fromJson((saved[2] as BotSpectra).toJson()).details, 1.0);
     expect((saved[2] as BotSpectra).toJson()['strictness'], 0.0, reason: 'уходит на сервер');
+    await tester.scrollUntilVisible(find.text('Бот Холмс'), 200,
+        scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
     expect(find.text('Бот Холмс'), findsOneWidget, reason: 'вернулись в кабинет, список обновлён');
   });
 

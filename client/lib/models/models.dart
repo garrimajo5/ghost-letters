@@ -1030,6 +1030,17 @@ class BotRelationship {
   final Map<String, double>? components;
 }
 
+class SummonedProfile {
+  const SummonedProfile({required this.id, required this.name, required this.lore, required this.character,
+    required this.prompt, required this.systemPrompt});
+
+  factory SummonedProfile.fromJson(Json j) => SummonedProfile(id: j['id'] as String, name: j['name'] as String,
+      lore: j['lore'] as String, character: j['character'] as String, prompt: j['prompt'] as String,
+      systemPrompt: j['systemPrompt'] as String);
+
+  final String id, name, lore, character, prompt, systemPrompt;
+}
+
 class BotSpectra {
   const BotSpectra({
     this.meaning = 0.5,

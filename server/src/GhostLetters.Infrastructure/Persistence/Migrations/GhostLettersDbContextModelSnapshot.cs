@@ -1305,6 +1305,34 @@ namespace GhostLetters.Infrastructure.Persistence.Migrations
                     b.ToTable("settings_presets", "public");
                 });
 
+            modelBuilder.Entity("GhostLetters.Infrastructure.Persistence.Entities.SummonedPersona", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Character")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("character");
+
+                    b.Property<string>("Lore")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("lore");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("prompt");
+
+                    b.HasKey("Id")
+                        .HasName("pk_summoned_personas");
+
+                    b.ToTable("summoned_personas", "public");
+                });
+
             modelBuilder.Entity("GhostLetters.Infrastructure.Persistence.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")

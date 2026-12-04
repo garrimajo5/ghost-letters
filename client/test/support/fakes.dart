@@ -231,6 +231,17 @@ class FakeApi extends Api {
   @override
   Future<List<BotInfo>> adminBots() async => _record('adminBots', const [], () => botList);
 
+  List<SummonedProfile> profileList = [];
+  @override
+  Future<List<SummonedProfile>> summonedProfiles() async => profileList;
+  @override
+  Future<SummonedProfile> saveSummonedProfile(String id, {required String lore, required String character, required String prompt}) async {
+    final old = profileList.singleWhere((p) => p.id == id);
+    final changed = SummonedProfile(id: id, name: old.name, lore: lore, character: character, prompt: prompt, systemPrompt: '$lore $character $prompt');
+    profileList = [for (final p in profileList) p.id == id ? changed : p];
+    return changed;
+  }
+
   @override
   Future<BotInfo> saveBot({String? id, required String nickname, required String color, required String about, required BotSpectra spectra, required bool enabled,
           String voice = '', String voiceRole = '', String gender = ''}) async =>
