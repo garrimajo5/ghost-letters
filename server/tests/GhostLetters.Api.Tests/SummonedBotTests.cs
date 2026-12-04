@@ -18,6 +18,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     private sealed class Model : HttpMessageHandler
     {
         public readonly ConcurrentQueue<JsonElement> Contexts = new();
+        public readonly ConcurrentQueue<(Guid Id, string System)> Prompts = new();
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
@@ -26,9 +27,19 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             Contexts.Enqueue(context);
             var prompt = messages.EnumerateArray().Last().Str("content");
             var bot = context.GetProperty("session").Id("bot");
-            var answer = prompt.Contains("Варианты:")
-                ? JsonSerializer.Serialize(new { choice = 1, memory = $"Личная запись {bot}" })
-                : "Помню этот стол. " + JsonSerializer.Deserialize<JsonElement>(prompt[prompt.IndexOf('{')..]).Str("draft");
+            Prompts.Enqueue((bot, messages[0].Str("content")));
+            string answer;
+            if (prompt.Contains("Варианты:"))
+            {
+                body.GetProperty("response_format").Str("type").Should().Be("json_schema");
+                answer = JsonSerializer.Serialize(new { choice = 1, memory = $"Личная запись {bot}" });
+                if (bot == SummonedBot.All[0].Id) answer = $"```json\n{answer}\n```";
+            }
+            else
+            {
+                var draft = JsonSerializer.Deserialize<JsonElement>(prompt[prompt.IndexOf('{')..]).Str("draft");
+                answer = "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
+            }
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
     }
@@ -58,6 +69,16 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var guestLobby = await guest.PostAsync("/api/v1/lobbies", new { });
         var lida = SummonedBot.All[0].Id;
         var mircalla = SummonedBot.All[^1].Id;
+        var cabinet = "/api/v1/admin/bots/summoned";
+        var profiles = await admin.GetAsync(cabinet);
+        profiles.GetArrayLength().Should().Be(10);
+        var lidaProfile = profiles.EnumerateArray().Single(p => p.Id("id") == lida);
+        var edit = new { lore = "Выросла у станции.", character = "Всегда отвечает на письма.", prompt = "Вспоминай станцию." };
+        await guest.GetAsync(cabinet, HttpStatusCode.Forbidden);
+        await guest.PutAsync($"{cabinet}/{lida}", edit, HttpStatusCode.Forbidden);
+        var saved = await admin.PutAsync($"{cabinet}/{lida}", edit);
+        saved.Str("systemPrompt").Should().Contain(edit.lore).And.Contain(edit.character).And.Contain(edit.prompt).And.Contain("женском роде");
+        lidaProfile.Str("lore").Should().NotBe(edit.lore);
         await guest.PostAsync($"/api/v1/lobbies/{guestLobby.Id("id")}/bots?botId={lida}", null, HttpStatusCode.Forbidden);
         var random = await guest.PostAsync($"/api/v1/lobbies/{guestLobby.Id("id")}/bots", null);
         random.GetProperty("members").EnumerateArray().Should().NotContain(m => SummonedBot.Find(m.Id("userId")) != null);
@@ -80,6 +101,12 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                     await game.ExpireAsync();
             }
             (await game.StateAsync()).Status.Should().Be("finished");
+            var spoken = await factory.WithDbAsync(db => db.ChatMessages.Where(m => m.GameId == gameId &&
+                m.Channel == "public" && (m.AuthorId == lida || m.AuthorId == mircalla)).Select(m => m.Text).ToListAsync());
+            spoken.Should().Contain(s => s != null && s.StartsWith("Я проверяла письмо."));
+            spoken.Should().NotContain(s => s != null && s.StartsWith("Я проверял письмо."));
+            model.Prompts.Where(p => p.Id == lida).Should().OnlyContain(p => p.System == saved.Str("systemPrompt"));
+            model.Prompts.Where(p => p.Id == mircalla).Should().OnlyContain(p => !p.System.Contains(edit.prompt));
             foreach (var bot in new[] { lida, mircalla })
             {
                 var journal = await factory.WithDbAsync(db => db.GamePlayers.AsNoTracking().Where(p => p.GameId == gameId && p.UserId == bot)

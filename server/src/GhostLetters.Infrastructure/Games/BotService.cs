@@ -47,14 +47,17 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         bool answering, Speech.SpeechIntent? intent)
     {
         var manner = Speech.SpokenStyle.MannerOf(botId);
-        var profile = await (from b in db.BotProfiles.AsNoTracking()
-                             join u in db.Users.AsNoTracking() on b.UserId equals u.Id
-                             where b.UserId == botId
-                             select new { b.Voice, b.VoiceRole, b.About, u.Nickname, u.Gender }).FirstOrDefaultAsync(ct);
+        var profile = await (from u in db.Users.AsNoTracking()
+                             join b in db.BotProfiles.AsNoTracking() on u.Id equals b.UserId into profiles
+                             from b in profiles.DefaultIfEmpty()
+                             where u.Id == botId
+                             select new { Voice = b == null ? null : b.Voice, VoiceRole = b == null ? null : b.VoiceRole,
+                                 About = b == null ? null : b.About, u.Nickname, u.Gender }).FirstOrDefaultAsync(ct);
         var summoned = SummonedBot.Find(botId);
         var (voice, role) = Speech.BotVoices.For(botId, summoned?.Voice ?? profile?.Voice, profile?.VoiceRole);
         // Род бота — из кабинета; не указан — по голосу.
-        var male = (Genders.IsFemale(profile?.Gender) ?? Speech.PersonaLines.IsFemale(profile?.Nickname)) is { } female ? !female : Speech.BotVoices.Find(voice)?.Male ?? true;
+        var male = summoned?.Male ?? ((Genders.IsFemale(profile?.Gender) ?? Speech.PersonaLines.IsFemale(profile?.Nickname)) is { } female
+            ? !female : Speech.BotVoices.Find(voice)?.Male ?? true);
         IReadOnlyList<(string Intent, string Emotion, string Template)>? learned = null;
         double? risk = null;
         if (summoned is null && request.Channel == ChatChannels.Public && request.MediaId is null)
@@ -73,6 +76,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             // These exact lines also acknowledge game events (waiting and debrief).
             if (request.Text != BotLetterTactics.WaitLine && request.Text?.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal) != true)
             {
+                if (request.Text is { } draft) request = request with { Text = Speech.RussianGender.Speaker(draft, !male) };
                 var viewer = request.Channel == ChatChannels.KillerTeam ? botId : (Guid?)null;
                 var written = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct);
                 summonedSource = written is null ? "fallback" : "model";
@@ -109,6 +113,17 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                 }
             }
         }
+
+        if (request.Text is { } text && text != BotLetterTactics.WaitLine && !text.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal))
+        {
+            var spoken = Speech.RussianGender.Speaker(text, !male);
+            request = request with { Text = spoken.Length <= ChatService.MaxTextLength ? spoken : spoken[..ChatService.MaxTextLength] };
+        }
+        request = request with { CardNotes = request.CardNotes?.Select(n =>
+        {
+            var note = Speech.RussianGender.Speaker(n, !male);
+            return note.Length <= ChatService.MaxNoteLength ? note : n;
+        }).ToList() };
 
         // Голос читает то же, что написано в чате (раньше — свой пересказ шаблона, и текст с голосом расходились).
         var audio = speech.Enabled && state.Settings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
@@ -649,7 +664,9 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
 
     private async Task<bool?> DebriefAsync(GameState state, Guid botId, BotMind? mind, CancellationToken ct)
     {
-        var reports = GhostDebrief.Compose(state, tags, mind ?? BotMind.Neutral);
+        var genders = await GendersAsync(state, ct);
+        var female = mind?.Names.TryGetValue(botId, out var name) == true && genders.GetValueOrDefault(BotNames.Bare(name));
+        var reports = GhostDebrief.Compose(state, tags, mind ?? BotMind.Neutral, female);
         var sent = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == state.Id && m.AuthorId == botId &&
             m.Channel == ChatChannels.Public && m.Text != null && m.Text.StartsWith(GhostDebrief.Prefix))
             .OrderBy(m => m.CreatedAt).ToListAsync(ct);

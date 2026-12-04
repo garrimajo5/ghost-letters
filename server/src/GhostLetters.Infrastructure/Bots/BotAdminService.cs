@@ -89,6 +89,28 @@ public sealed class BotAdminService(GhostLettersDbContext db, IConfiguration con
         return rows.Select(r => ToDto(r.b, r.u, r.Games, r.Wins, r.Rating)).ToList();
     }
 
+    public async Task<IReadOnlyList<SummonedProfile>> SummonedAsync(Guid adminId, CancellationToken ct)
+    {
+        RequireAdmin(adminId);
+        var edits = await db.SummonedPersonas.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
+        return SummonedBot.All.Select(b => b.Profile(edits.GetValueOrDefault(b.Id))).ToList();
+    }
+
+    public async Task<SummonedProfile> UpdateSummonedAsync(Guid adminId, Guid id, EditSummonedProfile request, CancellationToken ct)
+    {
+        RequireAdmin(adminId);
+        var bot = SummonedBot.Find(id) ?? throw AppException.NotFound("Призванный не найден.");
+        var fields = new[] { request.Lore, request.Character, request.Prompt };
+        if (fields.Any(s => string.IsNullOrWhiteSpace(s) || s.Trim().Length > 2000))
+            throw AppException.Validation("Заполните все три поля, до 2000 символов в каждом.");
+        var edits = new SummonedPersona { Id = id, Lore = request.Lore.Trim(), Character = request.Character.Trim(), Prompt = request.Prompt.Trim() };
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO summoned_personas (id, lore, "character", prompt) VALUES ({id}, {edits.Lore}, {edits.Character}, {edits.Prompt})
+            ON CONFLICT (id) DO UPDATE SET lore = excluded.lore, "character" = excluded."character", prompt = excluded.prompt
+            """, ct);
+        return bot.Profile(edits);
+    }
+
     public async Task<BotDto> CreateAsync(Guid adminId, SaveBotRequest request, CancellationToken ct)
     {
         RequireAdmin(adminId);
@@ -178,7 +200,8 @@ public sealed class BotAdminService(GhostLettersDbContext db, IConfiguration con
                orderby u.Nickname
                select new BotCardDto(u.Id, u.Nickname, u.AvatarColor, u.AvatarMediaId, b.About, false))
             .ToListAsync(ct);
-        if (IsAdmin(viewer)) cards.AddRange(SummonedBot.All.Select(b => b.Card));
+        if (IsAdmin(viewer))
+            cards.AddRange((await SummonedAsync(viewer, ct)).Select(p => SummonedBot.Find(p.Id)!.Card with { About = p.Character }));
         return cards;
     }
 

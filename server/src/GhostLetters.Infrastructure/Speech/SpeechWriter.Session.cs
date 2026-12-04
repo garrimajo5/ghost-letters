@@ -11,7 +11,7 @@ public sealed partial class SpeechWriter
 {
     // The durable conversation lives on our server. The provider receives only the
     // messages selected for this character and this table on the current turn.
-    public async Task<SessionReply> ContinueAsync(IReadOnlyList<SessionMessage> messages, CancellationToken ct)
+    public async Task<SessionReply> ContinueAsync(IReadOnlyList<SessionMessage> messages, CancellationToken ct, bool decision = false)
     {
         if (!Enabled) return new(null, "disabled");
         lock (gate)
@@ -24,12 +24,19 @@ public sealed partial class SpeechWriter
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Api-Key", apiKey);
         request.Headers.Add("OpenAI-Project", folderId);
-        request.Content = new StringContent(JsonSerializer.Serialize(new
+        var body = new Dictionary<string, object>
         {
-            model = $"gpt://{folderId}/{model}",
-            messages = messages.Select(m => new { role = m.Role, content = m.Content }),
-            temperature = .65, max_tokens = 420,
-        }), Encoding.UTF8, "application/json");
+            ["model"] = $"gpt://{folderId}/{model}",
+            ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }),
+            ["temperature"] = .65, ["max_tokens"] = 420
+        };
+        if (decision) body["response_format"] = new { type = "json_schema", json_schema = new {
+            name = "game_decision", strict = true, schema = new {
+                type = "object", properties = new { choice = new { type = "integer" }, memory = new { type = "string" } },
+                required = new[] { "choice", "memory" }, additionalProperties = false
+            }
+        } };
+        request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         try
         {
             using var response = await http.SendAsync(request, ct);

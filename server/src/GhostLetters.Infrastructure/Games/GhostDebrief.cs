@@ -14,9 +14,10 @@ public static class GhostDebrief
     public const string Prefix = "Разбор Призрака";
     public sealed record Speech(string Text, IReadOnlyList<string> Cards, IReadOnlyList<string> Notes);
 
-    public static IReadOnlyList<Speech> Compose(GameState state, CardTags tags, BotMind mind)
+    public static IReadOnlyList<Speech> Compose(GameState state, CardTags tags, BotMind mind, bool female = false)
     {
         if (state.Result is null || state.Truth is null) return [];
+        var ending = female ? "а" : "";
         var view = GameProjection.For(state, state.Ghost.Id);
         var reading = tags.AtBoard(view.Board, mind.Personality);
         var truth = view.Board.Select((r, i) => r.Cards[state.Truth[i]]).ToList();
@@ -53,9 +54,9 @@ public static class GhostDebrief
             if (round.Key == 0)
             {
                 var clue = rated[0];
-                parts.Add(clue.Reason.Length > 0 ? $"Зацепку дал такую: {clue.Reason} — это про истину." : "Зацепку дал вот эту.");
+                parts.Add(clue.Reason.Length > 0 ? $"Зацепку дал{ending} такую: {clue.Reason} — это про истину." : $"Зацепку дал{ending} вот эту.");
                 cards.Add(clue.Letter.Card);
-                notes.Add("открыл");
+                notes.Add($"открыл{ending}");
             }
             else
             {
@@ -66,21 +67,21 @@ public static class GhostDebrief
                     var good = opened.Where(x => x.Value.TrueMatch > .18 && x.Value.TrueMatch > x.Value.FalseMatch).Select(x => Name(x.Letter.From)).Distinct().ToList();
                     var first = opened[0];
                     var who = opened.Select(x => Name(x.Letter.From)).Distinct().ToList();
-                    parts.Add($"Открыл {(who.Count == 1 ? "письмо" : "письма")}: {string.Join(", ", who)}" +
+                    parts.Add($"Открыл{ending} {(who.Count == 1 ? "письмо" : "письма")}: {string.Join(", ", who)}" +
                         (first.Reason.Length > 0 ? $" — {first.Reason}." : "."));
                     if (good.Count > 0) parts.Add($"{string.Join(", ", good)}, спасибо за понятную связь.");
-                    foreach (var x in opened.Take(3)) { cards.Add(x.Letter.Card); notes.Add("открыл"); }
+                    foreach (var x in opened.Take(3)) { cards.Add(x.Letter.Card); notes.Add($"открыл{ending}"); }
                 }
-                else parts.Add("Ничего не открыл.");
+                else parts.Add($"Ничего не открыл{ending}.");
 
                 var told = closed.Take(cards.Count >= 3 ? 1 : 2).ToList();
                 foreach (var x in told)
                 {
                     var why = x.Value.TrueMatch < .08 ? "связь с истиной слабая"
                         : x.Value.FalseMatch >= x.Value.TrueMatch ? "похоже и на ложную карту, открывать — риск"
-                        : mind.Personality.Compromise < .4 ? "можно было открыть, но я перестраховался" : "почти подошло";
+                        : mind.Personality.Compromise < .4 ? $"можно было открыть, но я решил{ending} перестраховаться" : "почти подошло";
                     var whose = Name(x.Letter.From);
-                    parts.Add((whose == "моё" ? "Своё письмо оставил закрытым" : $"{whose} — оставил закрытым") +
+                    parts.Add((whose == "моё" ? $"Своё письмо оставил{ending} закрытым" : $"{whose} — оставил{ending} закрытым") +
                         $": {why}" + (x.Reason.Length > 0 && x.Value.TrueMatch >= .08 ? $" ({x.Reason})." : "."));
                 }
 
@@ -89,7 +90,7 @@ public static class GhostDebrief
                 {
                     if (cards.Count >= 5) break;
                     cards.Add(x.Letter.Card);
-                    notes.Add("не открыл");
+                    notes.Add($"не открыл{ending}");
                 }
             }
 

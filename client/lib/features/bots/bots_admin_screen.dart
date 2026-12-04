@@ -4,6 +4,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'bot_relationships.dart';
+import 'summoned_admin_tab.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
@@ -74,8 +75,7 @@ class BotsAdminScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bots = ref.watch(adminBotsProvider);
-    return Scaffold(
+    return DefaultTabController(length: 2, child: Scaffold(
       appBar: AppBar(title: const Text('БОТЫ'), actions: [
         IconButton(
           key: const Key('bot-phrases'),
@@ -83,7 +83,19 @@ class BotsAdminScreen extends ConsumerWidget {
           icon: const Icon(Icons.record_voice_over_outlined),
           onPressed: () => context.push('/admin/phrases'),
         ),
-      ]),
+      ], bottom: const TabBar(tabs: [Tab(text: 'Обычные'), Tab(text: 'Продвинутые')])),
+      body: const TabBarView(children: [_OrdinaryTab(), SummonedAdminTab()]),
+    ));
+  }
+}
+
+class _OrdinaryTab extends ConsumerWidget {
+  const _OrdinaryTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bots = ref.watch(adminBotsProvider);
+    return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('bot-new'),
         onPressed: () => _edit(context, ref, null),

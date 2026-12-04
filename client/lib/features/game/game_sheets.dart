@@ -1023,7 +1023,7 @@ class _ChatSheetState extends ConsumerState<ChatSheet> {
                                             style: TextStyle(
                                               fontSize: 10,
                                               height: 1.15,
-                                              color: note == 'кидал эту' ? AppColors.amber : AppColors.muted,
+                                              color: note.startsWith('кидал') ? AppColors.amber : AppColors.muted,
                                             ),
                                           ),
                                         ),
