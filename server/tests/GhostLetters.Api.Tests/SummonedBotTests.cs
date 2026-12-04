@@ -38,10 +38,23 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             else
             {
                 var draft = JsonSerializer.Deserialize<JsonElement>(prompt[prompt.IndexOf('{')..]).Str("draft");
-                answer = "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
+                body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
+                answer = JsonSerializer.Serialize(new { text = "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту")) });
             }
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
+    }
+
+    [Fact]
+    public void HistoryEnvelopeIsDecodedWithoutChangingPlayerQuotesOrLosingCardNotes()
+    {
+        var envelope = JsonSerializer.Serialize(new { round = 3, from = "Савватий", text = "«Так и сказал?»" });
+        var archived = envelope + "\nПроверял место 5.";
+        SummonedSpeech.ForDisplay(SummonedBot.All[1].Id, archived).Should().Be("«Так и сказал?»" + SummonedSpeech.ReportSeparator + "Проверял место 5.");
+        SummonedSpeech.ForDisplay(Guid.NewGuid(), archived).Should().Be(archived);
+        SummonedSpeech.FromModel(envelope).Should().Be("«Так и сказал?»");
+        SummonedSpeech.FromModel("{\"round\":3").Should().BeNull();
+        RussianGender.Speaker("Учёл и свои исчезнувшие письма.", true).Should().StartWith("Учла");
     }
 
     [Fact]

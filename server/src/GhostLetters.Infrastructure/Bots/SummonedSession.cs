@@ -18,7 +18,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     private static readonly JsonSerializerOptions PromptJson = new(GameJson.Options) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static string Describe<T>(T value) => JsonSerializer.Serialize(value, PromptJson);
 
-    public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct)
+    public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct, BotMind? mind = null)
     {
         var choices = Choices(view, proposed).Prepend(proposed)
             .DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
@@ -29,6 +29,15 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             return new(proposed);
         }
         var messages = await ContextAsync(bot, view, tags, privateTurn: true, [], ct);
+        if (proposed is CastVote && view.Finale?.CurrentStage is { CandidateColumns.Count: > 0 } stage)
+        {
+            var row = view.Board[stage.Row];
+            var belief = BotPlayer.Journal(view, tags, mind)?.Truth;
+            messages.Add(new("user", "Твоя рабочая версия по этому ряду с учётом всех открытых подсказок и известных тебе проверок. " +
+                "Сопоставь её со сказанным за столом и с интересами своей роли. i — номер варианта хода. " +
+                Describe(choices.Select((move, i) => move is CastVote { Column: int col }
+                    ? new { i, position = col + 1, card = tags.NameOf(row.Cards[col]), belief = belief?.GetValueOrDefault(row.Cards[col]) } : null).OfType<object>())));
+        }
         messages.Add(new("user", "Выбери ход ради победы своей роли. У смысловых связей карт приоритет над цветом и формой. " +
             "Верни только JSON: choice — целый индекс, memory — короткая личная запись о ситуации, своём замысле и впечатлениях об игроках. " +
             "Обнови прошлую запись, сохрани важное. Не выдавай догадки за факты. Ход: " + proposed.GetType().Name +
@@ -117,27 +126,27 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var messages = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct);
         var report = request.Text.Contains('\n');
         messages.Add(new("user", (team ? "Ответь своим союзникам." : "Сейчас твоё слово перед всем столом.") +
-            " Скажи своими словами по-русски, в 1–3 предложениях. Отреагируй на разговор или вспомни общий эпизод, если это уместно. " +
+            " Напиши одну реплику живого диалога по-русски. Выбери одну деталь, которая тебя зацепила. Дай услышать характер через выбор слов, паузу или вопрос собеседнику. Не объявляй ход своих вычислений. " +
             (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Добавь только личный вывод или вопрос по этому отчёту. Не перечисляй номера карт. "
                     : "Сохрани смысл заявленной проверки, цель, адресата и ссылки на ряд и колонку. ") +
             "Приложения к сообщению уже выбраны. " +
-            "Не раскрывай секреты роли. Верни только реплику. " +
+            "Не раскрывай секреты роли. В поле text помести только произносимые слова, без ремарок, подписи и полей истории. " +
             Describe(new { draft = request.Text, cards = request.CardIds, notes = request.CardNotes })));
         var reply = await writer.ContinueAsync(messages, ct);
-        var line = reply.Text;
+        var line = SummonedSpeech.FromModel(reply.Text);
         var appendReport = report && line is not null && !line.Contains(request.Text, StringComparison.Ordinal);
         var result = line switch
         {
             null or "" => "fallback",
             { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
-            _ when appendReport && line.Length + 1 + request.Text.Length > ChatService.MaxTextLength => "invalid_length",
+            _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + request.Text.Length > ChatService.MaxTextLength => "invalid_length",
             _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
             _ when !ReferencesMatch(request.Text, line, report) => "card_refs_mismatch",
             _ => "accepted"
         };
         Trace(view, bot, "speech", reply.Outcome, result);
         if (result != "accepted") return null;
-        return appendReport ? $"{line}\n{request.Text}" : line;
+        return appendReport ? line + SummonedSpeech.ReportSeparator + request.Text : line;
     }
 
     private static bool ReferencesMatch(string draft, string reply, bool report)
@@ -182,7 +191,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var memory = past.Select(g => new {
             game = g.Id, players = participants.Where(p => p.GameId == g.Id).Select(p => names[p.UserId]),
             winners = GameJson.Deserialize<GameResult>(g.Result!).Winners.Select(id => names.GetValueOrDefault(id, "игрок")),
-            recollection = g.AiMemory, ownWords = g.ownWords is null ? null : Clip(g.ownWords, 280)
+            recollection = g.AiMemory, ownWords = g.ownWords is null ? null : Clip(SummonedSpeech.ForDisplay(bot.Id, g.ownWords)!, 280)
         });
         var team = privateTurn && view.Me?.Role.IsKillerTeam() == true;
         var history = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == view.GameId && m.AuthorId != null &&
@@ -190,7 +199,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id).Take(16)
             .Select(m => new { m.Round, m.AuthorId, m.Channel, m.Text, m.CardIds, m.CardNotes }).ToListAsync(ct);
         var visible = view.Board.SelectMany(r => r.Cards).Concat(view.Hints.SelectMany(h => h.Cards)).Concat(attached)
-            .Concat(view.Me?.Hand ?? []).Concat(view.MailboxForGhost ?? []).Concat(history.SelectMany(m => m.CardIds)).Distinct();
+            .Concat(view.Me?.Hand ?? []).Concat(view.Me?.Letters.Select(l => l.CardId) ?? []).Concat(view.MailboxForGhost ?? []).Concat(history.SelectMany(m => m.CardIds)).Distinct();
         var cards = visible.Select(id => {
             var a = tags.AnnotationOf(id);
             return new { id, name = tags.NameOf(id), meanings = a.Meanings.Take(6).Select(m => new { m.Label, m.Weight }),
@@ -204,8 +213,15 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 view, players = view.Players.Select(p => new { p.Id, name = names.GetValueOrDefault(p.Id) }), cards }))
         };
         foreach (var m in history.AsEnumerable().Reverse())
-            messages.Add(new(m.AuthorId == bot.Id ? "assistant" : "user", Describe(new { m.Round, m.Channel,
-                from = names.GetValueOrDefault(m.AuthorId!.Value), text = Clip(m.Text ?? "", 600), m.CardIds, m.CardNotes })));
+        {
+            var words = SummonedSpeech.ForDisplay(m.AuthorId, m.Text) ?? "";
+            if (m.AuthorId == bot.Id)
+            {
+                if (!string.IsNullOrWhiteSpace(words)) messages.Add(new("assistant", Clip(words.Split(SummonedSpeech.ReportSeparator, 2)[0], 600)));
+            }
+            else messages.Add(new("user", Describe(new { m.Round, m.Channel, from = names.GetValueOrDefault(m.AuthorId!.Value),
+                text = Clip(words, 600), m.CardIds, m.CardNotes })));
+        }
         return messages;
     }
 }

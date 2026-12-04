@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
+import '../../core/config.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 
@@ -17,7 +18,8 @@ class SummonedAdminTab extends ConsumerWidget {
     data: (profiles) => ListView(padding: pageInsets(context), children: [
       for (final p in profiles)
         ListTile(
-          leading: Avatar(nickname: p.name, color: '#555372', photoId: p.id),
+          leading: SizedBox(width: 50, height: 64, child: _Portrait(profile: p)),
+          minVerticalPadding: 10,
           title: Text(p.name), subtitle: Text(p.character, maxLines: 2, overflow: TextOverflow.ellipsis),
           trailing: const Icon(Icons.chevron_right),
           onTap: () async {
@@ -26,6 +28,19 @@ class SummonedAdminTab extends ConsumerWidget {
           },
         ),
     ]),
+  );
+}
+
+class _Portrait extends StatelessWidget {
+  const _Portrait({required this.profile});
+  final SummonedProfile profile;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(8),
+    child: Image.network(AppConfig.avatarUrl(profile.id), fit: BoxFit.cover, alignment: Alignment.topCenter,
+      semanticLabel: 'Портрет ${profile.name}',
+      errorBuilder: (context, error, stack) => Center(child: Avatar(nickname: profile.name, color: '#555372'))),
   );
 }
 
@@ -75,6 +90,8 @@ class _EditorState extends ConsumerState<_Editor> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.profile.name)),
     body: Form(key: _form, child: ListView(padding: pageInsets(context), children: [
+      Center(child: SizedBox(width: 210, height: 258, child: _Portrait(profile: widget.profile))),
+      const SizedBox(height: 18),
       _field('Лор', _lore),
       _field('Характер', _character),
       _field('Промпт для сессии', _prompt),

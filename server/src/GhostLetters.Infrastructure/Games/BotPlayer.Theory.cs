@@ -98,7 +98,7 @@ public static partial class BotPlayer
                 Normalize(full, beta, out var b);
                 for (var i = 0; i < cards.Count; i++) before[cards[i]] = b[i];
                 Normalize(noHints, beta, out var p);
-                logPrior[r] = p.Select(x => Math.Log(Math.Max(1e-9, x))).ToArray();
+                logPrior[r] = p.Select((x, i) => Math.Log(Math.Max(1e-9, x)) + _reading.ThemeLogEvidence(cards[i], hintCards)).ToArray();
             }
 
             // d[h][r][i]: насколько подсказка h выделяет карту i в ряду r — тем же тонким чтением, что и без теории.

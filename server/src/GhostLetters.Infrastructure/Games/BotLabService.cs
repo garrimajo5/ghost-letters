@@ -137,7 +137,7 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
                 Duration = db.MediaFiles.Where(f => f.Id == m.MediaId).Select(f => (int?)f.DurationMs).FirstOrDefault() }).ToListAsync(ct);
         var roles = state.Players.ToDictionary(p => p.Id, p => p.Role.ToString());
         var messages = publicMessages.Select(m => new ReviewMessage(m.Round, m.CreatedAt, m.Duration, m.Nickname, roles.GetValueOrDefault(m.Id, ""),
-            m.Text ?? "", m.CardIds, m.CardNotes)).ToList();
+            Bots.SummonedSpeech.ForDisplay(m.Id, m.Text) ?? "", m.CardIds, m.CardNotes)).ToList();
         var tags = await tagStore.LoadAsync(ct);
         var names = board.SelectMany(r => r.Cards).Concat(hints.SelectMany(h => h.Cards)).Concat(messages.SelectMany(m => m.Cards))
             .Distinct().ToDictionary(c => c, c => tags.NameOf(c) ?? c);

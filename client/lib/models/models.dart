@@ -843,6 +843,12 @@ class ChatMessage {
         cardNotes: _strings(j['cardNotes']),
       );
 
+  static const _reportSeparator = '\n\nРазбор карт:\n';
+  int get _reportAt => authorId?.startsWith('c36a5e11-7519-40ef-909c-') == true
+      ? text?.indexOf(_reportSeparator) ?? -1 : -1;
+  String? get spokenText => _reportAt < 0 ? text : text!.substring(0, _reportAt);
+  String? get cardReport => _reportAt < 0 ? null : text!.substring(_reportAt + _reportSeparator.length);
+
   final String id;
   final String channel;
   final String? authorId;
