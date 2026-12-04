@@ -127,7 +127,8 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
 
         // Голос читает то же, что написано в чате (раньше — свой пересказ шаблона, и текст с голосом расходились).
         var audio = speech.Enabled && state.Settings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
-            ? await VoiceAsync(state, request, new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male),
+            ? await VoiceAsync(state, summonedSource == "model" ? request with { Text = request.Text?.Split(SummonedSpeech.ReportSeparator, 2)[0] } : request,
+                new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male),
                 voice, role, manner, learned, risk ?? .5, intent?.Mood, ct, rephrase: !aiWritten) : null;
         return new(request, audio, summonedSource);
     }
@@ -603,7 +604,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         try
         {
             var decision = SummonedBot.Find(botId) is { } summoned
-                ? await sessions.ChooseAsync(summoned, view, tags, command, ct)
+                ? await sessions.ChooseAsync(summoned, view, tags, command, ct, mind)
                 : new SummonedSession.Decision(command);
             await games.ExecuteAsync(state.Id, botId, Request(decision.Command, state.Version), ct, decision.Memory);
             if (decision.FromModel)

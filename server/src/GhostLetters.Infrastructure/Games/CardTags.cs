@@ -303,6 +303,26 @@ public sealed class CardTags
         private readonly Dictionary<string, Dictionary<string, Match>> _letters = new();
         private readonly Dictionary<string, double> _top = new();
 
+        // Two different open letters can independently evoke one subject. Count the strongest
+        // recurring theme once, discounted when many other cards on the board evoke it too.
+        public double ThemeLogEvidence(string target, IReadOnlyList<string> hints)
+        {
+            if (!tags._graded.Contains(target) || hints.Count < 2) return 0;
+            double best = 0;
+            foreach (var tag in tags.Of(target))
+            {
+                if (Group(tag) != 0 || IsMaterial(tag)) continue;
+                var hits = hints.Distinct().Where(h => tags.Of(h).Contains(tag))
+                    .Select(h => tags.Salience(h, tag, secondary)).OrderDescending().Take(2).ToArray();
+                if (hits.Length < 2) continue;
+                var prevalence = _board.Count(c => tags.Of(c).Contains(tag));
+                var strength = hits[0] * hits[1] * tags.Salience(target, tag, secondary)
+                    * tags._specificity.GetValueOrDefault(tag, 1) / Math.Sqrt(prevalence);
+                best = Math.Max(best, strength);
+            }
+            return Math.Log(1 + 4 * best);
+        }
+
         private Match For(string letter, string target)
         {
             if (!_board.Contains(target)) return tags.Read(letter, target, attention, details, secondary);

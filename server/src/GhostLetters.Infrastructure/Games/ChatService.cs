@@ -361,6 +361,6 @@ public sealed class ChatService(
     }
 
     private static ChatMessageDto Dto(ChatMessage m, int? durationMs) => new(
-        m.Id, m.GameId, m.Round, m.Channel, m.AuthorId, m.Kind, m.Text, m.MediaId, durationMs, m.CardIds, m.CreatedAt,
+        m.Id, m.GameId, m.Round, m.Channel, m.AuthorId, m.Kind, Bots.SummonedSpeech.ForDisplay(m.AuthorId, m.Text), m.MediaId, durationMs, m.CardIds, m.CreatedAt,
         m.CardNotes);
 }

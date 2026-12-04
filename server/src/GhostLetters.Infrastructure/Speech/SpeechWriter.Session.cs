@@ -36,6 +36,12 @@ public sealed partial class SpeechWriter
                 required = new[] { "choice", "memory" }, additionalProperties = false
             }
         } };
+        else body["response_format"] = new { type = "json_schema", json_schema = new {
+            name = "spoken_line", strict = true, schema = new {
+                type = "object", properties = new { text = new { type = "string" } },
+                required = new[] { "text" }, additionalProperties = false
+            }
+        } };
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         try
         {

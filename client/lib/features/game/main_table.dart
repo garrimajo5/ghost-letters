@@ -1980,7 +1980,7 @@ class _Dialog extends StatelessWidget {
     final v = screen.view!;
     final mine = m.authorId == v.me?.id;
     final typed = typing.current?.id == m.id && typing.busy;
-    final text = (m.text ?? '').replaceFirst(tablePostPrefix, '');
+    final text = (m.spokenText ?? '').replaceFirst(tablePostPrefix, '');
     // Пока бот «печатает» — та же лента с картинками карт, только обрезанная по набранному.
     final shown = typed
         ? (typing.text.startsWith(_Typing.prefixOf(screen, m)) ? typing.text.substring(_Typing.prefixOf(screen, m).length) : typing.text)
@@ -2084,7 +2084,7 @@ class _Typing extends ChangeNotifier {
   }
 
   static String fullText(GameScreenState screen, ChatMessage m) =>
-      prefixOf(screen, m) + (m.text ?? '').replaceFirst(tablePostPrefix, '');
+      prefixOf(screen, m) + (m.spokenText ?? '').replaceFirst(tablePostPrefix, '');
 
   void sync({bool initial = false}) {
     final v = screen.view;

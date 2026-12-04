@@ -591,7 +591,7 @@ class _NoteSheetState extends ConsumerState<NoteSheet> {
                   border: Border(left: BorderSide(color: colorFromHex(r?.avatarColor ?? '#3D6A99'), width: 3)),
                 ),
                 child: Row(children: [
-                  Expanded(child: Text('«${m.text}»', style: const TextStyle(fontSize: 13, height: 1.4))),
+                  Expanded(child: Text('«${m.spokenText}»', style: const TextStyle(fontSize: 13, height: 1.4))),
                   for (final c in m.cardIds.take(2))
                     Padding(padding: const EdgeInsets.only(left: 6), child: CardImage(cardId: c, size: 36, radius: 6)),
                 ]),
@@ -795,7 +795,7 @@ class _ChatSheetState extends ConsumerState<ChatSheet> {
       final notes = await api.notes(_gameId);
       final note = notes.where((n) => n['targetUserId'] == authorId).firstOrNull;
       final body = (note?['body'] as String? ?? '').trim();
-      final quote = 'Раунд ${m.round}: «${m.text}»';
+      final quote = 'Раунд ${m.round}: «${m.spokenText}»';
       final text = body.isEmpty ? quote : '$body\n$quote';
       await api.saveNote(_gameId, authorId, ((note?['suspicion'] as num?) ?? 0).toInt(),
           text.length > 2000 ? text.substring(text.length - 2000) : text);
@@ -1002,6 +1002,11 @@ class _ChatSheetState extends ConsumerState<ChatSheet> {
                             _VoiceTile(voice: voice, mediaId: m.mediaId!, durationMs: m.durationMs ?? 0),
                           if (!voiceOnly && (m.text ?? '').isNotEmpty)
                             ChatCardText(message: m, parts: inlineParts, mentions: screen.mentions),
+                          if (m.cardReport case final report?)
+                            ExpansionTile(title: const Text('Разбор карт'), tilePadding: EdgeInsets.zero, children: [
+                              ChatCardText(message: m, parts: ChatCardText.parse(m, screen.view?.board ?? [],
+                                screen.view?.hints ?? [], text: report), keyPrefix: 'report-inline', mentions: screen.mentions),
+                            ]),
                           if (m.cardIds.any((id) => !inlineCards.contains(id)))
                             Padding(
                               padding: const EdgeInsets.only(top: 6),

@@ -49,8 +49,10 @@ void main() {
     expect(find.byKey(const Key('bot-new')), findsNothing);
     await tester.tap(find.text('Ивра'));
     await tester.pumpAndSettle();
+    expect(tester.widgetList<Image>(find.byType(Image)).any((i) => i.semanticLabel == 'Портрет Ивра'), isTrue);
     expect(find.widgetWithText(TextFormField, 'Лор'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'Характер'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(TextFormField, 'Промпт для сессии'));
     await tester.enterText(find.widgetWithText(TextFormField, 'Промпт для сессии'), 'Помни победителей.');
     await tester.ensureVisible(find.text('Сохранить'));
     await tester.tap(find.text('Сохранить'));

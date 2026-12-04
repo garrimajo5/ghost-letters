@@ -26,7 +26,7 @@ class ChatCardText extends StatelessWidget {
     List<HintGroup> hints, {
     String? text,
   }) {
-    text ??= message.text ?? '';
+    text ??= message.spokenText ?? '';
     final parts = <({String text, String? cardId})>[];
     var end = 0;
     for (final r in _refs(message, board, hints, text)) {
