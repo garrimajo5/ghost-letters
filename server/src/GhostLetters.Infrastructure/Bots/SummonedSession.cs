@@ -177,12 +177,21 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             var rows = lines.Where(l => l.StartsWith('•')).ToArray();
             point = rows.Length > 0 ? rows[(bot.Number + round - 1) % rows.Length] : lines.FirstOrDefault() ?? draft;
         }
-        // An example exchange conveys the rhythm without making it part of the table's testimony.
-        messages.Add(new("user", "Отдельная проба голоса до партии. Покажи, как ты разговариваешь в быту."));
-        messages.Add(new("assistant", Describe(new { text = bot.VoiceExample })));
-        messages.Add(new("user", (team ? "Ответь своим союзникам." : "Сейчас твоё слово перед всем столом.") +
-            $" Ты {bot.Name}. Вернись к столу. " +
-            "Передай характер из своего описания делом и интонацией. Образец нужен только для ритма. Подбери собственные слова и образ из нынешней партии. " +
+        var opening = "";
+        if (bot.OpeningDirections.Count > 0)
+        {
+            var recent = messages.Where(m => m.Role == "assistant").TakeLast(3)
+                .Select(m => string.Join(" ", m.Content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(3))).ToArray();
+            opening = bot.OpeningDirections[Random.Shared.Next(bot.OpeningDirections.Count)] + " ";
+            if (recent.Length > 0)
+                opening += "Твои недавние начала: " + Describe(recent) + ". Начни эту мысль иначе. ";
+        }
+        // Keep the requested game action and its evidence in the same turn. The voice
+        // example is a style note, not another speaker or an invented turn in history.
+        messages.Add(new("user", $"Продолжи диалог настольной игры «Письма призрака». Персонаж — {profile.Name}. " +
+            (team ? "Сейчас разговор с союзниками. " : "Сейчас слово перед всем столом. ") +
+            $"Манера: {profile.Character} Пример интонации из другой сцены: «{bot.VoiceExample}». " +
+            "Подбери свои слова для происходящего за столом. " + opening +
             "Открытое письмо призрака подсказывает предмет в ряду. Выбери убедительную для тебя связь. Если основание шаткое, дай это понять. " +
             (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Скажи, за какую догадку лично ручаешься или в чём сомневаешься. Называй предмет словами. "
                     : "Сохрани смысл заявленной проверки, цель, адресата и ссылки на ряд и колонку. ") +
@@ -190,19 +199,18 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 "Если приписываешь кому-то мысль, укажи в speaker автора из этой беседы, в quote его точные слова, подтверждающие именно эту мысль. Для своей догадки оставь оба поля пустыми. ") +
             "Вопрос задай лишь когда тебе действительно нужен ответ конкретного собеседника. " +
             (silent.Count == 0 || testimony.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
-            "Не раскрывай секреты роли. В поле text помести только произносимые слова, без ремарок, подписи и полей истории. " +
+            (report ? "До тридцати слов об одной игровой детали. " : "") +
+            "Не раскрывай секреты роли. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
             Describe(new { draft = point, cards = request.CardIds, notes = request.CardNotes })));
-        messages.Add(new("user", $"Сыграй этот момент. Ты {profile.Name}. {profile.Character}\n" +
-            (report ? "Тебе дают слово на один вдох. Возьми одну деталь и сделай с ней что-нибудь в своей манере. До тридцати слов. " : "") +
-            "Как прозвучит твоя фраза вслух? В text сразу начни с неё."));
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
         if (result is "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic")
         {
-            messages.Add(new("user", result == "card_refs_mismatch"
+            var correction = result == "card_refs_mismatch"
                 ? "Сформулируй заново своим голосом. Ссылки на позиции карт должны совпадать с черновиком. В личном комментарии к отчёту достаточно названия предмета."
-                : "Начни с предмета, который ты лично видишь на карте. Говори от первого лица, без обращений к столу и без ссылок на других игроков."));
+                : "Начни с предмета, который ты лично видишь на карте. Говори от первого лица, без обращений к столу и без ссылок на других игроков.";
+            messages[^1] = new("user", correction + "\n" + messages[^1].Content);
             ownTurn = true;
             reply = await writer.ContinueAsync(messages, ct);
             (line, result, appendReport) = await CheckAsync(reply);
