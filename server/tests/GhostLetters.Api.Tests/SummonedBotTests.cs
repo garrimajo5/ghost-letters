@@ -281,7 +281,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                     .Select(p => p.AiMemory).SingleAsync());
                 journal.Should().Be($"Личная запись {bot}");
                 var turns = model.Contexts.Where(c => c.GetProperty("session").Id("bot") == bot &&
-                    c.GetProperty("session").Id("game") == gameId).ToList();
+                    c.GetProperty("session").TryGetProperty("game", out var game) && game.GetGuid() == gameId).ToList();
                 turns.Should().Contain(c => c.GetProperty("journal").GetString() == journal);
                 var publicTurns = turns.Where(c => c.GetProperty("view").GetProperty("me").ValueKind == JsonValueKind.Null).ToList();
                 publicTurns.Should().NotBeEmpty();
