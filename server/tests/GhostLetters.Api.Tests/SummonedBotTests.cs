@@ -87,7 +87,9 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[4].Id)
                 {
                     messages.EnumerateArray().Should().NotContain(m => m.Str("role") == "assistant");
-                    previous.Should().ContainSingle().Which.Str("from").Should().Be(character.Name);
+                    previous.Should().BeEmpty();
+                    messages.EnumerateArray().Select(m => m.Str("content")).Should()
+                        .NotContain(s => s.Contains("показались мне похожими"));
                     speechTurn.GetProperty("recentOpenings").EnumerateArray().Select(e => e.GetString())
                         .Should().Equal("Чулки и фенечка", "Мысль другого игрока.");
                 }
@@ -128,8 +130,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 }
                 if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[3].Id)
                 {
-                    var own = previous.Single().Str("text");
-                    text = ++IvraCalls == 1 ? own : "Я слышу другой отзвук.";
+                    previous.Should().BeEmpty();
+                    text = ++IvraCalls == 1 ? "Я слышу колокол." : "Я слышу другой отзвук.";
                     SummonedBot.All[3].OpeningDirections.Should().ContainSingle(d => prompt.Contains(d));
                 }
                 if (fields.TryGetProperty("speaker", out var speaker))
