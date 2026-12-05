@@ -127,13 +127,14 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             return null;
         }
         var team = request.Channel == ChatChannels.KillerTeam;
-        var messages = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct);
+        List<(string Speaker, string Words)> testimony = [];
+        var messages = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct, testimony);
         var heard = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == view.GameId && m.AuthorId != null &&
                 (m.Channel == ChatChannels.Public || team && m.Channel == ChatChannels.KillerTeam))
             .Select(m => m.AuthorId!.Value).Distinct().ToListAsync(ct);
         var silentIds = view.Players.Select(p => p.Id).Except(heard).Where(id => id != bot.Id).ToList();
         var silent = await db.Users.Where(u => silentIds.Contains(u.Id)).Select(u => u.Nickname).ToListAsync(ct);
-        var (words, result) = await WriteLineAsync(messages, request, team, silent.Select(BotNames.Bare).ToArray(), ct);
+        var (words, result) = await WriteLineAsync(bot, messages, request, team, silent.Select(BotNames.Bare).ToArray(), testimony, ct);
         Trace(view, bot, "speech", result.Provider, result.Outcome);
         return words;
     }
@@ -144,37 +145,57 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var edits = await db.SummonedPersonas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bot.Id, ct);
         List<SessionMessage> messages = [new("system", bot.Profile(edits).SystemPrompt),
             new("user", Describe(new { session = new { bot = bot.Id, laboratory = true }, role = "Детектив", history = Array.Empty<string>(), table }))];
-        var (words, result) = await WriteLineAsync(messages, new SendChatRequest(ChatChannels.Public, draft, null, null), false, [], ct);
+        var (words, result) = await WriteLineAsync(bot, messages, new SendChatRequest(ChatChannels.Public, draft, null, null), false, [], [], ct);
         return (words is null ? null : RussianGender.Speaker(words, !bot.Male), result);
     }
 
     private async Task<(string? Words, (string Provider, string Outcome) Result)> WriteLineAsync(
-        List<SessionMessage> messages, SendChatRequest request, bool team, IReadOnlyList<string> silent, CancellationToken ct)
+        SummonedBot bot, List<SessionMessage> messages, SendChatRequest request, bool team, IReadOnlyList<string> silent,
+        IReadOnlyList<(string Speaker, string Words)> testimony, CancellationToken ct)
     {
         var draft = request.Text!;
         var report = draft.Contains('\n');
         messages.Add(new("user", (team ? "Ответь своим союзникам." : "Сейчас твоё слово перед всем столом.") +
-            " Напиши одну реплику живого диалога по-русски. Выбери одну деталь, которая тебя зацепила. Дай услышать характер через выбор слов, паузу или вопрос собеседнику. Не объявляй ход своих вычислений. " +
-            (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Добавь только личный вывод или вопрос по этому отчёту. Не перечисляй номера карт. "
+            $" Ты {bot.Name}. Вот как у тебя звучит совершенно другой разговор: «{bot.VoiceExample}» " +
+            "Передай характер из своего описания делом и интонацией. Образец нужен только для ритма. Подбери собственные слова и образ из нынешней партии. " +
+            "Открытое письмо призрака подсказывает предмет в ряду. Выбери убедительную для тебя связь. Если основание шаткое, дай это понять. " +
+            (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Скажи, за какую догадку лично ручаешься или в чём сомневаешься. Называй предмет словами. "
                     : "Сохрани смысл заявленной проверки, цель, адресата и ссылки на ряд и колонку. ") +
-            "Приложения уже выбраны. Сошлись только на действительно высказанную мысль. Роль из прошлой игры не улика. " +
+            (testimony.Count == 0 ? "Чужих высказываний перед тобой нет. Выскажи собственную догадку. " :
+                "Если приписываешь кому-то мысль, укажи в speaker автора из этой беседы, в quote его точные слова, подтверждающие именно эту мысль. ") +
+            "Для своей догадки оставь speaker и quote пустыми. Вопрос задай лишь когда тебе действительно нужен ответ конкретного собеседника. " +
             (silent.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова, без ремарок, подписи и полей истории. " +
             Describe(new { draft = request.Text, cards = request.CardIds, notes = request.CardNotes })));
         var reply = await writer.ContinueAsync(messages, ct);
-        var line = SummonedSpeech.FromModel(reply.Text);
-        var appendReport = report && line is not null && !line.Contains(draft, StringComparison.Ordinal);
-        var result = line switch
+        var (line, result, appendReport) = Check(reply);
+        if (result is "card_refs_mismatch" or "unsupported_attribution" or "unheard_player")
         {
-            null or "" => "fallback",
-            { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
-            _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + draft.Length > ChatService.MaxTextLength => "invalid_length",
-            _ when silent.Any(name => SummonedSpeech.Mentions(line, name)) => "unheard_player",
-            _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
-            _ when !ReferencesMatch(draft, line, report) => "card_refs_mismatch",
-            _ => "accepted"
-        };
+            messages.Add(new("user", result == "card_refs_mismatch"
+                ? "Сформулируй заново своим голосом. Ссылки на позиции карт должны совпадать с черновиком. В личном комментарии к отчёту достаточно названия предмета."
+                : "Сформулируй заново от своего лица. Для собственной мысли оставь speaker и quote пустыми."));
+            reply = await writer.ContinueAsync(messages, ct);
+            (line, result, appendReport) = Check(reply);
+        }
         return (result != "accepted" ? null : appendReport ? line + SummonedSpeech.ReportSeparator + draft : line, (reply.Outcome, result));
+
+        (string? Line, string Result, bool Append) Check(SessionReply answer)
+        {
+            var line = SummonedSpeech.FromModel(answer.Text);
+            var appendReport = report && line is not null && !line.Contains(draft, StringComparison.Ordinal);
+            var result = line switch
+            {
+                null or "" => "fallback",
+                { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
+                _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + draft.Length > ChatService.MaxTextLength => "invalid_length",
+                _ when silent.Any(name => SummonedSpeech.Mentions(line, name)) => "unheard_player",
+                _ when !SummonedSpeech.HasSource(answer.Text, testimony) => "unsupported_attribution",
+                _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
+                _ when !ReferencesMatch(draft, line, report) => "card_refs_mismatch",
+                _ => "accepted"
+            };
+            return (line, result, appendReport);
+        }
     }
 
     private static bool ReferencesMatch(string draft, string reply, bool report)
@@ -192,7 +213,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     private static string Clip(string value, int length) => value.Length <= length ? value : value[..length];
 
     private async Task<List<SessionMessage>> ContextAsync(SummonedBot bot, PlayerView view, CardTags tags, bool privateTurn,
-        IReadOnlyList<string> attached, CancellationToken ct)
+        IReadOnlyList<string> attached, CancellationToken ct, List<(string Speaker, string Words)>? testimony = null)
     {
         var seat = await (from p in db.GamePlayers.AsNoTracking()
                           join g in db.Games on p.GameId equals g.Id
@@ -247,8 +268,13 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             {
                 if (!string.IsNullOrWhiteSpace(words)) messages.Add(new("assistant", Clip(words.Split(SummonedSpeech.ReportSeparator, 2)[0], 600)));
             }
-            else messages.Add(new("user", Describe(new { m.Round, m.Channel, from = names.GetValueOrDefault(m.AuthorId!.Value),
-                text = Clip(words, 600), m.CardIds, m.CardNotes })));
+            else
+            {
+                var speaker = names.GetValueOrDefault(m.AuthorId!.Value, "игрок");
+                var text = Clip(words, 600);
+                if (text.Length > 0) testimony?.Add((speaker, text));
+                messages.Add(new("user", Describe(new { m.Round, m.Channel, from = speaker, text, m.CardIds, m.CardNotes })));
+            }
         }
         return messages;
     }

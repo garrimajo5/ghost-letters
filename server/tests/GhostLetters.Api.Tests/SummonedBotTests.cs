@@ -17,6 +17,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
 {
     private sealed class Model : HttpMessageHandler
     {
+        public int LabCalls { get; private set; }
         public readonly ConcurrentQueue<JsonElement> Contexts = new();
         public readonly ConcurrentQueue<(Guid Id, string System)> Prompts = new();
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -37,9 +38,11 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             }
             else
             {
-                var draft = JsonSerializer.Deserialize<JsonElement>(prompt[prompt.IndexOf('{')..]).Str("draft");
+                var turn = messages.EnumerateArray().Select(m => m.Str("content")).Last(p => p.Contains("\"draft\""));
+                var draft = JsonSerializer.Deserialize<JsonElement>(turn[turn.IndexOf('{')..]).Str("draft");
+                var firstLabCall = context.GetProperty("session").TryGetProperty("laboratory", out _) && ++LabCalls == 1;
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
-                answer = JsonSerializer.Serialize(new { text = "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту")) });
+                answer = JsonSerializer.Serialize(new { speaker = firstLabCall ? "Рэн" : "", quote = firstLabCall ? "Покажи яблоко" : "", text = "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту")) });
             }
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
@@ -49,6 +52,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     public void HistoryEnvelopeIsDecodedWithoutChangingPlayerQuotesOrLosingCardNotes()
     {
         var envelope = JsonSerializer.Serialize(new { round = 3, from = "Савватий", text = "«Так и сказал?»" });
+        var attribution = JsonSerializer.Serialize(new { text = "Тоже думаю о дереве.", speaker = "Лида", quote = "похоже на дерево" });
+        SummonedSpeech.HasSource(attribution, []).Should().BeFalse();
+        SummonedSpeech.HasSource(attribution, [("Рэн", "Это похоже на дерево.")]).Should().BeFalse();
+        SummonedSpeech.HasSource(attribution, [("Лида", "Это похоже на дерево.")]).Should().BeTrue();
         var archived = envelope + "\nПроверял место 5.";
         SummonedSpeech.ForDisplay(SummonedBot.All[1].Id, archived).Should().Be("«Так и сказал?»" + SummonedSpeech.ReportSeparator + "Проверял место 5.");
         SummonedSpeech.ForDisplay(Guid.NewGuid(), archived).Should().Be(archived);
@@ -105,6 +112,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var sample = await guest.PostAsync(previewUrl, board);
         sample.Str("outcome").Should().Be("accepted");
         sample.GetProperty("version").GetArrayLength().Should().Be(1);
+        model.LabCalls.Should().Be(2, "неподтверждённое высказывание требует новой реплики");
+        model.Contexts.TryDequeue(out _).Should().BeTrue();
         model.Contexts.TryDequeue(out var preview).Should().BeTrue();
         preview.GetProperty("session").GetProperty("laboratory").GetBoolean().Should().BeTrue();
         preview.ToString().Should().NotContain("\"truth\"");

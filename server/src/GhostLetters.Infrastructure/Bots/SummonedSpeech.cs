@@ -13,6 +13,25 @@ public static class SummonedSpeech
             @"(?<![\p{L}])" + System.Text.RegularExpressions.Regex.Escape(stem) +
             @"(?:а|я|е|и|ы|у|ю|ом|ем|ой|ей|й)?(?![\p{L}])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     }
+    // Only the words visible in this character's current conversation can support an attribution.
+    public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony)
+    {
+        if (string.IsNullOrWhiteSpace(response)) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(Unwrap(response));
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("speaker", out var who) ||
+                !root.TryGetProperty("quote", out var what) || who.ValueKind != JsonValueKind.String ||
+                what.ValueKind != JsonValueKind.String) return false;
+            var speaker = who.GetString()!.Trim();
+            var quote = what.GetString()!.Trim();
+            if (speaker.Length == 0) return quote.Length == 0;
+            return quote.Length > 0 && testimony.Any(t => t.Speaker == speaker && t.Words.Contains(quote, StringComparison.Ordinal));
+        }
+        catch (JsonException) { return false; }
+    }
+
     public const string ReportSeparator = "\n\nРазбор карт:\n";
 
     // Older turns sometimes contain the model's copy of a history entry followed by the game's report.
@@ -25,10 +44,8 @@ public static class SummonedSpeech
 
     public static string? FromModel(string? response)
     {
-        var line = response?.Trim();
-        if (string.IsNullOrEmpty(line)) return null;
-        if (line.StartsWith("```", StringComparison.Ordinal) && line.EndsWith("```", StringComparison.Ordinal) && line.IndexOf('\n') is var i && i > 0 && i < line.Length - 3)
-            line = line[(i + 1)..^3].Trim();
+        if (string.IsNullOrWhiteSpace(response)) return null;
+        var line = Unwrap(response);
         if (line.StartsWith('{'))
         {
             var (decoded, tail) = ReadEnvelope(line);
@@ -36,6 +53,14 @@ public static class SummonedSpeech
             line = decoded;
         }
         return line.IndexOfAny(['{','}','[',']','`']) >= 0 ? null : line.Trim();
+    }
+
+    private static string Unwrap(string response)
+    {
+        var line = response.Trim();
+        var end = line.IndexOf('\n');
+        return end > 0 && end < line.Length - 3 && line.StartsWith("```", StringComparison.Ordinal) && line.EndsWith("```", StringComparison.Ordinal)
+            ? line[(end + 1)..^3].Trim() : line;
     }
 
     private static (string? Line, string Tail) ReadEnvelope(string text)
