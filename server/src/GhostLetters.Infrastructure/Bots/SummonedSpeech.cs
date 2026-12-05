@@ -1,9 +1,10 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace GhostLetters.Infrastructure.Bots;
 
-public static class SummonedSpeech
+public static partial class SummonedSpeech
 {
     public static bool Mentions(string text, string name)
     {
@@ -13,12 +14,25 @@ public static class SummonedSpeech
             @"(?<![\p{L}])" + System.Text.RegularExpressions.Regex.Escape(stem) +
             @"(?:а|я|е|и|ы|у|ю|ом|ем|ой|ей|й)?(?![\p{L}])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     }
+    // A genuine question invites an answer. A declarative "вы полагаете" already
+    // assigns an opinion, even when the writer left both attribution fields empty.
+    [GeneratedRegex(@"(?:^|[.!?…])[^.!?…]*\b(?:вы\s+(?:полагаете|считаете|утверждаете|сказали|говорили)|ты\s+(?:полагаешь|считаешь|утверждаешь|сказал[аи]?|говорил[аи]?)|(?:ваша|твоя)\s+версия)\b[^.!?…]*(?:[.!…]|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex AttributedStatement();
+
+    [GeneratedRegex(@"\b(?:не могу (?:обсуждать эту тему|ответить на (?:этот|данный) (?:вопрос|запрос))|давайте (?:поговорим|побеседуем) о ч[её]м-нибудь ещ[её])\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ProviderRefusal();
+
+    public static bool IsRefusal(string line) => ProviderRefusal().IsMatch(line);
+
     // Only the words visible in this character's current conversation can support an attribution.
     public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn = false)
     {
         if (string.IsNullOrWhiteSpace(response)) return false;
         var payload = Unwrap(response);
-        if (!payload.StartsWith('{')) return ownTurn && !string.IsNullOrWhiteSpace(FromModel(payload));
+        var line = FromModel(payload);
+        if (string.IsNullOrWhiteSpace(line)) return false;
+        var needsSource = AttributedStatement().IsMatch(line);
+        if (!payload.StartsWith('{')) return ownTurn && !needsSource;
         try
         {
             using var json = JsonDocument.Parse(payload);
@@ -26,11 +40,11 @@ public static class SummonedSpeech
             if (root.ValueKind != JsonValueKind.Object) return false;
             var hasSpeaker = root.TryGetProperty("speaker", out var who);
             var hasQuote = root.TryGetProperty("quote", out var what);
-            if (ownTurn && !hasSpeaker && !hasQuote) return true;
+            if (ownTurn && !hasSpeaker && !hasQuote) return !needsSource;
             if (!hasSpeaker || !hasQuote || who.ValueKind != JsonValueKind.String || what.ValueKind != JsonValueKind.String) return false;
             var speaker = who.GetString()!.Trim();
             var quote = what.GetString()!.Trim();
-            if (speaker.Length == 0) return quote.Length == 0;
+            if (speaker.Length == 0) return quote.Length == 0 && !needsSource;
             return !ownTurn && quote.Length > 0 && testimony.Any(t => t.Speaker == speaker && t.Words.Contains(quote, StringComparison.Ordinal));
         }
         catch (JsonException) { return false; }
