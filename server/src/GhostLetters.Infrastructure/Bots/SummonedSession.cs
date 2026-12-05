@@ -197,20 +197,22 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             (silent.Count == 0 || testimony.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             (report ? "До тридцати слов об одной игровой детали. " : "") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
-            "Сохрани действие из draft. Когда объясняешь карты, выбери ракурс из delivery и сформулируй мысль самостоятельно. " +
+            "Сохрани действие из draft. При объяснении карт первая фраза воплощает delivery: одно наблюдение или действие, которое можно представить. " +
+            "Названия обеих карт и общую категорию можно назвать дальше. Если уже выступал, зайди с другой стороны и смени первые три слова. " +
             Describe(new { draft = point, cards = request.CardIds, notes = request.CardNotes, delivery, recentOpenings = openings })));
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
-        if (result is "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line")
+        if (result is "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening")
         {
             var correction = result switch {
+                "copied_opening" => "Переделай начало: оно повторяет разметку или твоё прежнее вступление. Представь, как лично пользуешься одной вещью. Начни с этой конкретной детали и лишь затем объясни родство двух карт.",
                 "repeated_line" => "Эта фраза уже прозвучала от тебя. Сохрани игровую мысль, вырази её заново и начни с другой детали.",
                 "card_refs_mismatch" => "Сформулируй заново своим голосом. Ссылки на позиции карт должны совпадать с черновиком. В личном комментарии к отчёту достаточно названия предмета.",
                 _ => "Начни с предмета, который ты лично видишь на карте. Говори от первого лица, без обращений к столу и без ссылок на других игроков."
             };
             messages[^1] = new("user", correction + "\n" + messages[^1].Content);
-            ownTurn = ownTurn || result != "repeated_line";
+            ownTurn = ownTurn || result is not ("repeated_line" or "copied_opening");
             reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : testimony.Select(t => t.Speaker).Distinct().ToArray());
             (line, result, appendReport) = await CheckAsync(reply);
         }
@@ -226,6 +228,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
                 _ when SummonedSpeech.IsRefusal(line) => "provider_refusal",
                 _ when recentLines.Contains(line.Trim(), StringComparer.OrdinalIgnoreCase) => "repeated_line",
+                _ when SummonedSpeech.CopiesClueOpening(line, point, recentLines) => "copied_opening",
                 _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + draft.Length > ChatService.MaxTextLength => "invalid_length",
                 _ when silent.Any(name => SummonedSpeech.Mentions(line, name)) => "unheard_player",
                 _ when !SummonedSpeech.HasSource(answer.Text, testimony, ownTurn) => "unsupported_attribution",

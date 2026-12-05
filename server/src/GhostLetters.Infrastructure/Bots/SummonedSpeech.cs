@@ -6,6 +6,25 @@ namespace GhostLetters.Infrastructure.Bots;
 
 public static partial class SummonedSpeech
 {
+    [GeneratedRegex(@"[\p{L}\p{N}]+")]
+    private static partial Regex Words();
+
+    [GeneratedRegex(@"\bпо (?:смыслу|цвету|форме|материалу|деталям):\s*([^.;!?\r\n]+)", RegexOptions.IgnoreCase)]
+    private static partial Regex ClueLabel();
+
+    private static string[] OpeningWords(string text) =>
+        Words().Matches(text.ToLowerInvariant()).Take(3).Select(m => m.Value).ToArray();
+
+    public static bool CopiesClueOpening(string line, string point, IReadOnlyList<string> ownHistory)
+    {
+        var start = OpeningWords(line);
+        if (start.Length == 3 && ownHistory.Any(earlier => start.SequenceEqual(OpeningWords(earlier))))
+            return true;
+        // A single card name is a natural opening. A multi-word annotation is wording for the report.
+        return ClueLabel().Matches(point).Select(m => OpeningWords(m.Groups[1].Value))
+            .Any(label => label.Length >= 2 && start.Take(label.Length).SequenceEqual(label));
+    }
+
     public static bool Mentions(string text, string name)
     {
         if (name.Length < 2) return false;

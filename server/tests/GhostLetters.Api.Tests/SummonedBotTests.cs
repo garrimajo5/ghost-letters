@@ -19,6 +19,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     {
         public int LabCalls { get; private set; }
         public int IvraCalls { get; private set; }
+        public int RenCalls { get; private set; }
         public int RejectedReviews { get; private set; }
         public readonly ConcurrentQueue<JsonElement> Contexts = new();
         public readonly ConcurrentQueue<(Guid Id, string System)> Prompts = new();
@@ -63,12 +64,21 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                     var own = messages.EnumerateArray().Where(m => m.Str("role") == "assistant").ToArray();
                     own.Should().ContainSingle();
                     speechTurn.GetProperty("recentOpenings").EnumerateArray().Select(e => e.GetString())
-                        .Should().Equal(own[0].Str("content"), "Мысль другого игрока.");
+                        .Should().Equal("Чулки и фенечка", "Мысль другого игрока.");
                 }
                 var firstLabCall = context.GetProperty("session").TryGetProperty("laboratory", out _) && ++LabCalls == 1;
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
                 var fields = body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties");
                 var text = firstLabCall ? "Любопытно, что вы избрали фенечку." : "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
+                if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[4].Id)
+                {
+                    text = ++RenCalls == 1 ? "Чулки и фенечка подходят, я передумал насчёт остального." : "На запястье я бы завязал фенечку.";
+                    if (RenCalls == 2)
+                    {
+                        prompt.Should().Contain("Переделай начало");
+                        fields.TryGetProperty("speaker", out _).Should().BeTrue("авторство по-прежнему проверяется после смены начала");
+                    }
+                }
                 if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[3].Id)
                 {
                     var own = messages.EnumerateArray().Single(m => m.Str("role") == "assistant").Str("content");
@@ -84,6 +94,17 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             }
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
+    }
+
+    [Fact]
+    public void ClueOpeningsDistinguishARepeatedLeadFromTheSameEvidenceLaterInSpeech()
+    {
+        const string point = "Письмо подсказывает фенечку: по смыслу: носить на теле; по цвету: синий.";
+        string[] history = ["Чулки и фенечка показались мне похожими."];
+        SummonedSpeech.CopiesClueOpening("«Носить на теле» — занятное занятие.", point, []).Should().BeTrue();
+        SummonedSpeech.CopiesClueOpening("ЧУЛКИ… и фенечка совсем разные!", point, history).Should().BeTrue();
+        SummonedSpeech.CopiesClueOpening("Разве чулки и фенечку можно носить на теле одинаково?", point, history).Should().BeFalse();
+        SummonedSpeech.CopiesClueOpening("Синий шнурок я бы завязал.", point, history).Should().BeFalse();
     }
 
     [Fact]
@@ -188,8 +209,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         preview.ToString().Should().NotContain("\"truth\"");
         var ren = SummonedBot.All.Single(b => b.Name == "Рэн");
         var next = await guest.PostAsync($"/api/v1/admin/sandbox/lab/summoned/{ren.Id}", new { board.board, board.hints,
-            discussion = new[] { new { from = ren.Name, text = "Моя прошлая фраза." }, new { from = "Лида", text = "Мысль другого игрока." } } });
+            discussion = new[] { new { from = ren.Name, text = "Чулки и фенечка показались мне похожими." }, new { from = "Лида", text = "Мысль другого игрока." } } });
         next.Str("outcome").Should().Be("accepted");
+        model.RenCalls.Should().Be(2);
+        next.Str("text").Should().StartWith("На запястье");
         var ivra = SummonedBot.All.Single(b => b.Name == "Ивра");
         var echo = await guest.PostAsync($"/api/v1/admin/sandbox/lab/summoned/{ivra.Id}", new { board.board, board.hints,
             discussion = new[] { new { from = ivra.Name, text = "Я слышу колокол." } } });
