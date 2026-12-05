@@ -21,6 +21,10 @@ void main() {
 
     expect(find.text('ПРАВИЛА'), findsOneWidget);
     expect(find.text('ЦЕЛЬ'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('ЭКСПЕРТ'), 300);
+    expect(find.image(const AssetImage('assets/images/role_expert.webp')), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('ШАНТАЖИСТ'), 300);
+    expect(find.text('Знаете команду Убийцы. Помешайте раскрыть дело и угадайте сами улики.'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('ПОДРАЖАТЕЛЬ'), 300);
     expect(find.text('ПОДРАЖАТЕЛЬ'), findsOneWidget);
   });

@@ -161,6 +161,7 @@ String roleImage(String? role) => switch (role) {
       'Killer' => 'role_killer',
       'Accomplice' => 'role_accomplice',
       'Witness' => 'role_witness',
+      'Expert' => 'role_expert',
       'Imitator' => 'role_imitator',
       'Blackmailer' => 'role_blackmailer',
       _ => 'role_back',
