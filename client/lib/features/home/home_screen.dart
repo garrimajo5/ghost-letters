@@ -86,7 +86,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final user = ref.watch(sessionProvider).user;
     if (user == null) return const SizedBox.shrink();
     final games = ref.watch(myGamesProvider);
-    final isAdmin = ref.watch(isAdminProvider).valueOrNull == true;
+    final rights = ref.watch(accessRightsProvider).valueOrNull;
+    final isAdmin = rights?.admin == true;
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
@@ -159,7 +160,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'presets', child: Text('Мои пресеты настроек')),
                     if (isAdmin) const PopupMenuItem(value: 'sandbox', child: Text('Песочница ботов')),
-                    if (isAdmin) const PopupMenuItem(value: 'lab', child: Text('Лаборатория мыслей')),
+                    if (rights?.lab == true) const PopupMenuItem(value: 'lab', child: Text('Лаборатория мыслей')),
                     const PopupMenuItem(value: 'review', child: Text('Разбор партии по коду')),
                     if (isAdmin) const PopupMenuItem(value: 'bots', child: Text('Боты (кабинет)')),
                     if (isAdmin) const PopupMenuItem(value: 'phrases', child: Text('Фразы ботов (кабинет)')),

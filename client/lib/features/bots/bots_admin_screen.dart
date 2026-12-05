@@ -16,13 +16,15 @@ import '../auth/login_screen.dart' show avatarPalette;
 import '../profile/avatar_crop.dart';
 
 /// Админ ли я — показывать ли пункт «Боты» в меню.
-final isAdminProvider = FutureProvider.autoDispose<bool>((ref) async {
+final accessRightsProvider = FutureProvider.autoDispose<({bool admin, bool lab})>((ref) async {
   try {
-    return await ref.read(apiProvider).isAdmin();
+    return await ref.watch(apiProvider).accessRights();
   } catch (_) {
-    return false;
+    return (admin: false, lab: false);
   }
 });
+
+final isAdminProvider = Provider.autoDispose((ref) => ref.watch(accessRightsProvider).whenData((r) => r.admin));
 
 final adminBotsProvider = FutureProvider.autoDispose<List<BotInfo>>((ref) => ref.read(apiProvider).adminBots());
 

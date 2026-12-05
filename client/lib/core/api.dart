@@ -281,7 +281,13 @@ class Api {
   Future<Json> labGame(String id) async => await get('/admin/sandbox/lab/game/$id') as Json;
   Future<Json> labReplay(String id) async => await get('/lab/replays/${Uri.encodeComponent(id)}') as Json;
 
-  Future<bool> isAdmin() async => ((await get('/admin/me')) as Json)['isAdmin'] as bool? ?? false;
+  Future<({bool admin, bool lab})> accessRights() async {
+    final rights = await get('/admin/me') as Json;
+    final admin = rights['isAdmin'] == true;
+    return (admin: admin, lab: admin || rights['canUseLab'] == true);
+  }
+  Future<bool> isAdmin() async => (await accessRights()).admin;
+  Future<Map<String, String>> labCharacters() async => ((await get('/admin/sandbox/lab/characters')) as Map).cast<String, String>();
 
   Future<AdminCardPage> adminCards({String query = '', String setCode = '', bool? active, int page = 0}) async =>
       AdminCardPage.fromJson(await get('/admin/cards', query: {'query': query, 'setCode': setCode, if (active != null) 'active': active, 'page': page}) as Json);

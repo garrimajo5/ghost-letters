@@ -24,7 +24,7 @@ public static class BotEndpoints
         admin.MapGet("/bots/{id:guid}/relationships", (Guid id, HttpContext http, BotRelationshipService relationships, CancellationToken ct) =>
             relationships.DetailsAsync(http.User.UserId(), id, ct));
 
-        admin.MapGet("/me", (HttpContext http, BotAdminService bots) => new { isAdmin = bots.IsAdmin(http.User.UserId()) })
+        admin.MapGet("/me", (HttpContext http, BotAdminService bots) => new { isAdmin = bots.IsAdmin(http.User.UserId()), canUseLab = bots.CanUseLab(http.User.UserId()) })
             .WithName("AdminMe");
 
         admin.MapGet("/bots", (HttpContext http, BotAdminService bots, CancellationToken ct) => bots.ListAsync(http.User.UserId(), ct))

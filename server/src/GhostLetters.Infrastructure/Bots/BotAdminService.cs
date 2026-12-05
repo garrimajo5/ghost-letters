@@ -63,8 +63,17 @@ public sealed record BotCardDto(Guid Id, string Nickname, string AvatarColor, Gu
 /// </summary>
 public sealed class BotAdminService(GhostLettersDbContext db, IConfiguration configuration, TimeProvider time)
 {
-    public bool IsAdmin(Guid userId) =>
-        (configuration["Admin:UserIds"] ?? string.Empty)
+    public bool IsAdmin(Guid userId) => Listed("Admin:UserIds", userId);
+
+    public bool CanUseLab(Guid userId) => IsAdmin(userId) || Listed("Lab:UserIds", userId);
+
+    public void RequireLab(Guid userId)
+    {
+        if (!CanUseLab(userId)) throw AppException.Forbidden("Нет доступа к лаборатории.");
+    }
+
+    private bool Listed(string setting, Guid userId) =>
+        (configuration[setting] ?? string.Empty)
         .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries)
         .Any(s => Guid.TryParse(s, out var id) && id == userId);
 

@@ -94,7 +94,15 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var board = new { board = new[] { new { category = "Motive", cards = new[] { "apple", "shoe" } } },
             hints = new[] { new { round = 1, cards = new[] { "pear" } } }, truth = new[] { 1 } };
         await guest.PostAsync(previewUrl, board, HttpStatusCode.Forbidden);
-        var sample = await admin.PostAsync(previewUrl, board);
+        factory.Services.GetRequiredService<IConfiguration>()["Lab:UserIds"] = guest.Id.ToString();
+        var rights = await guest.GetAsync("/api/v1/admin/me");
+        rights.GetProperty("isAdmin").GetBoolean().Should().BeFalse();
+        rights.GetProperty("canUseLab").GetBoolean().Should().BeTrue();
+        var labRoster = await guest.GetAsync("/api/v1/admin/sandbox/lab/characters");
+        labRoster.EnumerateObject().Should().HaveCount(10);
+        labRoster.Str(bis.Id.ToString()).Should().Be("Бис");
+        await guest.GetAsync("/api/v1/admin/sandbox", HttpStatusCode.Forbidden);
+        var sample = await guest.PostAsync(previewUrl, board);
         sample.Str("outcome").Should().Be("accepted");
         sample.GetProperty("version").GetArrayLength().Should().Be(1);
         model.Contexts.TryDequeue(out var preview).Should().BeTrue();

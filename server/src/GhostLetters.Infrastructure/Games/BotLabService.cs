@@ -64,17 +64,17 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
     private static readonly Guid Me = new("00000000-0000-0000-0000-00000000000b");
     private static readonly Guid[] Others = Enumerable.Range(1, 4).Select(i => new Guid($"00000000-0000-0000-0000-00000000010{i}")).ToArray();
 
-    public async Task<IReadOnlyDictionary<string, string>> NamesAsync(Guid admin, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<string, string>> NamesAsync(Guid viewer, CancellationToken ct)
     {
-        admins.RequireAdmin(admin);
+        admins.RequireLab(viewer);
         var tags = await tagStore.LoadAsync(ct);
         var deck = await catalog.DeckAsync(LobbySettings.AllCardSets, ct);
         return deck.ToDictionary(c => c, c => tags.NameOf(c) ?? c);
     }
 
-    public async Task<LabDeal> DealAsync(Guid admin, LabDealRequest request, CancellationToken ct)
+    public async Task<LabDeal> DealAsync(Guid viewer, LabDealRequest request, CancellationToken ct)
     {
-        admins.RequireAdmin(admin);
+        admins.RequireLab(viewer);
         var deck = await catalog.DeckAsync(LobbySettings.AllCardSets, ct);
         var tags = await tagStore.LoadAsync(ct);
         var seed = request.Seed ?? Random.Shared.Next();
@@ -99,11 +99,13 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
     }
 
     /// <summary>Перенос завершённой партии в лабораторию: поле, истина, подсказки по раундам и пул писем игроков.</summary>
-    public async Task<LabGame> GameAsync(Guid admin, Guid gameId, CancellationToken ct)
+    public async Task<LabGame> GameAsync(Guid viewer, Guid gameId, CancellationToken ct)
     {
-        admins.RequireAdmin(admin);
+        admins.RequireLab(viewer);
         var game = await db.Games.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameId, ct)
             ?? throw AppException.NotFound("Партия не найдена.");
+        if (!admins.IsAdmin(viewer) && game.Status != GameStatuses.Finished && game.Status != GameStatuses.Abandoned)
+            throw AppException.Forbidden("В лабораторию можно перенести только завершённую партию.");
         var state = GameStore.Read(game);
         if (state.Truth is not { } truth || state.Board.Count == 0)
             throw AppException.Validation("В этой партии нет разгадки — перенести в лабораторию нельзя.");
@@ -145,16 +147,16 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         return new(state.Settings.Discussion.ToString(), result.Side.ToString(), result.CorrectRows, board, hints, messages, names);
     }
 
-    public async Task<LabResult> ThinkAsync(Guid admin, LabThinkRequest request, CancellationToken ct)
+    public async Task<LabResult> ThinkAsync(Guid viewer, LabThinkRequest request, CancellationToken ct)
     {
-        admins.RequireAdmin(admin);
+        admins.RequireLab(viewer);
         var tags = await tagStore.LoadAsync(ct);
         return Think(request, tags);
     }
 
-    public async Task<LabSummonedSample> PreviewAsync(Guid admin, Guid character, LabThinkRequest request, SummonedSession session, CancellationToken ct)
+    public async Task<LabSummonedSample> PreviewAsync(Guid viewer, Guid character, LabThinkRequest request, SummonedSession session, CancellationToken ct)
     {
-        admins.RequireAdmin(admin);
+        admins.RequireLab(viewer);
         var bot = SummonedBot.Find(character) ?? throw AppException.NotFound("Призванный не найден.");
         var tags = await tagStore.LoadAsync(ct);
         var lab = Think(request with { Truth = null, Bots = [bot.Name] }, tags);
@@ -170,9 +172,9 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         return new(bot.Name, version, words?.Split(SummonedSpeech.ReportSeparator, 2)[0], result.Provider, result.Outcome);
     }
 
-    public async Task<IReadOnlyList<LabSuggestion>> SuggestAsync(Guid admin, LabSuggestRequest request, CancellationToken ct)
+    public async Task<IReadOnlyList<LabSuggestion>> SuggestAsync(Guid viewer, LabSuggestRequest request, CancellationToken ct)
     {
-        admins.RequireAdmin(admin);
+        admins.RequireLab(viewer);
         var tags = await tagStore.LoadAsync(ct);
         return Suggest(request, tags);
     }

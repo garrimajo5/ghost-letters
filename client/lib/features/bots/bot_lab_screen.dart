@@ -39,15 +39,15 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
     setState(() => _testingVoice = true);
     try {
       final api = ref.read(apiProvider);
-      final profiles = await api.summonedProfiles();
+      final characters = await api.labCharacters();
       if (!mounted) return;
-      final profile = await showDialog<SummonedProfile>(context: context, builder: (c) => SimpleDialog(
+      final character = await showDialog<String>(context: context, builder: (c) => SimpleDialog(
         title: const Text('Выберите Призванного'),
-        children: [for (final p in profiles) SimpleDialogOption(onPressed: () => Navigator.pop(c, p), child: Text(p.name))],
+        children: [for (final p in characters.entries) SimpleDialogOption(onPressed: () => Navigator.pop(c, p.key), child: Text(p.value))],
       ));
-      if (profile == null || !mounted) return;
+      if (character == null || !mounted) return;
       final revision = _thinking;
-      final response = await api.labSummoned(profile.id, _request());
+      final response = await api.labSummoned(character, _request());
       if (mounted && revision == _thinking) setState(() => _sample = response);
     } catch (e) {
       if (mounted) setState(() => _error = ApiError.from(e).message);
