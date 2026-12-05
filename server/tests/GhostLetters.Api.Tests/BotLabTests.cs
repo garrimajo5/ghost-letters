@@ -32,6 +32,28 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void CorroboratedMedicalCluesSurviveARepeatedLanternVersion()
+    {
+        LabRow[] board = [
+            new("Motive", ["orig_0619","orig_0282","orig_0280","zhizha_0064","orig_0022"]),
+            new("Place", ["orig_0113","orig_0636","orig_0193","zhizha_0014","orig_0283"]),
+            new("Method", ["orig_0646","orig_0547","orig_0680","zhizha_0016","orig_0730"]),
+            new("Secret", ["orig_0505","zhizha_0164","orig_0719","zhizha_0153","orig_0150"])];
+        LabHint[] hints = [new(0, ["orig_0286"]), new(1, ["orig_0729"]), new(2, ["orig_0617","orig_0365"]), new(3, ["orig_0289","orig_0179"])];
+        var players = Enumerable.Range(1, 6).ToDictionary(n => new Guid($"00000000-0000-0000-0001-{n:D12}"), n => $"Игрок {n}");
+        var reports = players.Keys.Select(id => new BotService.MindMessage(id, 3, null, ["orig_0547"], ["думаю, эта"], true)).ToList();
+        reports.Insert(0, new(players.Keys.First(), 1, null, ["orig_0735", "zhizha_0016"], ["кидал эту","проверял эту, исчезла:0"], true));
+        var request = new LabThinkRequest(board, hints, Bots: ["Рэн", "Ивра"], Evidence: new(players, reports));
+        var result = BotLabService.Think(request, Catalog());
+        result.Bots.Should().HaveCount(2);
+        foreach (var b in result.Bots)
+        {
+            b.Rows[2].Vote.Should().Be(3, b.Bot);
+            b.Suspects.Should().ContainKey("Игрок 1");
+        }
+    }
+
+    [Fact]
     public void Ghost5882DoesNotRevealStockingsOrAngelForGenericProperties()
     {
         LabRow[] board = [

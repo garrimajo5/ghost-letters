@@ -22,13 +22,12 @@ public sealed partial class SpeechWriter
             if (calls >= dailyCalls) return new(null, "daily_limit");
             calls++;
         }
-        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Api-Key", apiKey);
-        request.Headers.Add("OpenAI-Project", folderId);
+        var openAi = useOpenAi;
+        using var request = Request(openAi);
         var reviewing = task is SessionTask.Review or SessionTask.ReviewClueOpening;
         var body = new Dictionary<string, object>
         {
-            ["model"] = $"gpt://{folderId}/{model}",
+            ["model"] = ModelId(openAi),
             ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }),
             ["temperature"] = reviewing ? 0 : .65, ["max_tokens"] = reviewing ? 48 : 420
         };

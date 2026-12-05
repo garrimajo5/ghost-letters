@@ -16,6 +16,17 @@ public static class BotEndpoints
 
         var admin = api.MapGroup("/admin").WithTags("Admin").RequireAuthorization();
 
+        admin.MapGet("/bots/speech-provider", (HttpContext http, BotAdminService bots, Infrastructure.Speech.SpeechWriter writer) =>
+        {
+            bots.RequireAdmin(http.User.UserId());
+            return writer.Providers();
+        });
+        admin.MapPut("/bots/speech-provider/{provider}", (string provider, HttpContext http, BotAdminService bots, Infrastructure.Speech.SpeechWriter writer) =>
+        {
+            bots.RequireAdmin(http.User.UserId());
+            writer.SelectProvider(provider);
+            return writer.Providers();
+        });
         admin.MapGet("/bots/summoned", (HttpContext http, BotAdminService bots, CancellationToken ct) =>
             bots.SummonedAsync(http.User.UserId(), ct));
         admin.MapPut("/bots/summoned/{id:guid}", (Guid id, EditSummonedProfile request, HttpContext http, BotAdminService bots, CancellationToken ct) =>

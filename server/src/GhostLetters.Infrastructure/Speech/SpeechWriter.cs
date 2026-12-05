@@ -25,6 +25,10 @@ public sealed partial class SpeechWriter
     private readonly string? apiKey;
     private readonly string? folderId;
     private readonly string model;
+    private readonly string openAiModel;
+    private readonly string? openAiKey;
+    private readonly string preferencePath;
+    private volatile bool useOpenAi;
     private readonly int dailyCalls;
     private readonly object gate = new();
     private DateOnly day;
@@ -38,15 +42,46 @@ public sealed partial class SpeechWriter
         folderId = configuration["Speech:FolderId"]?.Trim();
         // Полная YandexGPT: облегчённая пересказывает плоско. Можно сменить переменной YANDEX_LLM_MODEL.
         model = configuration["Speech:LlmModel"] is { Length: > 0 } m ? m.Trim() : "yandexgpt/latest";
+        openAiKey = configuration["Speech:OpenAiKey"]?.Trim();
+        openAiModel = configuration["Speech:OpenAiModel"] is { Length: > 0 } id ? id.Trim() : "gpt-4.1-mini";
+        preferencePath = Path.Combine(configuration["Media:StoragePath"] ?? Path.Combine(AppContext.BaseDirectory, "data", "media"), "speech-provider.txt");
+        useOpenAi = File.Exists(preferencePath) && File.ReadAllText(preferencePath).Trim() == "openai";
         dailyCalls = configuration.GetValue("Speech:LlmDailyCalls", 3000);
         http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.Timeout = TimeSpan.FromSeconds(8);
     }
 
-    public bool Enabled => !string.IsNullOrEmpty(apiKey) && !string.IsNullOrEmpty(folderId);
+    public bool Enabled => useOpenAi ? OpenAiReady : YandexReady;
+    private bool OpenAiReady => !string.IsNullOrEmpty(openAiKey);
+    private bool YandexReady => !string.IsNullOrEmpty(apiKey) && !string.IsNullOrEmpty(folderId);
+    public object Providers() => new { selected = useOpenAi ? "openai" : "yandex", openAiReady = OpenAiReady, yandexReady = YandexReady, openAiModel };
+
+    public void SelectProvider(string provider)
+    {
+        if (!(provider == "openai" && OpenAiReady || provider == "yandex" && YandexReady))
+            throw GhostLetters.Application.AppException.Validation("Для выбранного провайдера на сервере нужен ключ.");
+        lock (gate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(preferencePath))!);
+            var temp = preferencePath + "." + Guid.NewGuid().ToString("N");
+            File.WriteAllText(temp, provider);
+            File.Move(temp, preferencePath, true);
+            useOpenAi = provider == "openai";
+        }
+    }
+
+    private HttpRequestMessage Request(bool openAi)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, openAi ? "https://api.openai.com/v1/chat/completions" : Endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue(openAi ? "Bearer" : "Api-Key", openAi ? openAiKey : apiKey);
+        if (!openAi) request.Headers.Add("OpenAI-Project", folderId);
+        return request;
+    }
+
+    private string ModelId(bool openAi) => openAi ? openAiModel : $"gpt://{folderId}/{model}";
 
     /// <summary>Модель пересказа (для кабинета).</summary>
-    public string Model => model;
+    public string Model => useOpenAi ? openAiModel : model;
 
     /// <summary>Сколько пересказов принято сегодня и почему не удался последний (для кабинета).</summary>
     public int AcceptedToday { get { lock (gate) return accepted; } }
@@ -98,25 +133,22 @@ public sealed partial class SpeechWriter
         var user = (cardNames.Count > 0 ? "Карты: " + string.Join("; ", cardNames) + "\n" : "") + "Реплика: " + spoken;
         try
         {
+            var openAi = useOpenAi;
             var body = JsonSerializer.Serialize(new
             {
-                model = $"gpt://{folderId}/{model}",
+                model = ModelId(openAi),
                 messages = new[] { new { role = "system", content = system }, new { role = "user", content = user } },
                 temperature = 0.7,
                 max_tokens = 300,
             });
-            using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Api-Key", apiKey);
-            request.Headers.Add("OpenAI-Project", folderId);
+            using var request = Request(openAi);
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, ct);
             var payload = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("YandexGPT ответил {Status}: {Body}", (int)response.StatusCode, payload.Length > 300 ? payload[..300] : payload);
-                Done(null, $"YandexGPT ответил {(int)response.StatusCode}: {(payload.Length > 160 ? payload[..160] : payload)}");
+                logger.LogWarning("Генератор реплик ответил {Status}", (int)response.StatusCode);
+                Done(null, $"Генератор реплик ответил {(int)response.StatusCode}");
                 return null;
             }
 
@@ -173,25 +205,22 @@ public sealed partial class SpeechWriter
             .ToString();
         try
         {
+            var openAi = useOpenAi;
             var body = JsonSerializer.Serialize(new
             {
-                model = $"gpt://{folderId}/{model}",
+                model = ModelId(openAi),
                 messages = new[] { new { role = "system", content = system }, new { role = "user", content = passport.Prompt() } },
                 temperature = 0.8,
                 max_tokens = 350,
             });
-            using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
-            {
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Api-Key", apiKey);
-            request.Headers.Add("OpenAI-Project", folderId);
+            using var request = Request(openAi);
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, ct);
             var payload = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("YandexGPT (Боты 2.0) ответил {Status}: {Body}", (int)response.StatusCode, payload.Length > 300 ? payload[..300] : payload);
-                LastWriteProblem = $"YandexGPT ответил {(int)response.StatusCode}";
+                logger.LogWarning("Генератор реплик ответил {Status}", (int)response.StatusCode);
+                LastWriteProblem = $"Генератор реплик ответил {(int)response.StatusCode}";
                 return (null, LastWriteProblem);
             }
 
@@ -235,16 +264,16 @@ public sealed partial class SpeechWriter
         var user = $"Картинка: {string.Join(", ", names)}. Признаки: {string.Join(", ", features.Take(12))}. Игрок назвал её: «{phrase}».";
         try
         {
+            var openAi = useOpenAi;
             var body = JsonSerializer.Serialize(new
             {
-                model = $"gpt://{folderId}/{model}",
+                model = ModelId(openAi),
                 messages = new[] { new { role = "system", content = system }, new { role = "user", content = user } },
                 temperature = 0.0,
                 max_tokens = 5,
             });
-            using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Api-Key", apiKey);
-            request.Headers.Add("OpenAI-Project", folderId);
+            using var request = Request(openAi);
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode) return null;
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));

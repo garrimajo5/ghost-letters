@@ -10,6 +10,7 @@ namespace GhostLetters.Infrastructure.Games;
 
 public sealed record LabRow(string Category, IReadOnlyList<string> Cards);
 public sealed record LabStatement(string From, string Text);
+public sealed record LabEvidence(IReadOnlyDictionary<Guid, string> Players, IReadOnlyList<BotService.MindMessage> Reports, Guid? GameId = null);
 public sealed record LabHint(int Round, IReadOnlyList<string> Cards);
 public sealed record ReviewMessage(int Round, DateTimeOffset At, int? DurationMs, string Author, string Role, string Text,
     IReadOnlyList<string> Cards, IReadOnlyList<string> Notes);
@@ -27,7 +28,7 @@ public sealed record LabDeal(int Seed, int Players, int Rounds, IReadOnlyList<La
 
 /// <param name="Bots">Имена готовых характеров (Пуаро, Марпл…); пусто — все.</param>
 public sealed record LabThinkRequest(IReadOnlyList<LabRow> Board, IReadOnlyList<LabHint> Hints, IReadOnlyList<int>? Truth = null,
-    IReadOnlyList<string>? Bots = null, int Rounds = 4, IReadOnlyList<LabStatement>? Discussion = null);
+    IReadOnlyList<string>? Bots = null, int Rounds = 4, IReadOnlyList<LabStatement>? Discussion = null, LabEvidence? Evidence = null, IReadOnlyList<string>? Summoned = null);
 
 /// <summary>Как подсказка связана с картой глазами бота.</summary>
 public sealed record LabLink(string Hint, double Similarity, string Why);
@@ -41,6 +42,7 @@ public sealed record LabThought(string Bot, string Color, string About, IReadOnl
     IReadOnlyList<string> TheoryBest, IReadOnlyList<string> Unexplained, int? Correct)
 {
     /// <summary>Как лучшая версия бота читает каждую подсказку (на какую истину, прямо, повтором, парой…).</summary>
+    public IReadOnlyDictionary<string, double> Suspects { get; init; } = new Dictionary<string, double>();
     public IReadOnlyList<HintExplanation> Explanations { get; init; } = [];
 }
 public sealed record LabResult(IReadOnlyList<LabThought> Bots, IReadOnlyDictionary<string, string> Names);
@@ -53,7 +55,7 @@ public sealed record LabSuggestion(string Card, bool Pick, double TrueMatch, dou
 
 /// <summary>Завершённая партия, перенесённая в лабораторию: поле, истина, подсказки и пул писем как были за столом.</summary>
 public sealed record LabGame(Guid GameId, DateTimeOffset? FinishedAt, int Players, int Rounds, IReadOnlyList<LabRow> Board,
-    IReadOnlyList<int> Truth, IReadOnlyList<LabHint> Hints, IReadOnlyList<string> Pool, IReadOnlyDictionary<string, string> Names);
+    IReadOnlyList<int> Truth, IReadOnlyList<LabHint> Hints, IReadOnlyList<string> Pool, IReadOnlyDictionary<string, string> Names, LabEvidence? Evidence = null);
 
 /// <summary>
 /// Лаборатория мыслей ботов: своя раскладка (вручную или раздачей), подсказки — и что о каждом ряде думает каждый
@@ -119,7 +121,17 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
             .Where(c => !state.Board.Any(r => r.Cards.Contains(c))).Distinct().ToList();
         var names = board.SelectMany(r => r.Cards).Concat(pool).Concat(hints.SelectMany(h => h.Cards)).Distinct()
             .ToDictionary(c => c, c => tags.NameOf(c) ?? c);
-        return new LabGame(game.Id, game.FinishedAt, state.Players.Count, state.TotalRounds, board, truth.ToList(), hints, pool, names);
+        var seats = state.Players.Where(p => p.Role != Role.Ghost).Select(p => p.Id).ToArray();
+        var roster = await db.Users.AsNoTracking().Where(u => seats.Contains(u.Id)).Select(u => new { u.Id, u.Nickname, u.IsBot }).ToListAsync(ct);
+        var players = roster.ToDictionary(u => u.Id, u => BotNames.Bare(u.Nickname));
+        var humans = roster.Where(u => !u.IsBot).Select(u => u.Id).ToHashSet();
+        var messages = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == gameId && m.Channel == ChatChannels.Public &&
+                m.AuthorId != null && seats.Contains(m.AuthorId.Value))
+            .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
+            .Select(m => new BotService.MindMessage(m.AuthorId!.Value, m.Round, m.Text, m.CardIds, m.CardNotes, true)).ToListAsync(ct);
+        var reports = messages.Select(m => BotService.ReadStatement(m, humans.Contains(m.Author), state, tags)).ToList();
+        reports.AddRange(state.Table.Claims.Where(c => players.ContainsKey(c.Author)).Select(c => new BotService.MindMessage(c.Author, c.Round, null, [c.Card], ["кидал эту"], true)));
+        return new LabGame(game.Id, game.FinishedAt, state.Players.Count, state.TotalRounds, board, truth.ToList(), hints, pool, names, new(players, reports, gameId));
     }
 
     public async Task<GameReview> ReviewAsync(Guid gameId, CancellationToken ct)
@@ -152,7 +164,7 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
     {
         admins.RequireLab(viewer);
         var tags = await tagStore.LoadAsync(ct);
-        return Think(request, tags);
+        return Think(request, tags, await ReplayLettersAsync(request, ct));
     }
 
     public async Task<LabSummonedSample> PreviewAsync(Guid viewer, Guid character, LabThinkRequest request, SummonedSession session, CancellationToken ct)
@@ -160,7 +172,7 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         admins.RequireLab(viewer);
         var bot = SummonedBot.Find(character) ?? throw AppException.NotFound("Призванный не найден.");
         var tags = await tagStore.LoadAsync(ct);
-        var lab = Think(request with { Truth = null, Bots = [bot.Name] }, tags);
+        var lab = Think(request with { Truth = null, Bots = [bot.Name], Summoned = null }, tags, await ReplayLettersAsync(request, ct));
         var thought = lab.Bots.Single();
         var version = thought.Rows.Select(r => lab.Names[r.Cards[r.Vote].Card]).ToList();
         // Sample what to discuss from this character's own probable cards. Keep the
@@ -181,7 +193,7 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         }
         var support = focus.Links.FirstOrDefault();
         var table = new { chosen = lab.Names[focus.Card], openedLetter = support is null ? null : lab.Names[support.Hint],
-            reason = support?.Why, probability = Math.Round(focus.Belief, 2) };
+            reason = support?.Why, probability = Math.Round(focus.Belief, 2), suspects = thought.Suspects };
         var draft = (support is null ? $"Я пока только предполагаю: {table.chosen}." :
             $"Письмо «{table.openedLetter}» подсказывает «{table.chosen}»: {table.reason}.") + "\n" + string.Join(", ", version);
         var discussion = request.Discussion ?? [];
@@ -221,7 +233,14 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         new[] { Ghost, Me }.Concat(Others).Select((id, i) => (id, i == 0 ? "Призрак" : $"Игрок {i}")).ToDictionary(x => x.id, x => x.Item2);
 
     /// <summary>Мысли каждого характера о рядах: вероятности, теория, голос и связи подсказок с картами.</summary>
-    public static LabResult Think(LabThinkRequest request, CardTags tags)
+    private async Task<IReadOnlyList<LetterRecord>> ReplayLettersAsync(LabThinkRequest request, CancellationToken ct)
+    {
+        if (request.Evidence?.GameId is not Guid id) return [];
+        var game = await db.Games.AsNoTracking().FirstOrDefaultAsync(g => g.Id == id && g.Status == GameStatuses.Finished, ct);
+        return game is null ? [] : GameStore.Read(game).Letters;
+    }
+
+    public static LabResult Think(LabThinkRequest request, CardTags tags, IReadOnlyList<LetterRecord>? replayLetters = null)
     {
         var board = Board(request.Board);
         var boardSet = board.SelectMany(r => r.Cards).ToHashSet();
@@ -229,16 +248,32 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
             .Select(h => new HintGroupView(h.Round, h.Cards.Where(c => !boardSet.Contains(c)).Distinct().ToList())).ToList();
         var round = Math.Clamp(hints.Select(h => h.Round).DefaultIfEmpty(1).Max(), 1, Math.Max(1, request.Rounds));
         var presets = BotPresets.All.Where(p => request.Bots is not { Count: > 0 } b || b.Contains(p.Name))
-            .Concat(SummonedBot.All.Where(b => request.Bots?.Contains(b.Name) == true)
+            .Concat(SummonedBot.All.Where(b => request.Bots?.Contains(b.Name) == true || request.Summoned?.Contains(b.Name) == true)
                 .Select(b => (b.Name, Color: b.Card.AvatarColor, b.About, P: b.Traits))).ToList();
         var hintCards = hints.SelectMany(h => h.Cards).Distinct().ToList();
+        var evidence = request.Evidence;
+        if (evidence?.Reports is { Count: > 0 } reported)
+            round = Math.Clamp(Math.Max(round, reported.Max(m => m.Round)), round, Math.Max(round, request.Rounds));
+        if (evidence is not null && (evidence.Players.Count is < 1 or > 11 || evidence.Reports.Count > 512 ||
+            evidence.Reports.Any(m => !m.Public || !evidence.Players.ContainsKey(m.Author) || m.Cards.Count > 64 || m.Notes.Count > 64)))
+            throw AppException.Validation("Некорректная история проверок.");
         var thoughts = new List<LabThought>();
         foreach (var preset in presets)
         {
             var p = preset.P.Clamped();
-            var view = new PlayerView(Guid.Empty, 1, Phase.Discussion, round, Math.Max(round, request.Rounds), DiscussionMode.FreeChat,
-                board, hints, 0, Players(Role.Detective), new MeView(Me, Role.Detective, [], []), null, 0, null, null, null, null, [], [], null);
-            var mind = BotService.BuildMind(Me, p, new Dictionary<Guid, PlayerHistory>(), [], boardSet, Names());
+            var observer = evidence?.Players.FirstOrDefault(e => e.Value == preset.Name).Key ?? Guid.Empty;
+            var me = observer == Guid.Empty ? Me : observer;
+            var seatNames = evidence?.Players ?? Names();
+            List<PlayerInfoView> players = evidence is null ? Players(Role.Detective) : [
+                new(Ghost, 0, true, Role.Ghost, false, 5), new(me, 1, false, Role.Detective, false, 5),
+                .. seatNames.Keys.Where(id => id != me && id != Ghost).Select((id, i) => new PlayerInfoView(id, i + 2, false, null, false, 5)) ];
+            var reports = evidence?.Reports.Where(m => m.Round <= round).ToList() ?? [];
+            var opened = hints.SelectMany(h => h.Cards.Select(c => (h.Round, c))).ToHashSet();
+            var own = (replayLetters ?? []).Where(l => l.From == me && SummonedBot.Find(me)?.Name == preset.Name && l.Round <= round && !boardSet.Contains(l.CardId))
+                .Select(l => new MyLetterView(l.Round, l.CardId, opened.Contains((l.Round, l.CardId)))).ToList();
+            var view = new PlayerView(evidence?.GameId ?? Guid.Empty, 1, Phase.Discussion, round, Math.Max(round, request.Rounds), DiscussionMode.FreeChat,
+                board, hints, 0, players, new MeView(me, Role.Detective, [], own), null, 0, null, null, null, null, [], [], null);
+            var mind = BotService.BuildMind(me, p, new Dictionary<Guid, PlayerHistory>(), reports, boardSet, seatNames);
             var reading = tags.AtBoard(board, p);
             var journal = BotPlayer.Journal(view, tags, mind)!;
             var theory = BotPlayer.Theory(view, tags, mind);
@@ -255,7 +290,9 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
                 return new LabRowThought(r.Category.ToString(), votes[i], ok, cards);
             }).ToList();
             thoughts.Add(new LabThought(preset.Name, preset.Color, preset.About, rows, theory?.Best ?? [], theory?.Unexplained ?? [],
-                request.Truth is null ? null : rows.Count(r => r.Correct == true)) { Explanations = theory?.Explanations ?? [] });
+                request.Truth is null ? null : rows.Count(r => r.Correct == true)) { Explanations = theory?.Explanations ?? [],
+                    Suspects = journal.Black.Where(x => x.Key != me && x.Key != Ghost && seatNames.ContainsKey(x.Key))
+                        .GroupBy(x => seatNames[x.Key]).ToDictionary(g => g.Key, g => g.Max(x => x.Value)) });
         }
         var names = boardSet.Concat(hintCards).ToDictionary(c => c, c => tags.NameOf(c) ?? c);
         return new LabResult(thoughts, names);

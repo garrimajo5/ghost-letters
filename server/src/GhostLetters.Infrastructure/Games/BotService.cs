@@ -67,7 +67,6 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             learned = await phrases.ForAsync(manner, ct);
         }
 
-        var aiWritten = false;
         string? summonedSource = null;
         // В чат — как написал бы человек: короче, своими словами, в манере бота и его роде; карты остаются ссылками.
         if (summoned is not null)
@@ -82,7 +81,6 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                 summonedSource = written is null ? "fallback" : "model";
                 if (written is not null) request = request with { Text = written };
             }
-            aiWritten = true; // TTS reads the published words, including a fallback, verbatim.
         }
         else if (request.Channel == ChatChannels.Public && !string.IsNullOrWhiteSpace(request.Text))
         {
@@ -109,7 +107,6 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                 if ((await writer.WriteAsync(passport, ct)).Text is { } written)
                 {
                     request = request with { Text = written };
-                    aiWritten = true;
                 }
             }
         }
@@ -117,7 +114,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         if (request.Text is { } text && text != BotLetterTactics.WaitLine && !text.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal))
         {
             var spoken = Speech.RussianGender.Speaker(text, !male);
-            request = request with { Text = spoken.Length <= ChatService.MaxTextLength ? spoken : spoken[..ChatService.MaxTextLength] };
+            request = request with { Text = spoken };
         }
         request = request with { CardNotes = request.CardNotes?.Select(n =>
         {
@@ -125,11 +122,25 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             return note.Length <= ChatService.MaxNoteLength ? note : n;
         }).ToList() };
 
-        // Голос читает то же, что написано в чате (раньше — свой пересказ шаблона, и текст с голосом расходились).
+        var playerIds = state.Players.Select(p => p.Id).ToArray();
+        var players = await db.Users.AsNoTracking().Where(u => playerIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => BotNames.Bare(u.Nickname), ct);
+        var (visible, cues) = Speech.SpeechCues.Read(request.Text ?? "", state, tags, players, request.CardIds ?? [], request.CardNotes ?? []);
+        if (visible.Length > ChatService.MaxTextLength)
+        {
+            visible = visible[..ChatService.MaxTextLength];
+            cues.RemoveAll(c => c.Offset >= visible.Length);
+        }
+        request = request with { Text = visible, Cues = cues };
         var audio = speech.Enabled && state.Settings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
-            ? await VoiceAsync(state, summonedSource == "model" ? request with { Text = request.Text?.Split(SummonedSpeech.ReportSeparator, 2)[0] } : request,
-                new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male),
-                voice, role, manner, learned, risk ?? .5, intent?.Mood, ct, rephrase: !aiWritten) : null;
+            ? await VoiceAsync(state, request with { Text = visible.Split(SummonedSpeech.ReportSeparator, 2)[0] },
+                voice, role, manner, intent?.Mood, ct) : null;
+        if (audio?.Spoken is { Length: > 0 } spokenWords)
+            request = request with { Cues = cues.Select(c => {
+                var prefix = Speech.SpeechText.For(visible[..c.Offset], request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags);
+                return c with { AtMs = prefix.Length < spokenWords.Length
+                    ? (int)((long)audio.DurationMs * prefix.Length / spokenWords.Length) : null };
+            }).ToArray() };
         return new(request, audio, summonedSource);
     }
 
@@ -158,23 +169,19 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
     /// Озвучка реплики голосом бота: названия карт вместо ссылок, пересказ YandexGPT (если подключён), ударение на карте,
     /// амплуа по настроению (замысла реплики, если он есть), темп по манере. Не вышло — null, реплика уйдёт текстом.
     /// </summary>
-    private async Task<Speech.SpeechAudio?> VoiceAsync(GameState state, SendChatRequest request, Speech.Speaker speaker, string voice, string? role,
-        Speech.SpokenStyle.Manner manner, IReadOnlyList<(string Intent, string Emotion, string Template)>? learned, double risk,
-        Speech.SpeechMood? mood, CancellationToken ct, bool rephrase = true)
+    private async Task<Speech.SpeechAudio?> VoiceAsync(GameState state, SendChatRequest request, string voice, string? role,
+        Speech.SpokenStyle.Manner manner, Speech.SpeechMood? mood, CancellationToken ct)
     {
         var names = new List<string>();
         var text = Speech.SpeechText.For(request.Text, request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags, names);
         if (text.Length == 0) return null;
-        // Реплику уже написала модель (Боты 2.0) — голос читает её как есть, без второго пересказа.
-        if (rephrase)
-            text = await writer.RephraseAsync(text, names.Distinct().ToList(), speaker, ct)
-               ?? Speech.SpokenStyle.Rephrase(text, Random.Shared, manner, speaker.Male, learned, Speech.PhraseBook.EmotionsFor(manner, risk));
         var spokenRole = Speech.SpeechProsody.RoleFor(voice, role, mood is { } m ? Speech.SpeechProsody.MoodOf(m) : Speech.SpeechProsody.MoodOf(text));
         // Плейтест 08.11: голос по 28–33 с держал стол. Голос — до ~15 с: длинное читаем быстрее,
         // а лишние предложения оставляем только в чате (там текст целиком).
         var (spoken, speed) = Speech.SpeechProsody.Fit(text, Speech.SpeechProsody.SpeedOf(manner));
         text = Speech.SpeechProsody.Mark(spoken, names);
-        return await speech.SynthesizeAsync(text, voice, spokenRole, ct, speed);
+        var audio = await speech.SynthesizeAsync(text, voice, spokenRole, ct, speed);
+        return audio is null ? null : audio with { Spoken = spoken };
     }
 
     /// <summary>Включены ли в партии Боты 2.0 (настройка лобби, её меняет только админ — и во время партии).</summary>
@@ -604,7 +611,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         try
         {
             var decision = SummonedBot.Find(botId) is { } summoned
-                ? await sessions.ChooseAsync(summoned, view, tags, command, ct, mind)
+                ? await sessions.ChooseAsync(summoned, view, tags, command, ct)
                 : new SummonedSession.Decision(command);
             await games.ExecuteAsync(state.Id, botId, Request(decision.Command, state.Version), ct, decision.Memory);
             if (decision.FromModel)
@@ -935,27 +942,23 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var board = state.Board.SelectMany(r => r.Cards).ToHashSet();
         var playerIds = state.Players.Select(p => p.Id).ToList();
         var botPlayers = (await db.Users.AsNoTracking().Where(u => playerIds.Contains(u.Id) && u.IsBot).Select(u => u.Id).ToListAsync(ct)).ToHashSet();
-        var read = messages.Select(m =>
-        {
-            IReadOnlyList<string> cards = m.CardIds;
-            IReadOnlyList<string> notes = m.CardNotes;
-            // Человек написал словами, без карт («мотив пять — оно», «точно не клетка») — боты понимают так же, как речь.
-            if (m.AuthorId != botId && cards.Count == 0 && !string.IsNullOrWhiteSpace(m.Text) && !botPlayers.Contains(m.AuthorId!.Value))
-            {
-                // Вопрос («Пуаро, почему ты за способ пять?») — не своё мнение о карте.
-                var statements = string.Join(" ", System.Text.RegularExpressions.Regex.Split(m.Text, @"(?<=[.!?…])\s+").Where(x => !x.TrimEnd().EndsWith('?')));
-                var spoken = Speech.SpokenCards.ReadPublic(statements, state.Board, state.Hints, tags);
-                (cards, notes) = (spoken.Cards, spoken.Notes);
-            }
-
-            return new MindMessage(m.AuthorId!.Value, m.Round, m.Text, cards, notes, m.Channel == ChatChannels.Public);
-        }).ToList();
+        var read = messages.Select(m => ReadStatement(new MindMessage(m.AuthorId!.Value, m.Round, m.Text, m.CardIds, m.CardNotes,
+            m.Channel == ChatChannels.Public), !botPlayers.Contains(m.AuthorId.Value) && m.AuthorId != botId, state, tags)).ToList();
 
         var everyone = state.Players.Select(p => p.Id).ToList();
         var names = await db.Users.AsNoTracking().Where(u => everyone.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Nickname, ct);
         var affinities = await db.BotRelationships.AsNoTracking().Where(r => r.BotId == botId && others.Contains(r.PlayerId))
             .ToDictionaryAsync(r => r.PlayerId, r => r.Score, ct);
         return BuildMind(botId, personality, history, read, board, names, affinities);
+    }
+
+    internal static MindMessage ReadStatement(MindMessage message, bool parseHuman, GameState state, CardTags tags)
+    {
+        if (!parseHuman || message.Cards.Count > 0 || string.IsNullOrWhiteSpace(message.Text)) return message;
+        var statements = string.Join(" ", System.Text.RegularExpressions.Regex.Split(message.Text, @"(?<=[.!?…])\s+")
+            .Where(s => !s.TrimEnd().EndsWith('?')));
+        var spoken = Speech.SpokenCards.ReadPublic(statements, state.Board, state.Hints, tags);
+        return message with { Cards = spoken.Cards, Notes = spoken.Notes };
     }
 
     /// <summary>Реплика чата для ума бота: карты уже прочитаны (у человека — и из слов).</summary>

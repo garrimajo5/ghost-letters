@@ -16,6 +16,7 @@ class Voice {
   final Sound? _sound;
   StreamSubscription<void>? _completion;
   int _playGeneration = 0;
+  StreamSubscription<Duration>? _position;
 
   static const maxDuration = Duration(seconds: 60);
 
@@ -85,7 +86,7 @@ class Voice {
     }
   }
 
-  Future<void> play(String mediaId) async {
+  Future<void> play(String mediaId, {void Function(Duration)? onPosition}) async {
     final generation = ++_playGeneration;
     late Source source;
     try {
@@ -96,10 +97,14 @@ class Voice {
     }
     if (generation != _playGeneration) return;
     await _completion?.cancel();
+    await _position?.cancel();
     await _player.stop();
     if (generation != _playGeneration) return;
     _sound?.playingVoice(true);
     _playing.add(mediaId);
+    if (onPosition != null) {
+      _position = _player.onPositionChanged.listen((pos) { if (generation == _playGeneration) onPosition(pos); });
+    }
     _completion = _player.onPlayerComplete.listen((_) {
       if (generation == _playGeneration) {
         _sound?.playingVoice(false);
@@ -124,6 +129,7 @@ class Voice {
 
   Future<void> stopPlaying() async {
     _playGeneration++;
+    await _position?.cancel();
     await _completion?.cancel();
     try {
       await _playerInstance?.stop();
@@ -135,6 +141,7 @@ class Voice {
 
   Future<void> dispose() async {
     _playGeneration++;
+    await _position?.cancel();
     await _completion?.cancel();
     _sound?.recording(false);
     _sound?.playingVoice(false);

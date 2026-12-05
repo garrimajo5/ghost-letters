@@ -106,6 +106,19 @@ public static partial class SpeechProsody
         });
     }
 
+    // SpeechKit accepts + before the stressed vowel. Leave unknown words and standalone
+    // homographs to the synthesizer; case and surrounding logical-emphasis markup survive.
+    private static readonly Dictionary<string, int> Accents = (
+        "ул+ика ул+ики ул+ику ул+икой ул+икам ул+иками стетоск+оп стетоск+опа стетоск+опом " +
+        "медиц+ина медиц+ину медиц+ине медиц+иной ф+енечка ф+енечку ф+енечки брасл+ет брасл+ета " +
+        "бинт+ы бинт+ом пл+астырь пл+астыря корс+ет корс+ета корс+етом фон+арь фонар+я " +
+        "подозрев+аю подозрев+ает подозрев+аем подозрев+аешь воздерж+ались переголосов+ание " +
+        "свид+етель свид+етеля со+общник со+общника шантаж+ист эксп+ерт").Split(' ')
+        .ToDictionary(w => w.Replace("+", ""), w => w.IndexOf('+'), StringComparer.OrdinalIgnoreCase);
+
+    public static string Stress(string text) => Regex.Replace(text, @"[\p{L}+]+", m =>
+        Accents.TryGetValue(m.Value, out var i) ? m.Value.Insert(i, "+") : m.Value);
+
     private static int Find(string text, string name)
     {
         var m = Regex.Match(text, $@"(?<![\p{{L}}]){Regex.Escape(name)}(?![\p{{L}}])", RegexOptions.IgnoreCase);

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 namespace GhostLetters.Infrastructure.Speech;
 
 /// <summary>Озвученная реплика: MP3 и его длительность.</summary>
-public sealed record SpeechAudio(byte[] Mp3, int DurationMs);
+public sealed record SpeechAudio(byte[] Mp3, int DurationMs, string? Spoken = null);
 
 /// <summary>
 /// Синтез речи Yandex SpeechKit (REST API v3, MP3). Ключ — Speech:ApiKey (API-ключ сервисного аккаунта с ролью
@@ -52,7 +52,7 @@ public sealed class SpeechKit
     /// <param name="speed">Темп (1 — обычный; SpeechKit принимает 0.1–3).</param>
     public async Task<SpeechAudio?> SynthesizeAsync(string text, string voice, string? role, CancellationToken ct, double speed = 1)
     {
-        text = text.Trim();
+        text = SpeechProsody.Stress(text.Trim());
         if (!Enabled || text.Length == 0) return null;
         speed = Math.Clamp(speed, .5, 2);
         var key = $"{voice}|{role}|{speed:0.00}|{text}";

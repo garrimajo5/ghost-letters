@@ -19,11 +19,15 @@ public sealed record ChatMessageDto(
     int? DurationMs,
     IReadOnlyList<string> CardIds,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<string>? CardNotes = null);
+    IReadOnlyList<string>? CardNotes = null, IReadOnlyList<Speech.SpeechCue>? Cues = null);
 
 /// <param name="CardNotes">Необязательные подписи под картами, по порядку CardIds.</param>
 public sealed record SendChatRequest(string? Channel, string? Text, Guid? MediaId, IReadOnlyList<string>? CardIds,
-    IReadOnlyList<string>? CardNotes = null);
+    IReadOnlyList<string>? CardNotes = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Speech.SpeechCue>? Cues { get; init; }
+}
 
 public sealed record MediaDto(Guid MediaId, int DurationMs, string ContentType);
 
@@ -137,6 +141,7 @@ public sealed class ChatService(
             MediaId = media?.Id,
             CardIds = cards,
             CardNotes = notes,
+            SpeechTimeline = request.Cues is { Count: > 0 } cues ? GameJson.Serialize(cues) : null,
             CreatedAt = time.GetUtcNow(),
         };
         db.ChatMessages.Add(message);
@@ -362,5 +367,5 @@ public sealed class ChatService(
 
     private static ChatMessageDto Dto(ChatMessage m, int? durationMs) => new(
         m.Id, m.GameId, m.Round, m.Channel, m.AuthorId, m.Kind, Bots.SummonedSpeech.ForDisplay(m.AuthorId, m.Text), m.MediaId, durationMs, m.CardIds, m.CreatedAt,
-        m.CardNotes);
+        m.CardNotes, m.SpeechTimeline is null ? null : GameJson.Deserialize<List<Speech.SpeechCue>>(m.SpeechTimeline));
 }

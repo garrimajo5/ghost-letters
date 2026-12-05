@@ -79,15 +79,43 @@ public sealed class SpokenStyleTests
         off.Enabled.Should().BeFalse("без каталога YandexGPT не вызывается");
     }
 
+    [Fact]
+    public async Task AdminSelectionRoutesRequestsAfterRestart()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Media:StoragePath"] = folder.FullName, ["Speech:OpenAiKey"] = "test-openai",
+                ["Speech:ApiKey"] = "test-yandex", ["Speech:FolderId"] = "folder"
+            }).Build();
+            var handler = new FakeGpt("Ставлю на кошку.");
+            SpeechWriter Writer() => new(config, NullLogger<SpeechWriter>.Instance, TimeProvider.System, handler);
+            Writer().SelectProvider("openai");
+            var writer = Writer();
+            writer.Model.Should().Be("gpt-4.1-mini");
+            await writer.RephraseAsync("Ставлю на кошку.", ["кошка"], new Speaker("Рэн", "", true), CancellationToken.None);
+            handler.Host.Should().Be("api.openai.com");
+            handler.Auth.Should().Be("Bearer test-openai");
+            handler.Project.Should().BeNull();
+            writer.SelectProvider("yandex");
+            Writer().Model.Should().Be("yandexgpt/latest");
+        }
+        finally { folder.Delete(true); }
+    }
+
     private sealed class FakeGpt(string answer) : HttpMessageHandler
     {
         public string Answer = answer;
         public string? Body;
-        public string? Project;
+        public string? Project, Host, Auth;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Body = await request.Content!.ReadAsStringAsync(ct);
+            Host = request.RequestUri?.Host;
+            Auth = request.Headers.Authorization?.ToString();
             Project = request.Headers.TryGetValues("OpenAI-Project", out var v) ? v.Single() : null;
             var json = System.Text.Json.JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = Answer } } } });
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };

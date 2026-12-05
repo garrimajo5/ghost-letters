@@ -67,12 +67,16 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LAB_USER_IDS: ${{ vars.LAB_USER_IDS }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_TEXT_MODEL: ${{ vars.OPENAI_TEXT_MODEL }}
           SPEECHKIT_KEY: ${{ secrets.YANDEX_SPEECHKIT_API_KEY }}
         run: |
           {
             printf 'export DOMAIN=%q GHCR_USER=%q GHCR_TOKEN=%q APP_DIR=%q ADMIN_USER_IDS=%q YANDEX_SPEECHKIT_API_KEY=%q YANDEX_FOLDER_ID=%q\n' \
               "${{ steps.cfg.outputs.domain }}" "${{ github.actor }}" "$GHCR_TOKEN" "$APP_DIR" "${{ vars.ADMIN_USER_IDS }}" "$SPEECHKIT_KEY" "${{ vars.YANDEX_FOLDER_ID }}"
             printf 'export LAB_USER_IDS=%q\n' "$LAB_USER_IDS"
+            if [ -n "$OPENAI_API_KEY" ]; then printf 'export OPENAI_API_KEY=%q\n' "$OPENAI_API_KEY"; fi
+            if [ -n "$OPENAI_TEXT_MODEL" ]; then printf 'export OPENAI_TEXT_MODEL=%q\n' "$OPENAI_TEXT_MODEL"; fi
             cat deploy/remote-deploy.sh
           } | ssh -i ~/.ssh/deploy "$SSH_USER@$HOST" 'bash -s'
 
