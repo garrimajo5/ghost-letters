@@ -20,6 +20,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         public int LabCalls { get; private set; }
         public int IvraCalls { get; private set; }
         public int RenCalls { get; private set; }
+        public int MircallaCalls { get; private set; }
         public int RejectedReviews { get; private set; }
         public readonly ConcurrentQueue<JsonElement> Contexts = new();
         public readonly ConcurrentQueue<(Guid Id, string System)> Prompts = new();
@@ -36,7 +37,15 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                     context.GetProperty("statements").EnumerateArray().Should().NotContain(s => s.Str("text").Contains("фенечку"));
                     RejectedReviews++;
                 }
-                var verdict = JsonSerializer.Serialize(new { verdict = claim ? "invented_position" : "ok" });
+                var listsCards = context.Str("line").StartsWith("Груша и яблоко", StringComparison.Ordinal);
+                if (listsCards)
+                {
+                    messages[0].Str("content").Should().Contain("перечислением названий обеих карт");
+                    body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema")
+                        .GetProperty("properties").GetProperty("verdict").GetProperty("enum").EnumerateArray()
+                        .Select(e => e.GetString()).Should().Contain("card_list_opening");
+                }
+                var verdict = JsonSerializer.Serialize(new { verdict = claim ? "invented_position" : listsCards ? "card_list_opening" : "ok" });
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = verdict } } } }) };
             }
             Contexts.Enqueue(context);
@@ -70,6 +79,11 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
                 var fields = body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties");
                 var text = firstLabCall ? "Любопытно, что вы избрали фенечку." : "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
+                if (context.GetProperty("session").TryGetProperty("laboratory", out _) && character.Name == "Миркалла")
+                {
+                    text = ++MircallaCalls == 1 ? "Груша и яблоко созревают в саду." : "Я бы сорвала спелую грушу. Яблоку тоже место в саду.";
+                    if (MircallaCalls == 2) prompt.Should().Contain("Переделай начало");
+                }
                 if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[4].Id)
                 {
                     text = ++RenCalls == 1 ? "Чулки и фенечка подходят, я передумал насчёт остального." : "На запястье я бы завязал фенечку.";
@@ -213,6 +227,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         next.Str("outcome").Should().Be("accepted");
         model.RenCalls.Should().Be(2);
         next.Str("text").Should().StartWith("На запястье");
+        var cold = await guest.PostAsync($"/api/v1/admin/sandbox/lab/summoned/{mircalla}", board);
+        model.MircallaCalls.Should().Be(2);
+        cold.Str("outcome").Should().Be("accepted");
+        cold.Str("text").Should().StartWith("Я бы сорвала");
         var ivra = SummonedBot.All.Single(b => b.Name == "Ивра");
         var echo = await guest.PostAsync($"/api/v1/admin/sandbox/lab/summoned/{ivra.Id}", new { board.board, board.hints,
             discussion = new[] { new { from = ivra.Name, text = "Я слышу колокол." } } });
@@ -263,7 +281,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                     .Select(p => p.AiMemory).SingleAsync());
                 journal.Should().Be($"Личная запись {bot}");
                 var turns = model.Contexts.Where(c => c.GetProperty("session").Id("bot") == bot &&
-                    c.GetProperty("session").Id("game") == gameId).ToList();
+                    c.GetProperty("session").TryGetProperty("game", out var game) && game.GetGuid() == gameId).ToList();
                 turns.Should().Contain(c => c.GetProperty("journal").GetString() == journal);
                 var publicTurns = turns.Where(c => c.GetProperty("view").GetProperty("me").ValueKind == JsonValueKind.Null).ToList();
                 publicTurns.Should().NotBeEmpty();
