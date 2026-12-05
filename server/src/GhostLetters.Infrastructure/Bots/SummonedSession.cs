@@ -189,11 +189,10 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 delivery += " Твои недавние начала: " + string.Join(" / ", starts) + ". Найди другие первые слова.";
             }
         }
-        // Keep the requested game action and its evidence in the same turn. The voice
-        // example is a style note, not another speaker or an invented turn in history.
+        // Keep the delivery cue, requested game action and its evidence in the same turn.
         messages.Add(new("user", $"Продолжи диалог настольной игры «Письма призрака». Персонаж — {profile.Name}. " +
             (team ? "Сейчас разговор с союзниками. " : "Сейчас слово перед всем столом. ") +
-            $"Манера: {profile.Character} Пример интонации из другой сцены: «{bot.VoiceExample}». " +
+            $"Особенности речи: {bot.Dossier.Speech} " +
             "Подбери свои слова для происходящего за столом. " +
             "Открытое письмо призрака подсказывает предмет в ряду. Выбери убедительную для тебя связь. Если основание шаткое, дай это понять. " +
             (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Скажи, за какую догадку лично ручаешься или в чём сомневаешься. Называй предмет словами. "

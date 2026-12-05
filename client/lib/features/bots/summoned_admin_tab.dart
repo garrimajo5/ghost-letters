@@ -92,8 +92,21 @@ class _EditorState extends ConsumerState<_Editor> {
     body: Form(key: _form, child: ListView(padding: pageInsets(context), children: [
       Center(child: SizedBox(width: 210, height: 258, child: _Portrait(profile: widget.profile))),
       const SizedBox(height: 18),
-      _field('Лор', _lore),
-      _field('Характер', _character),
+      for (final section in widget.profile.dossier)
+        switch (section.editField) {
+          'lore' => _field(section.label, _lore),
+          'character' => _field(section.label, _character),
+          _ => Padding(padding: const EdgeInsets.only(bottom: 14), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(section.label, style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 3),
+              SelectableText(section.text),
+            ])),
+        },
+      if (widget.profile.dossier.isEmpty) ...[
+        _field('Краткая биография', _lore),
+        _field('Характер и поведение', _character),
+      ],
       _field('Промпт для сессии', _prompt),
       ExpansionTile(title: const Text('Полный сохранённый промпт'), children: [
         Padding(padding: const EdgeInsets.all(12), child: SelectableText(widget.profile.systemPrompt)),
