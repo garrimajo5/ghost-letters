@@ -50,8 +50,16 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             }
             else
             {
-                var turn = messages.EnumerateArray().Select(m => m.Str("content")).Last(p => p.Contains("\"draft\""));
-                var draft = JsonSerializer.Deserialize<JsonElement>(turn[turn.IndexOf('{')..]).Str("draft");
+                // The provider must see the actual game action in the final user turn, including on retry.
+                prompt.Should().Contain("\"draft\"");
+                var draft = JsonSerializer.Deserialize<JsonElement>(prompt[prompt.LastIndexOf("{\"draft\"", StringComparison.Ordinal)..]).Str("draft");
+                if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[4].Id)
+                {
+                    var own = messages.EnumerateArray().Where(m => m.Str("role") == "assistant").ToArray();
+                    own.Should().ContainSingle();
+                    prompt.Should().Contain(own[0].Str("content")).And.NotContain("Мысль другого игрока");
+                    SummonedBot.All[4].OpeningDirections.Should().ContainSingle(d => prompt.Contains(d));
+                }
                 var firstLabCall = context.GetProperty("session").TryGetProperty("laboratory", out _) && ++LabCalls == 1;
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
                 var fields = body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties");
@@ -147,6 +155,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         model.Contexts.TryDequeue(out var preview).Should().BeTrue();
         preview.GetProperty("session").GetProperty("laboratory").GetBoolean().Should().BeTrue();
         preview.ToString().Should().NotContain("\"truth\"");
+        var ren = SummonedBot.All.Single(b => b.Name == "Рэн");
+        var next = await guest.PostAsync($"/api/v1/admin/sandbox/lab/summoned/{ren.Id}", new { board.board, board.hints,
+            discussion = new[] { new { from = ren.Name, text = "Моя прошлая фраза." }, new { from = "Лида", text = "Мысль другого игрока." } } });
+        next.Str("outcome").Should().Be("accepted");
         var lidaProfile = profiles.EnumerateArray().Single(p => p.Id("id") == lida);
         var edit = new { lore = "Выросла у станции.", character = "Всегда отвечает на письма.", prompt = "Вспоминай станцию." };
         await guest.GetAsync(cabinet, HttpStatusCode.Forbidden);
