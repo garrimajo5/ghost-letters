@@ -181,14 +181,19 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             point = rows.Length > 0 ? rows[(bot.Number + round - 1) % rows.Length] : lines.FirstOrDefault() ?? draft;
         }
         var recentLines = messages.Where(m => m.Role == "assistant").TakeLast(3).Select(m => m.Content.Trim()).ToArray();
-        // Prior speeches can contain bluffs or mistakes. Preserve who said what without
-        // presenting an old claim to the writer as an example answer to imitate.
-        for (var i = 0; i < messages.Count; i++)
-            if (messages[i].Role == "assistant")
-                messages[i] = new("user", Describe(new { pastSpeech = new { from = profile.Name, text = messages[i].Content } }));
         var focusFacts = cardFacts.EnumerateArray().Where(card =>
             request.CardIds?.Contains(card.GetProperty("id").GetString()!) == true ||
             point.Contains(card.GetProperty("name").GetString()!, StringComparison.OrdinalIgnoreCase)).ToArray();
+        // The planner has already chosen the observation. When putting it into words,
+        // use the speaker's history for repetition checks, not as evidence about objects.
+        if (report && focusFacts.Length > 0)
+            messages.RemoveAll(m => m.Role == "assistant");
+        else
+        {
+            for (var i = 0; i < messages.Count; i++)
+                if (messages[i].Role == "assistant")
+                    messages[i] = new("user", Describe(new { pastSpeech = new { from = profile.Name, text = messages[i].Content } }));
+        }
         var delivery = bot.OpeningDirections[Random.Shared.Next(bot.OpeningDirections.Count)];
         var openings = recentLines.Concat(testimony.TakeLast(3).Select(t => t.Words))
             .Select(line => string.Join(" ", line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(3))).Distinct();
