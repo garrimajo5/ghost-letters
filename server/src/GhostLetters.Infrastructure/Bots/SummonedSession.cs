@@ -181,6 +181,14 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             point = rows.Length > 0 ? rows[(bot.Number + round - 1) % rows.Length] : lines.FirstOrDefault() ?? draft;
         }
         var recentLines = messages.Where(m => m.Role == "assistant").TakeLast(3).Select(m => m.Content.Trim()).ToArray();
+        // Prior speeches can contain bluffs or mistakes. Preserve who said what without
+        // presenting an old claim to the writer as an example answer to imitate.
+        for (var i = 0; i < messages.Count; i++)
+            if (messages[i].Role == "assistant")
+                messages[i] = new("user", Describe(new { pastSpeech = new { from = profile.Name, text = messages[i].Content } }));
+        var focusFacts = cardFacts.EnumerateArray().Where(card =>
+            request.CardIds?.Contains(card.GetProperty("id").GetString()!) == true ||
+            point.Contains(card.GetProperty("name").GetString()!, StringComparison.OrdinalIgnoreCase)).ToArray();
         var delivery = bot.OpeningDirections[Random.Shared.Next(bot.OpeningDirections.Count)];
         var openings = recentLines.Concat(testimony.TakeLast(3).Select(t => t.Words))
             .Select(line => string.Join(" ", line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(3))).Distinct();
@@ -192,7 +200,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Объясни связь так, чтобы её можно было представить: что делают с каждым предметом, где они встречаются или какая видимая черта их роднит? " +
             "Сверь каждую вещь с её названием, синонимами и основными смыслами в разметке cards. Конкретный вид предмета уточняет общую категорию. " +
             "Для объяснения возьми свойство, которое следует из этих данных. История беседы и общий тег не подтверждают особый способ применения. Если известен лишь общий смысл, оставь объяснение общим. " +
-            "Если твои прошлые слова расходятся с разметкой, поправь себя и исходи из разметки. " +
+            "pastSpeech напоминает, какую версию ты высказывал. Факты для сегодняшней реплики бери из focusFacts и cards. " +
+            "Место, способ крепления и варианты использования упоминай лишь тогда, когда это следует из описания именно этого предмета. " +
             "Название тега оставь в разметке. Если связь очень общая, укажи, в чём предметы расходятся. " +
             "Открытое письмо призрака подсказывает предмет в ряду. Выбери убедительную для тебя связь. Если основание шаткое, дай это понять. " +
             (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Скажи, за какую догадку лично ручаешься или в чём сомневаешься. Называй предмет словами. "
@@ -206,7 +215,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Сохрани действие из draft. При объяснении карт первая фраза воплощает delivery: одно наблюдение или действие, которое можно представить. " +
             "Названия обеих карт и общую категорию можно назвать дальше. Если уже выступал, зайди с другой стороны и смени первые три слова. " +
             (leadWithObservation ? "Первое предложение посвяти наблюдению об одном предмете. Второй введи, когда будешь объяснять связь. " : "") +
-            Describe(new { draft = point, cards = request.CardIds, notes = request.CardNotes, delivery, recentOpenings = openings })));
+            Describe(new { draft = point, focusFacts, cards = request.CardIds, notes = request.CardNotes, delivery, recentOpenings = openings })));
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
@@ -263,6 +272,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                         "Сверь фактическое основание догадки с записями соответствующих предметов в cardFacts. Названия и синонимы задают вид предмета; смыслы с большим весом — его основное назначение. " +
                         "Если объяснение противоречит им, переносит свойство одной карты на другую или держится на придуманном применении либо детали, verdict=unsupported_card_fact. " +
                         "Слова «если представить» и повтор собственной прошлой версии не делают такую деталь обоснованной. " +
+                        "Проверь каждое названное место и каждый способ применения отдельно. Даже если общий вывод верен, лишняя альтернатива или неверное уточнение дают unsupported_card_fact. " +
                         "Обычное применение, прямо следующее из названия или разметки, допустимо. Метафора, сомнение в выборе карты и блеф о намерениях сами по себе не являются ошибкой в свойствах предмета. " +
                         "Если вся реплика отвлекается от игровой мысли и говорит о постороннем, verdict=off_topic. Образная речь и шутка о картах допустимы. " +
                         (leadWithObservation ? "Проверь также начало. Если говорящий открывает речь перечислением названий обеих карт, verdict=card_list_opening. Короткое междометие или вводное слово перед перечнем ничего не меняет. Допустимо сразу назвать один предмет и описать действие или деталь. " : "") +

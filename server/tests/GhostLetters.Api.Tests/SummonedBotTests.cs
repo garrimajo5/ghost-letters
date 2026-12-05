@@ -79,12 +79,15 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 var speechTurn = JsonSerializer.Deserialize<JsonElement>(prompt[prompt.LastIndexOf("{\"draft\"", StringComparison.Ordinal)..]);
                 var draft = speechTurn.Str("draft");
                 var character = SummonedBot.Find(bot)!;
+                var previous = messages.EnumerateArray().Where(m => m.Str("role") == "user" &&
+                    m.Str("content").StartsWith("{\"pastSpeech\":", StringComparison.Ordinal))
+                    .Select(m => JsonSerializer.Deserialize<JsonElement>(m.Str("content")).GetProperty("pastSpeech")).ToArray();
                 character.OpeningDirections.Should().Contain(speechTurn.Str("delivery"));
                 messages[0].Str("content").Should().NotContain(character.VoiceExample);
                 if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[4].Id)
                 {
-                    var own = messages.EnumerateArray().Where(m => m.Str("role") == "assistant").ToArray();
-                    own.Should().ContainSingle();
+                    messages.EnumerateArray().Should().NotContain(m => m.Str("role") == "assistant");
+                    previous.Should().ContainSingle().Which.Str("from").Should().Be(character.Name);
                     speechTurn.GetProperty("recentOpenings").EnumerateArray().Select(e => e.GetString())
                         .Should().Equal("Чулки и фенечка", "Мысль другого игрока.");
                 }
@@ -97,6 +100,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                     var facts = context.GetProperty("cards");
                     _groundingFacts = facts.GetRawText();
                     var apple = facts.EnumerateArray().Single(c => c.Str("id") == "apple");
+                    speechTurn.GetProperty("focusFacts").EnumerateArray().Select(c => c.Str("id"))
+                        .Should().Contain("apple");
                     apple.GetProperty("aliases")[0].GetString().Should().Be("яблочко");
                     apple.GetProperty("meanings")[0].Str("label").Should().Be("фрукт");
                     var retry = prompt.Contains("Переделай объяснение");
@@ -123,7 +128,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 }
                 if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[3].Id)
                 {
-                    var own = messages.EnumerateArray().Single(m => m.Str("role") == "assistant").Str("content");
+                    var own = previous.Single().Str("text");
                     text = ++IvraCalls == 1 ? own : "Я слышу другой отзвук.";
                     SummonedBot.All[3].OpeningDirections.Should().ContainSingle(d => prompt.Contains(d));
                 }
