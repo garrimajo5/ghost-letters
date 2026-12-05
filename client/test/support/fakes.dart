@@ -53,6 +53,9 @@ class FakeApi extends Api {
   @override
   Future<Json> labThink(Json request) async => _record('labThink', [request], () => labThinkResult);
   @override
+  Future<Json> labSummoned(String character, Json request) async => _record('labSummoned', [character, request],
+      () => {'name': 'Бис', 'version': ['роза'], 'text': 'Занавес рано опустили.'});
+  @override
   Future<List<Json>> labSuggest(Json request) async => _record('labSuggest', [request], () => labSuggestResult);
 
   final calls = <Call>[];

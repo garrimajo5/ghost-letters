@@ -14,6 +14,8 @@ List<int> _ints(dynamic v) => v is List ? v.map((e) => (e as num).toInt()).toLis
 
 DateTime? _date(dynamic v) => v is String ? DateTime.tryParse(v) : null;
 
+bool isSummoned(String? id) => id?.startsWith('c36a5e11-7519-40ef-909c-') == true;
+
 class User {
   const User({required this.id, required this.nickname, required this.avatarColor, this.avatarId, this.gender});
 
@@ -844,7 +846,7 @@ class ChatMessage {
       );
 
   static const _reportSeparator = '\n\nРазбор карт:\n';
-  int get _reportAt => authorId?.startsWith('c36a5e11-7519-40ef-909c-') == true
+  int get _reportAt => isSummoned(authorId)
       ? text?.indexOf(_reportSeparator) ?? -1 : -1;
   String? get spokenText => _reportAt < 0 ? text : text!.substring(0, _reportAt);
   String? get cardReport => _reportAt < 0 ? null : text!.substring(_reportAt + _reportSeparator.length);

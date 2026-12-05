@@ -32,6 +32,27 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void Ghost5882DoesNotRevealStockingsOrAngelForGenericProperties()
+    {
+        LabRow[] board = [
+            new("Motive", ["orig_0702","orig_0126","orig_0443","orig_0193","orig_0350","orig_0671"]),
+            new("Place", ["orig_0600","orig_0670","orig_0622","orig_0558","orig_0390","orig_0369"]),
+            new("Method", ["orig_0270","orig_0494","orig_0487","orig_0232","orig_0697","orig_0107"]),
+            new("Secret", ["orig_0257","orig_0727","orig_0256","orig_0196","orig_0398","orig_0692"])];
+        LabHint[] earlier = [new(0, ["orig_0197"]), new(1, ["orig_0346"])];
+        var tags = Catalog();
+        foreach (var (round, weak, other) in new[] {
+            (2, "orig_0544", new[] {"orig_0592","orig_0612","orig_0556","orig_0619"}),
+            (3, "orig_0175", new[] {"orig_0146","orig_0263","orig_0276","orig_0542"}) })
+        {
+            var hints = round == 2 ? earlier : [..earlier, new LabHint(2, ["orig_0544"])];
+            var choices = BotLabService.Suggest(new(board, [3,1,1,5], hints, [weak, ..other], round, 3), tags);
+            choices.Single(c => c.Card == weak).Pick.Should().BeFalse();
+            output.WriteLine($"Round {round}: {string.Join(", ", choices.Where(c => c.Pick).Select(c => c.Card))}");
+        }
+    }
+
+    [Fact]
     public void WatsonPassesOnTheGlovesButCanClaimTheFlaskForTheCauldron()
     {
         // Public field and available letters when Watson spoke last in game 8cba07e5.

@@ -1060,7 +1060,8 @@ class _SeatTile extends StatelessWidget {
             key: Key('bot-badge-${p.id}'),
             padding: const EdgeInsets.all(1.5),
             decoration: const BoxDecoration(color: AppColors.surface2, shape: BoxShape.circle),
-            child: const Icon(Icons.smart_toy_outlined, size: 12, color: AppColors.ice),
+            child: Icon(isSummoned(p.id) ? Icons.cyclone_outlined : Icons.smart_toy_outlined, size: 12, color: AppColors.ice,
+              semanticLabel: isSummoned(p.id) ? 'Призванный' : 'Бот'),
           ),
         ),
       // Известная роль — значком на портрете (в узком ряду подписи под именем нет места).
@@ -1794,18 +1795,21 @@ class _SayStrip extends StatelessWidget {
     } else {
       final m = statement;
       if (m != null) {
-        final sources = [for (var i = 0; i < m.cardIds.length; i++) if (theorySource(m.noteFor(i) ?? '')) m.cardIds[i]];
+        final sources = {for (var i = 0; i < m.cardIds.length; i++) if (theorySource(m.noteFor(i) ?? '')) m.cardIds[i], ...m.cardIds};
         final typing = this.typing;
         children.addAll([
           Avatar(nickname: screen.nick(m.authorId), color: screen.colorOf(m.authorId), photoId: screen.photoOf(m.authorId), size: 26),
           const SizedBox(width: 6),
-          for (final source in sources.take(3)) ...[
-            GestureDetector(
-              onTap: () => showCardZoom(context, source),
-              child: CardImage(key: Key('say-shown-$source'), cardId: source, size: 36, radius: 6),
-            ),
-            const SizedBox(width: 4),
-          ],
+          if (sources.isNotEmpty) ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .30),
+            child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(mainAxisSize: MainAxisSize.min, children: [
+              for (final source in sources)
+                Padding(padding: const EdgeInsets.only(right: 4), child: GestureDetector(
+                  onTap: () => showCardZoom(context, source, caption: m.noteFor(m.cardIds.indexOf(source))),
+                  child: CardImage(key: Key('say-shown-$source'), cardId: source, size: 36, radius: 6),
+                )),
+            ])),
+          ),
           Expanded(
             child: GestureDetector(
               onTap: typing?.complete,
@@ -2011,6 +2015,12 @@ class _Dialog extends StatelessWidget {
         if (!mine)
           Text(screen.nick(m.authorId), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colorFromHex(screen.colorOf(m.authorId)))),
         body,
+        if (m.cardIds.isNotEmpty)
+          Wrap(spacing: 4, runSpacing: 4, children: [
+            for (var i = 0; i < m.cardIds.length; i++)
+              GestureDetector(onTap: () => showCardZoom(context, m.cardIds[i], caption: m.noteFor(i)),
+                child: CardImage(key: Key('dialog-card-${m.id}-$i'), cardId: m.cardIds[i], size: 36, radius: 5)),
+          ]),
       ]),
     );
     final avatar = Avatar(nickname: screen.nick(m.authorId), color: screen.colorOf(m.authorId), photoId: screen.photoOf(m.authorId), size: 26);

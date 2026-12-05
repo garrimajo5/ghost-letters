@@ -194,7 +194,7 @@ public sealed class LobbyService(
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO users (id, nickname, gender, avatar_color, avatar_media_id, is_bot, created_at, last_seen_at)
                     VALUES ({wanted}, {summoned.Nickname}, {(summoned.Male ? Genders.Male : Genders.Female)}, {summoned.Card.AvatarColor}, {wanted}, true, {now}, {now})
-                    ON CONFLICT (id) DO NOTHING
+                    ON CONFLICT (id) DO UPDATE SET nickname = EXCLUDED.nickname, gender = EXCLUDED.gender
                     """, ct);
                 chosen = wanted;
             }

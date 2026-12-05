@@ -44,7 +44,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Боты (кабинет)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Продвинутые'));
+    await tester.tap(find.text('Призванные'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('bot-new')), findsNothing);
     await tester.tap(find.text('Ивра'));

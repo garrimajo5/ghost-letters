@@ -54,6 +54,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         SummonedSpeech.ForDisplay(Guid.NewGuid(), archived).Should().Be(archived);
         SummonedSpeech.FromModel(envelope).Should().Be("«Так и сказал?»");
         SummonedSpeech.FromModel("{\"round\":3").Should().BeNull();
+        SummonedSpeech.Mentions("Выводы Рэна пока сомнительны.", "Рэн").Should().BeTrue();
+        SummonedSpeech.Mentions("Посмотрела с изумлением.", "Лида").Should().BeFalse();
         RussianGender.Speaker("Учёл и свои исчезнувшие письма.", true).Should().StartWith("Учла");
     }
 
@@ -85,6 +87,19 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var cabinet = "/api/v1/admin/bots/summoned";
         var profiles = await admin.GetAsync(cabinet);
         profiles.GetArrayLength().Should().Be(10);
+        var bis = SummonedBot.All.Single(b => b.Name == "Бис");
+        bis.Male.Should().BeFalse();
+        characters.Single(b => b.Id("id") == bis.Id).Str("nickname").Should().Be("Бис");
+        var previewUrl = $"/api/v1/admin/sandbox/lab/summoned/{bis.Id}";
+        var board = new { board = new[] { new { category = "Motive", cards = new[] { "apple", "shoe" } } },
+            hints = new[] { new { round = 1, cards = new[] { "pear" } } }, truth = new[] { 1 } };
+        await guest.PostAsync(previewUrl, board, HttpStatusCode.Forbidden);
+        var sample = await admin.PostAsync(previewUrl, board);
+        sample.Str("outcome").Should().Be("accepted");
+        sample.GetProperty("version").GetArrayLength().Should().Be(1);
+        model.Contexts.TryDequeue(out var preview).Should().BeTrue();
+        preview.GetProperty("session").GetProperty("laboratory").GetBoolean().Should().BeTrue();
+        preview.ToString().Should().NotContain("\"truth\"");
         var lidaProfile = profiles.EnumerateArray().Single(p => p.Id("id") == lida);
         var edit = new { lore = "Выросла у станции.", character = "Всегда отвечает на письма.", prompt = "Вспоминай станцию." };
         await guest.GetAsync(cabinet, HttpStatusCode.Forbidden);

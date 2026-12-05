@@ -91,6 +91,7 @@ public static partial class BotPlayer
             }
 
             var others = view.Players.Where(p => p.Id != me.Id && !p.IsGhost).ToList();
+            var heard = others.Where(p => HasCurrentEvidence(p.Id)).ToList();
             if (KillerTeam)
             {
                 // Чёрные переводят стрелки: рисковый обвиняет того, кто обвинял его команду (или случайного «белого»).
@@ -100,7 +101,7 @@ public static partial class BotPlayer
                 }
 
                 var team = others.Where(p => p.KnownRole is { } r && r.IsKillerTeam()).Select(p => p.Id).Append(me.Id).ToHashSet();
-                var target = others.Where(p => !team.Contains(p.Id))
+                var target = heard.Where(p => !team.Contains(p.Id))
                     .OrderByDescending(p => mind!.AccusationList.Where(a => a.Author == p.Id && team.Contains(a.Target)).Sum(a => a.Strength) + rng.NextDouble() * 0.3)
                     .FirstOrDefault();
                 return target is not null && NameOf(target.Id) is { } framed ? Accused($" Подозреваю, что {framed} из чёрных.", framed, .6) : "";
@@ -109,7 +110,7 @@ public static partial class BotPlayer
             if (BotTuning.Current is { RoleModel: true, RoleModelSpeech: true })
             {
                 // Модель игроков: говорю, когда уверен, что игрок чёрный, и называю главную причину.
-                var (id, black) = others.Where(p => p.KnownRole is not { } r || r.IsKillerTeam())
+                var (id, black) = heard.Where(p => p.KnownRole is not { } r || r.IsKillerTeam())
                     .Select(p => (p.Id, Black(p.Id))).OrderByDescending(x => x.Item2).FirstOrDefault();
                 // Порог — относительно «чёрного по умолчанию» (число чёрных / число неизвестных): за маленьким столом
                 // вероятность выше и без улик, поэтому требуем заметного перевеса над ней.
@@ -126,7 +127,7 @@ public static partial class BotPlayer
             }
 
             // Белые: говорят о подозрениях, если они достаточно сильные; смелый — раньше, осторожный — только при уверенности.
-            var top = others.Where(p => p.KnownRole is not { } r || r.IsKillerTeam())
+            var top = heard.Where(p => p.KnownRole is not { } r || r.IsKillerTeam())
                 .Select(p => (p.Id, s: Suspicion(p.Id))).OrderByDescending(x => x.s).FirstOrDefault();
             if (top.Id == Guid.Empty || NameOf(top.Id) is not { } who || top.s < 1.3 - 0.9 * P.Risk)
             {
@@ -138,10 +139,13 @@ public static partial class BotPlayer
                 return Accused($" Думаю, Убийца — {who}: {BehaviourReason(top.Id)}.", who, 1, BehaviourReason(top.Id));
             }
 
-            return PastSuspicion(top.Id) > 0.25 && rng.Next(2) == 0
-                ? Accused($" Подозреваю {who}: уже бывал Убийцей.", who, .6, "уже бывал Убийцей")
-                : Accused($" Подозреваю, что {who} из чёрных: {BehaviourReason(top.Id)}.", who, .6, BehaviourReason(top.Id));
+            return Accused($" Подозреваю, что {who} из чёрных: {BehaviourReason(top.Id)}.", who, .6, BehaviourReason(top.Id));
         }
+
+        private bool HasCurrentEvidence(Guid id) => mind is not null &&
+            (mind.Opinions.Any(o => o.Author == id && o.Public) || PublicReports().Any(c => c.Author == id) ||
+             mind.AccusationList.Any(a => a.Author == id || a.Target == id) || mind.RoleClaims?.ContainsKey(id) == true ||
+             view.Finale?.Votes.Any(v => v.Voter == id) == true);
 
         /// <summary>Что бот решил сказать последним <see cref="Say"/> — мыслями, для подбора живых фраз.</summary>
         public SpeechIntent? Intent { get; private set; }

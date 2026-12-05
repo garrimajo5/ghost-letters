@@ -275,7 +275,7 @@ class ActionPanel extends StatelessWidget {
         return _voting(context);
       case 'Hunt':
       case 'BlackmailerHunt':
-        return _hunt(context);
+        return [..._hunt(context), ..._outcomes(context), ..._suspectVotes(v.finale)];
       case 'BlackmailerClaim':
         if (!v.can('NameTruth')) return [const Text('Шантажист называет улики…', style: TextStyle(color: AppColors.muted))];
         return [Text('Нажмите или удержите карту, чтобы выбрать, — по одной в ряду; двойное нажатие — рассмотреть. Выбрано ${screen.truth.length} из ${v.board.length}.')];
@@ -625,7 +625,6 @@ class ActionPanel extends StatelessWidget {
             ),
           ),
         ]),
-        ..._outcomes(context),
       ];
     }
 

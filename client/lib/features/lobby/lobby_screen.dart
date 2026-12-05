@@ -334,12 +334,12 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
                         right: -3,
                         bottom: -3,
                         child: Tooltip(
-                          message: 'Бот',
+                          message: isSummoned(p.userId) ? 'Призванный' : 'Бот',
                           child: Container(
                             key: Key('lobby-bot-badge-${p.userId}'),
                             padding: const EdgeInsets.all(3),
                             decoration: const BoxDecoration(color: AppColors.bg, shape: BoxShape.circle),
-                            child: const Icon(Icons.smart_toy_outlined, size: 12, color: AppColors.amber),
+                            child: Icon(isSummoned(p.userId) ? Icons.cyclone_outlined : Icons.smart_toy_outlined, size: 12, color: AppColors.amber),
                           ),
                         ),
                       ),

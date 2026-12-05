@@ -40,6 +40,21 @@ public sealed class GhostRiskAndLetterTacticsTests
     }
 
     [Fact]
+    public void SummonedKillerAndGhostOnlyReceivePlausibleMoves()
+    {
+        var ally = Guid.NewGuid();
+        var killer = View(Role.Killer);
+        killer = killer with { Players = [..killer.Players, new(ally, 3, false, Role.Accomplice, false, 0)],
+            HuntRoles = [Role.Witness, Role.Expert], AllowedCommands = [nameof(HuntPick)], Phase = Phase.Hunt,
+            TeamSuggestions = [new(ally, null, ally, Role.Witness)] };
+        var proposed = (HuntPick)BotPlayer.Decide(killer, new Random(0), Tags, Mind(.5))!;
+        SummonedSession.Options(killer, proposed).Cast<HuntPick>().Should().OnlyContain(c => c.Target == Other);
+        var ghost = View() with { MailboxForGhost = ["clear", "misleading", "empty"] };
+        SummonedSession.Options(ghost, new RevealHints(["clear"])).Cast<RevealHints>()
+            .SelectMany(c => c.CardIds).Should().OnlyContain(c => c == "clear");
+    }
+
+    [Fact]
     public void CautiousGhostRejectsAmbiguityButRiskyGhostMayRevealIt()
     {
         GhostCluePolicy.Choose(View(), Tags, Mind(0), ["clear", "ambiguous", "empty"]).Should().Equal("clear");

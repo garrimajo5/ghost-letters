@@ -155,7 +155,8 @@ public static class GhostCluePolicy
             for (var r = 0; r < w.Length; r++)
                 for (var c = 0; c < w[r].Length; c++)
                     if (c == truth[r]) t = Math.Max(t, w[r][c]); else f = Math.Max(f, w[r][c]);
-            return t > 0 && t >= f * tuning.GhostModelHonest;
+            var strongestTruth = view.Board.Select((row, i) => Sim(letter, row.Cards[truth[i]])).Max();
+            return strongestTruth >= PlausibleMatch(risk) && t > 0 && t >= f * tuning.GhostModelHonest;
         }
 
         // «Минимум нужного»: прирост считаем только по рядам, где стол ещё не уверен в истине
@@ -222,7 +223,7 @@ public static class GhostCluePolicy
     {
         if (!BotTuning.Current.FirstClueAlways) return null;
         return hand.Distinct().Select(c => (Card: c, Value: Assess(view, tags, mind, c)))
-            .Where(x => x.Value.TrueMatch >= .08)
+            .Where(x => x.Value.TrueMatch >= PlausibleMatch(x.Value.Risk) && x.Value.Clear)
             .OrderByDescending(x => x.Value.TrueMatch - x.Value.FalseMatch).ThenByDescending(x => x.Value.TrueMatch)
             .Select(x => x.Card).FirstOrDefault();
     }

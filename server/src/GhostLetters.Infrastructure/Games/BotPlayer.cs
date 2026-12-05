@@ -18,6 +18,9 @@ namespace GhostLetters.Infrastructure.Games;
 /// </summary>
 public static partial class BotPlayer
 {
+    internal static bool HuntCandidate(PlayerView view, PlayerInfoView player) =>
+        player.Id != view.Me?.Id && !player.IsGhost && player.KnownRole?.IsKillerTeam() != true &&
+        view.Finale?.Arrested.Contains(player.Id) != true;
     private static readonly HashSet<string> Passive = [nameof(Like), nameof(RaiseHand), nameof(GiveFloor), nameof(HurryDiscussion)];
 
     /// <summary>Порог, с которого письмо «похоже» на улику.</summary>
@@ -518,7 +521,7 @@ public static partial class BotPlayer
             var text = $"{name}, твоя версия «{CardName(card)}» сходится с подсказками; пока считаю тебя мирным. ";
             var who = BotNames.Bare(name);
             List<Thought> thoughts = [new(ThoughtKind.Agree, CardName(card), who), new(ThoughtKind.Trust, Who: who)];
-            var suspect = candidates.Where(p => p.Id != ally.Player.Id && (Known(p.Id) is null || Known(p.Id)!.Value.IsKillerTeam()))
+            var suspect = candidates.Where(p => p.Id != ally.Player.Id && HasCurrentEvidence(p.Id) && (Known(p.Id) is null || Known(p.Id)!.Value.IsKillerTeam()))
                 .OrderByDescending(p => SuspectScore(p.Id)).FirstOrDefault();
             _accused = null;
             if (suspect is not null && SuspectScore(suspect.Id) >= 1.3 - 0.9 * P.Risk && NameOf(suspect.Id) is { } target)
@@ -1195,7 +1198,7 @@ public static partial class BotPlayer
         }
 
         /// <summary>Игрок, на которого чаще указывали Сообщники.</summary>
-        public Guid? TeamTarget() => Team.Where(s => s.Target is not null)
+        public Guid? TeamTarget() => Team.Where(s => view.Players.Any(p => p.Id == s.Target && HuntCandidate(view, p)))
             .GroupBy(s => s.Target!.Value).OrderByDescending(g => g.Count()).ThenBy(_ => rng.Next()).FirstOrDefault()?.Key;
 
         public Role? TeamGuess(Guid target) => Team.Where(s => s.Target == target && s.Guess is not null)
@@ -1226,7 +1229,7 @@ public static partial class BotPlayer
         public Guid? HuntTarget()
         {
             var team = view.Players.Where(p => p.Id == me.Id || (p.KnownRole is { } r && r.IsKillerTeam())).Select(p => p.Id).ToHashSet();
-            var candidates = view.Players.Where(p => !p.IsGhost && !team.Contains(p.Id)).Select(p => p.Id).ToList();
+            var candidates = view.Players.Where(p => HuntCandidate(view, p)).Select(p => p.Id).ToList();
             if (candidates.Count == 0)
             {
                 return null;
@@ -1274,7 +1277,7 @@ public static partial class BotPlayer
         public Guid? RandomOther()
         {
             var others = view.Players
-                .Where(p => !p.IsGhost && p.Id != me.Id && !(p.KnownRole is { } r && r.IsKillerTeam()))
+                .Where(p => HuntCandidate(view, p))
                 .Select(p => p.Id).ToList();
             return others.Count == 0 ? null : others[rng.Next(others.Count)];
         }

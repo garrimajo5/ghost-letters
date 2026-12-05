@@ -83,7 +83,7 @@ class BotsAdminScreen extends ConsumerWidget {
           icon: const Icon(Icons.record_voice_over_outlined),
           onPressed: () => context.push('/admin/phrases'),
         ),
-      ], bottom: const TabBar(tabs: [Tab(text: 'Обычные'), Tab(text: 'Продвинутые')])),
+      ], bottom: const TabBar(tabs: [Tab(text: 'Обычные'), Tab(text: 'Призванные')])),
       body: const TabBarView(children: [_OrdinaryTab(), SummonedAdminTab()]),
     ));
   }
