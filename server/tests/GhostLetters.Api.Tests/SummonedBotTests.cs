@@ -18,6 +18,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     private sealed class Model : HttpMessageHandler
     {
         public int LabCalls { get; private set; }
+        public int RejectedReviews { get; private set; }
         public readonly ConcurrentQueue<JsonElement> Contexts = new();
         public readonly ConcurrentQueue<(Guid Id, string System)> Prompts = new();
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -25,6 +26,17 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
             var messages = body.GetProperty("messages");
             var context = JsonSerializer.Deserialize<JsonElement>(messages[1].Str("content"));
+            if (body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review")
+            {
+                var claim = context.Str("line").Contains("вы избрали");
+                if (claim)
+                {
+                    context.GetProperty("statements").EnumerateArray().Should().NotContain(s => s.Str("text").Contains("фенечку"));
+                    RejectedReviews++;
+                }
+                var verdict = JsonSerializer.Serialize(new { verdict = claim ? "invented_position" : "ok" });
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = verdict } } } }) };
+            }
             Contexts.Enqueue(context);
             var prompt = messages.EnumerateArray().Last().Str("content");
             var bot = context.GetProperty("session").Id("bot");
@@ -43,11 +55,11 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 var firstLabCall = context.GetProperty("session").TryGetProperty("laboratory", out _) && ++LabCalls == 1;
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
                 var fields = body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties");
-                var text = "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
+                var text = firstLabCall ? "Любопытно, что вы избрали фенечку." : "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
                 if (fields.TryGetProperty("speaker", out var speaker))
                 {
                     speaker.GetProperty("enum").EnumerateArray().Should().Contain(s => s.GetString() == "");
-                    answer = JsonSerializer.Serialize(new { speaker = firstLabCall ? "Рэн" : "", quote = firstLabCall ? "Покажи яблоко" : "", text });
+                    answer = JsonSerializer.Serialize(new { speaker = "", quote = "", text });
                 }
                 else answer = JsonSerializer.Serialize(new { text });
             }
@@ -129,6 +141,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             discussion = new[] { new { from = "Лида", text = "Груша растёт на дереве." } } });
         sample.Str("outcome").Should().Be("accepted");
         sample.GetProperty("version").GetArrayLength().Should().Be(1);
+        model.RejectedReviews.Should().Be(1);
         model.LabCalls.Should().Be(2, "неподтверждённое высказывание требует новой реплики");
         model.Contexts.TryDequeue(out _).Should().BeTrue();
         model.Contexts.TryDequeue(out var preview).Should().BeTrue();

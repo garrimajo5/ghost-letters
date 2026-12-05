@@ -6,12 +6,13 @@ namespace GhostLetters.Infrastructure.Speech;
 
 public sealed record SessionMessage(string Role, string Content);
 public sealed record SessionReply(string? Text, string Outcome);
+public enum SessionTask { Speech, Decision, Review }
 
 public sealed partial class SpeechWriter
 {
     // The durable conversation lives on our server. The provider receives only the
     // messages selected for this character and this table on the current turn.
-    public async Task<SessionReply> ContinueAsync(IReadOnlyList<SessionMessage> messages, CancellationToken ct, bool decision = false, IReadOnlyList<string>? speakers = null)
+    public async Task<SessionReply> ContinueAsync(IReadOnlyList<SessionMessage> messages, CancellationToken ct, SessionTask task = SessionTask.Speech, IReadOnlyList<string>? speakers = null)
     {
         if (!Enabled) return new(null, "disabled");
         lock (gate)
@@ -28,9 +29,15 @@ public sealed partial class SpeechWriter
         {
             ["model"] = $"gpt://{folderId}/{model}",
             ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }),
-            ["temperature"] = .65, ["max_tokens"] = 420
+            ["temperature"] = task == SessionTask.Review ? 0 : .65, ["max_tokens"] = task == SessionTask.Review ? 48 : 420
         };
-        if (decision) body["response_format"] = new { type = "json_schema", json_schema = new {
+        if (task == SessionTask.Review) body["response_format"] = new { type = "json_schema", json_schema = new {
+            name = "dialogue_review", strict = true, schema = new {
+                type = "object", properties = new { verdict = new { type = "string", @enum = new[] { "ok", "invented_position", "off_topic" } } },
+                required = new[] { "verdict" }, additionalProperties = false
+            }
+        } };
+        else if (task == SessionTask.Decision) body["response_format"] = new { type = "json_schema", json_schema = new {
             name = "game_decision", strict = true, schema = new {
                 type = "object", properties = new { choice = new { type = "integer" }, memory = new { type = "string" } },
                 required = new[] { "choice", "memory" }, additionalProperties = false
