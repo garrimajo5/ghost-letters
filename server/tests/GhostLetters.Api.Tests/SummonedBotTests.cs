@@ -53,13 +53,17 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             {
                 // The provider must see the actual game action in the final user turn, including on retry.
                 prompt.Should().Contain("\"draft\"");
-                var draft = JsonSerializer.Deserialize<JsonElement>(prompt[prompt.LastIndexOf("{\"draft\"", StringComparison.Ordinal)..]).Str("draft");
+                var speechTurn = JsonSerializer.Deserialize<JsonElement>(prompt[prompt.LastIndexOf("{\"draft\"", StringComparison.Ordinal)..]);
+                var draft = speechTurn.Str("draft");
+                var character = SummonedBot.Find(bot)!;
+                character.OpeningDirections.Should().Contain(speechTurn.Str("delivery"));
+                messages[0].Str("content").Should().NotContain(character.VoiceExample);
                 if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[4].Id)
                 {
                     var own = messages.EnumerateArray().Where(m => m.Str("role") == "assistant").ToArray();
                     own.Should().ContainSingle();
-                    prompt.Should().Contain(own[0].Str("content")).And.NotContain("Мысль другого игрока");
-                    SummonedBot.All[4].OpeningDirections.Should().ContainSingle(d => prompt.Contains(d));
+                    speechTurn.GetProperty("recentOpenings").EnumerateArray().Select(e => e.GetString())
+                        .Should().Equal(own[0].Str("content"), "Мысль другого игрока.");
                 }
                 var firstLabCall = context.GetProperty("session").TryGetProperty("laboratory", out _) && ++LabCalls == 1;
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
@@ -145,10 +149,16 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             var dossier = profile.GetProperty("dossier").EnumerateArray().ToArray();
             dossier.Select(s => s.Str("label")).Should().Equal(labels);
             dossier[0].Str("text").Should().Be(profile.Str("name"));
+            var bot = SummonedBot.Find(profile.Id("id"))!;
+            bot.OpeningDirections.Distinct().Should().HaveCountGreaterThanOrEqualTo(2);
+            profile.Str("systemPrompt").Should().NotContain(bot.VoiceExample).And.NotContain(bot.Dossier.Saying);
             foreach (var section in dossier)
             {
                 section.Str("text").Should().NotBeNullOrWhiteSpace();
-                profile.Str("systemPrompt").Should().Contain($"{section.Str("label")}: {section.Str("text")}");
+                if (section.Str("label") == "Характерные выражения")
+                    section.Str("text").Should().Contain(bot.VoiceExample).And.Contain(bot.Dossier.Saying);
+                else
+                    profile.Str("systemPrompt").Should().Contain($"{section.Str("label")}: {section.Str("text")}");
             }
         }
         var bis = SummonedBot.All.Single(b => b.Name == "Бис");
