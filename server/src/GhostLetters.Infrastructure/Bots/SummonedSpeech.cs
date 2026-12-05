@@ -12,6 +12,12 @@ public static partial class SummonedSpeech
     [GeneratedRegex(@"\bпо (?:смыслу|цвету|форме|материалу|деталям):\s*([^.;!?\r\n]+)", RegexOptions.IgnoreCase)]
     private static partial Regex ClueLabel();
 
+    // A definition headed by a coordinated pair still lists the items if their order is reversed.
+    [GeneratedRegex(@"^\s*[«„""]?[\p{L}-]+(?:\s+[\p{L}-]+){0,2}\s+и\s+[\p{L}-]+(?:\s+[\p{L}-]+){0,2}[»""]?\s+[—–-]\s+(?:это|оба|обе)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex PairDefinition();
+
+    public static bool StartsWithPairDefinition(string line) => PairDefinition().IsMatch(line);
+
     private static string[] OpeningWords(string text) =>
         Words().Matches(text.ToLowerInvariant()).Take(3).Select(m => m.Value).ToArray();
 

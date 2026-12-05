@@ -213,6 +213,13 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 "card_refs_mismatch" => "Сформулируй заново своим голосом. Ссылки на позиции карт должны совпадать с черновиком. В личном комментарии к отчёту достаточно названия предмета.",
                 _ => "Начни с предмета, который ты лично видишь на карте. Говори от первого лица, без обращений к столу и без ссылок на других игроков."
             };
+            if (result is "card_list_opening" or "copied_opening" && line is not null)
+            {
+                var end = line.IndexOfAny(['.', '!', '?', '…']);
+                var detail = end < 0 ? "" : line[(end + 1)..].Trim();
+                if (detail.Length > 0)
+                    correction += " В твоей попытке уже есть продолжение. Возьми из него конкретную деталь для нового вступления: " + Describe(detail);
+            }
             messages[^1] = new("user", correction + "\n" + messages[^1].Content);
             ownTurn = ownTurn || result is not ("repeated_line" or "copied_opening" or "card_list_opening");
             reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : testimony.Select(t => t.Speaker).Distinct().ToArray());
@@ -231,6 +238,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 _ when SummonedSpeech.IsRefusal(line) => "provider_refusal",
                 _ when recentLines.Contains(line.Trim(), StringComparer.OrdinalIgnoreCase) => "repeated_line",
                 _ when SummonedSpeech.CopiesClueOpening(line, point, recentLines) => "copied_opening",
+                _ when leadWithObservation && SummonedSpeech.StartsWithPairDefinition(line) => "card_list_opening",
                 _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + draft.Length > ChatService.MaxTextLength => "invalid_length",
                 _ when silent.Any(name => SummonedSpeech.Mentions(line, name)) => "unheard_player",
                 _ when !SummonedSpeech.HasSource(answer.Text, testimony, ownTurn) => "unsupported_attribution",
