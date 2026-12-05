@@ -13,6 +13,11 @@ public static class SandboxEndpoints
         group.MapPost("", (SandboxRequest request, HttpContext h, BotSandboxService s, CancellationToken ct) => s.RunAsync(h.User.UserId(), request, ct));
         group.MapPost("/trace", (SandboxRequest request, HttpContext h, BotSandboxService s, CancellationToken ct) => s.TraceAsync(h.User.UserId(), request, ct));
         // Лаборатория мыслей: своя раскладка и подсказки — что думает каждый характер (без партии и речи).
+        group.MapGet("/lab/characters", (HttpContext h, Infrastructure.Bots.BotAdminService access) =>
+        {
+            access.RequireLab(h.User.UserId());
+            return Infrastructure.Bots.SummonedBot.All.ToDictionary(b => b.Id, b => b.Name);
+        });
         group.MapGet("/lab/names", (HttpContext h, BotLabService s, CancellationToken ct) => s.NamesAsync(h.User.UserId(), ct));
         group.MapPost("/lab/deal", (LabDealRequest request, HttpContext h, BotLabService s, CancellationToken ct) => s.DealAsync(h.User.UserId(), request, ct));
         group.MapPost("/lab/think", (LabThinkRequest request, HttpContext h, BotLabService s, CancellationToken ct) => s.ThinkAsync(h.User.UserId(), request, ct));

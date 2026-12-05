@@ -177,6 +177,11 @@ class FakeApi extends Api {
   Future<Lobby> addBot(String id, {String? botId}) async => _record('addBot', [id, botId], () => lobbyResult!);
 
   bool admin = false;
+  bool labAccess = false;
+  @override
+  Future<({bool admin, bool lab})> accessRights() async => (admin: admin, lab: admin || labAccess);
+  @override
+  Future<Map<String, String>> labCharacters() async => {for (final p in profileList) p.id: p.name};
   List<BotInfo> botList = [];
   List<BotCard> summoned = [];
 

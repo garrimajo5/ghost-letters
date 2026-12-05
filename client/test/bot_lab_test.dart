@@ -15,7 +15,7 @@ void main() {
       addTearDown(tester.view.reset);
       final app = await TestApp.create(user: watson);
       addTearDown(app.container.dispose);
-      app.api.admin = true;
+      app.api.labAccess = true;
       app.api.labNamesResult = {'orig_0001': 'клетка', 'orig_0002': 'роза', 'orig_0003': 'нож', 'orig_0004': 'кот', 'orig_0010': 'корона'};
       app.api.labDealResult = {
         'seed': 42,
