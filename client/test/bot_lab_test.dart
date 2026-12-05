@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_letters/models/models.dart';
 import 'support/fakes.dart';
 import 'support/fixtures.dart';
 
@@ -110,15 +111,28 @@ void main() {
 
       // Своя истина: отметить другую карту ряда.
       await tester.ensureVisible(find.byKey(const Key('lab-board-0-1')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lab-board-0-1')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lab-mark-truth')));
       await tester.pumpAndSettle();
       expect((app.api.named('labThink').last.$2.single as Map)['truth'], [1, 1]);
 
+      app.api.profileList = [const SummonedProfile(id: 'bis', name: 'Бис', lore: '', character: '', prompt: '', systemPrompt: '')];
+      await tester.ensureVisible(find.byKey(const Key('lab-test-summoned')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lab-test-summoned')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Бис'));
+      await tester.pumpAndSettle();
+      expect(find.text('Занавес рано опустили.'), findsOneWidget);
+
       // Мысли ботов: голоса и «почему».
       expect(find.byKey(const Key('lab-votes')), findsOneWidget);
       await tester.scrollUntilVisible(find.byKey(const Key('lab-bot-Пуаро')), 300, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await Scrollable.ensureVisible(tester.element(find.byKey(const Key('lab-bot-Пуаро'))), alignment: .5);
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lab-bot-Пуаро')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('lab-why-Motive-0')));

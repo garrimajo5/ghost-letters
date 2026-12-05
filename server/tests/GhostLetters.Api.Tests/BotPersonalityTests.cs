@@ -296,6 +296,16 @@ public sealed class BotPersonalityTests
     }
 
     [Fact]
+    public void FirstSpeakerDoesNotInventASilentPlayersTheoryFromPastRoles()
+    {
+        var view = View(Phase.Discussion, [], Role.Detective, hints: [new(1, ["sword"])]) with { Round = 1 };
+        var mind = Mind(new BotPersonality { Memory = 1, Risk = 1 }, history:
+            new Dictionary<Guid, PlayerHistory> { [Bob] = new(8, 8, 0) });
+        foreach (var seed in Enumerable.Range(0, 20))
+            BotPlayer.Say(view, new Random(seed), Tags, mind)!.Value.Text.Should().NotContain("Боб");
+    }
+
+    [Fact]
     public void Discussion_KillerFramesTheAccuser()
     {
         var accusations = new[] { new Accusation(Ann, Me, 1) };

@@ -43,6 +43,7 @@ public sealed record LabThought(string Bot, string Color, string About, IReadOnl
     public IReadOnlyList<HintExplanation> Explanations { get; init; } = [];
 }
 public sealed record LabResult(IReadOnlyList<LabThought> Bots, IReadOnlyDictionary<string, string> Names);
+public sealed record LabSummonedSample(string Name, IReadOnlyList<string> Version, string? Text, string Provider, string Outcome);
 
 /// <param name="Candidates">Письма, из которых выбирает Призрак (например, кандидаты раунда); пусто — любые карты пула.</param>
 public sealed record LabSuggestRequest(IReadOnlyList<LabRow> Board, IReadOnlyList<int> Truth, IReadOnlyList<LabHint> Hints,
@@ -151,6 +152,24 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         return Think(request, tags);
     }
 
+    public async Task<LabSummonedSample> PreviewAsync(Guid admin, Guid character, LabThinkRequest request, SummonedSession session, CancellationToken ct)
+    {
+        admins.RequireAdmin(admin);
+        var bot = SummonedBot.Find(character) ?? throw AppException.NotFound("Призванный не найден.");
+        var tags = await tagStore.LoadAsync(ct);
+        var lab = Think(request with { Truth = null, Bots = [bot.Name] }, tags);
+        var thought = lab.Bots.Single();
+        var version = thought.Rows.Select(r => lab.Names[r.Cards[r.Vote].Card]).ToList();
+        var table = new {
+            rows = thought.Rows.Select(r => new { r.Category, cards = r.Cards.Select(c => new { name = lab.Names[c.Card], c.Belief,
+                clues = c.Links.Select(l => new { hint = lab.Names[l.Hint], l.Why }) }) }),
+            hints = request.Hints.Select(h => new { h.Round, cards = h.Cards.Select(c => tags.NameOf(c) ?? c) })
+        };
+        var draft = "Моя рабочая версия по рядам.\n" + string.Join(", ", version);
+        var (words, result) = await session.PreviewAsync(bot, table, draft, ct);
+        return new(bot.Name, version, words?.Split(SummonedSpeech.ReportSeparator, 2)[0], result.Provider, result.Outcome);
+    }
+
     public async Task<IReadOnlyList<LabSuggestion>> SuggestAsync(Guid admin, LabSuggestRequest request, CancellationToken ct)
     {
         admins.RequireAdmin(admin);
@@ -186,7 +205,9 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         var hints = request.Hints.Where(h => h.Cards.Count > 0)
             .Select(h => new HintGroupView(h.Round, h.Cards.Where(c => !boardSet.Contains(c)).Distinct().ToList())).ToList();
         var round = Math.Clamp(hints.Select(h => h.Round).DefaultIfEmpty(1).Max(), 1, Math.Max(1, request.Rounds));
-        var presets = BotPresets.All.Where(p => request.Bots is not { Count: > 0 } b || b.Contains(p.Name)).ToList();
+        var presets = BotPresets.All.Where(p => request.Bots is not { Count: > 0 } b || b.Contains(p.Name))
+            .Concat(SummonedBot.All.Where(b => request.Bots?.Contains(b.Name) == true)
+                .Select(b => (b.Name, Color: b.Card.AvatarColor, b.About, P: b.Traits))).ToList();
         var hintCards = hints.SelectMany(h => h.Cards).Distinct().ToList();
         var thoughts = new List<LabThought>();
         foreach (var preset in presets)

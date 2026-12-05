@@ -20,8 +20,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
 
     public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct, BotMind? mind = null)
     {
-        var choices = Choices(view, proposed).Prepend(proposed)
-            .DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
+        var choices = Options(view, proposed);
         if (choices.Count < 2) return new(proposed);
         if (!writer.Enabled)
         {
@@ -69,26 +68,31 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         return new(proposed);
     }
 
+    public static IReadOnlyList<GameCommand> Options(PlayerView view, GameCommand proposed) =>
+        Choices(view, proposed).Prepend(proposed).DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
+
     private static IEnumerable<GameCommand> Choices(PlayerView view, GameCommand proposed)
     {
         var hand = view.Me!.Hand;
         return proposed switch
         {
+            SendLetter when view.Me.Role == Role.Ghost => [],
             SendLetter { CardIds.Count: 1 } => hand.Select(c => new SendLetter([c])),
             SendLetter { CardIds.Count: 2 } => hand.SelectMany((c, i) => hand.Skip(i + 1).Select(d => new SendLetter([c, d]))),
             Discard => hand.Select(c => new Discard(c)).Append(new Discard(null)),
-            GiveFirstClue => hand.Select(c => new GiveFirstClue(c)).Append(new GiveFirstClue(null)),
-            RevealHints r => (view.MailboxForGhost ?? []).Select(c => new RevealHints([c]))
-                .Concat((view.MailboxForGhost ?? []).Select(c => new RevealHints(r.CardIds.Contains(c)
-                    ? r.CardIds.Where(x => x != c).ToList() : [..r.CardIds, c]))).Append(new RevealHints([])),
+            // The Ghost's planner already compared the truth with every decoy on the board.
+            // The character may withhold a risky clue, including the optional opening clue.
+            GiveFirstClue => [new GiveFirstClue(null)],
+            RevealHints r => r.CardIds.Select(c => new RevealHints([c]))
+                .Concat(r.CardIds.Select(c => new RevealHints(r.CardIds.Where(x => x != c).ToList()))).Append(new RevealHints([])),
             CastVote when view.Finale?.CurrentStage is { } stage => stage.CandidateColumns.Select(c => new CastVote(c, null))
                 .Concat(stage.CandidateSuspects.Where(id => id != view.Me.Id).Select(id => new CastVote(null, id))).Append(new CastVote(null, null)),
             ChooseTruth t => ChangedRows(view, t.Columns).Select(cols => new ChooseTruth(cols)),
             NameTruth t => ChangedRows(view, t.Columns).Select(cols => new NameTruth(cols)),
             TeamSuggest { Columns: { } cols } => ChangedRows(view, cols).Select(c => new TeamSuggest(c)),
-            HuntPick hunt => view.Players.Where(p => !p.IsGhost && p.Id != view.Me.Id)
-                .SelectMany(p => (view.HuntRoles ?? []).Select(role => hunt with { Target = p.Id, Guess = role })),
-            BlackmailerPick => view.Players.Where(p => !p.IsGhost && p.Id != view.Me.Id).Select(p => new BlackmailerPick(p.Id)),
+            HuntPick => view.Players.Where(p => BotPlayer.HuntCandidate(view, p))
+                .SelectMany(p => (view.HuntRoles ?? []).Select(role => new HuntPick(p.Id, role))),
+            BlackmailerPick => view.Players.Where(p => BotPlayer.HuntCandidate(view, p)).Select(p => new BlackmailerPick(p.Id)),
             _ => [],
         };
     }
@@ -124,29 +128,53 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         }
         var team = request.Channel == ChatChannels.KillerTeam;
         var messages = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct);
-        var report = request.Text.Contains('\n');
+        var heard = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == view.GameId && m.AuthorId != null &&
+                (m.Channel == ChatChannels.Public || team && m.Channel == ChatChannels.KillerTeam))
+            .Select(m => m.AuthorId!.Value).Distinct().ToListAsync(ct);
+        var silentIds = view.Players.Select(p => p.Id).Except(heard).Where(id => id != bot.Id).ToList();
+        var silent = await db.Users.Where(u => silentIds.Contains(u.Id)).Select(u => u.Nickname).ToListAsync(ct);
+        var (words, result) = await WriteLineAsync(messages, request, team, silent.Select(BotNames.Bare).ToArray(), ct);
+        Trace(view, bot, "speech", result.Provider, result.Outcome);
+        return words;
+    }
+
+    public async Task<(string? Words, (string Provider, string Outcome) Result)> PreviewAsync(SummonedBot bot,
+        object table, string draft, CancellationToken ct)
+    {
+        var edits = await db.SummonedPersonas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bot.Id, ct);
+        List<SessionMessage> messages = [new("system", bot.Profile(edits).SystemPrompt),
+            new("user", Describe(new { session = new { bot = bot.Id, laboratory = true }, role = "Детектив", history = Array.Empty<string>(), table }))];
+        var (words, result) = await WriteLineAsync(messages, new SendChatRequest(ChatChannels.Public, draft, null, null), false, [], ct);
+        return (words is null ? null : RussianGender.Speaker(words, !bot.Male), result);
+    }
+
+    private async Task<(string? Words, (string Provider, string Outcome) Result)> WriteLineAsync(
+        List<SessionMessage> messages, SendChatRequest request, bool team, IReadOnlyList<string> silent, CancellationToken ct)
+    {
+        var draft = request.Text!;
+        var report = draft.Contains('\n');
         messages.Add(new("user", (team ? "Ответь своим союзникам." : "Сейчас твоё слово перед всем столом.") +
             " Напиши одну реплику живого диалога по-русски. Выбери одну деталь, которая тебя зацепила. Дай услышать характер через выбор слов, паузу или вопрос собеседнику. Не объявляй ход своих вычислений. " +
             (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Добавь только личный вывод или вопрос по этому отчёту. Не перечисляй номера карт. "
                     : "Сохрани смысл заявленной проверки, цель, адресата и ссылки на ряд и колонку. ") +
-            "Приложения к сообщению уже выбраны. " +
+            "Приложения уже выбраны. Сошлись только на действительно высказанную мысль. Роль из прошлой игры не улика. " +
+            (silent.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова, без ремарок, подписи и полей истории. " +
             Describe(new { draft = request.Text, cards = request.CardIds, notes = request.CardNotes })));
         var reply = await writer.ContinueAsync(messages, ct);
         var line = SummonedSpeech.FromModel(reply.Text);
-        var appendReport = report && line is not null && !line.Contains(request.Text, StringComparison.Ordinal);
+        var appendReport = report && line is not null && !line.Contains(draft, StringComparison.Ordinal);
         var result = line switch
         {
             null or "" => "fallback",
             { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
-            _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + request.Text.Length > ChatService.MaxTextLength => "invalid_length",
+            _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + draft.Length > ChatService.MaxTextLength => "invalid_length",
+            _ when silent.Any(name => SummonedSpeech.Mentions(line, name)) => "unheard_player",
             _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
-            _ when !ReferencesMatch(request.Text, line, report) => "card_refs_mismatch",
+            _ when !ReferencesMatch(draft, line, report) => "card_refs_mismatch",
             _ => "accepted"
         };
-        Trace(view, bot, "speech", reply.Outcome, result);
-        if (result != "accepted") return null;
-        return appendReport ? line + SummonedSpeech.ReportSeparator + request.Text : line;
+        return (result != "accepted" ? null : appendReport ? line + SummonedSpeech.ReportSeparator + draft : line, (reply.Outcome, result));
     }
 
     private static bool ReferencesMatch(string draft, string reply, bool report)

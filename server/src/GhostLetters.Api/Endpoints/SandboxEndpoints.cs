@@ -16,6 +16,9 @@ public static class SandboxEndpoints
         group.MapGet("/lab/names", (HttpContext h, BotLabService s, CancellationToken ct) => s.NamesAsync(h.User.UserId(), ct));
         group.MapPost("/lab/deal", (LabDealRequest request, HttpContext h, BotLabService s, CancellationToken ct) => s.DealAsync(h.User.UserId(), request, ct));
         group.MapPost("/lab/think", (LabThinkRequest request, HttpContext h, BotLabService s, CancellationToken ct) => s.ThinkAsync(h.User.UserId(), request, ct));
+        group.MapPost("/lab/summoned/{character:guid}", (Guid character, LabThinkRequest request, HttpContext h,
+            BotLabService s, Infrastructure.Bots.SummonedSession session, CancellationToken ct) =>
+            s.PreviewAsync(h.User.UserId(), character, request, session, ct));
         group.MapPost("/lab/suggest", (LabSuggestRequest request, HttpContext h, BotLabService s, CancellationToken ct) => s.SuggestAsync(h.User.UserId(), request, ct));
         // Перенос завершённой партии в лабораторию: поле, истина и подсказки, как были за столом.
         group.MapGet("/lab/game/{id:guid}", (Guid id, HttpContext h, BotLabService s, CancellationToken ct) => s.GameAsync(h.User.UserId(), id, ct));

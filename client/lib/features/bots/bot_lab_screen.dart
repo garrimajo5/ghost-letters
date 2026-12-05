@@ -32,6 +32,29 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
   bool _busy = false;
   String? _error;
   int _thinking = 0;
+  bool _testingVoice = false;
+  Json? _sample;
+
+  Future<void> _testSummoned() async {
+    setState(() => _testingVoice = true);
+    try {
+      final api = ref.read(apiProvider);
+      final profiles = await api.summonedProfiles();
+      if (!mounted) return;
+      final profile = await showDialog<SummonedProfile>(context: context, builder: (c) => SimpleDialog(
+        title: const Text('Выберите Призванного'),
+        children: [for (final p in profiles) SimpleDialogOption(onPressed: () => Navigator.pop(c, p), child: Text(p.name))],
+      ));
+      if (profile == null || !mounted) return;
+      final revision = _thinking;
+      final response = await api.labSummoned(profile.id, _request());
+      if (mounted && revision == _thinking) setState(() => _sample = response);
+    } catch (e) {
+      if (mounted) setState(() => _error = ApiError.from(e).message);
+    } finally {
+      if (mounted) setState(() => _testingVoice = false);
+    }
+  }
 
   @override
   void initState() {
@@ -126,7 +149,7 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
   Future<void> _think() async {
     if (_rows.isEmpty) return;
     final ticket = ++_thinking;
-    setState(() => _error = null);
+    setState(() { _error = null; _sample = null; });
     try {
       final r = await ref.read(apiProvider).labThink(_request());
       if (!mounted || ticket != _thinking) return;
@@ -306,6 +329,13 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
                 label: const Text('Раунд')),
           ]),
           for (var i = 0; i < _hints.length; i++) _hintRound(i),
+          Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
+            key: const Key('lab-test-summoned'), onPressed: _testingVoice ? null : _testSummoned,
+            icon: const Icon(Icons.cyclone_outlined), label: Text(_testingVoice ? 'Ждём ответ…' : 'Испытать Призванного'),
+          )),
+          if (_sample case final sample?)
+            ListTile(title: Text('${sample['name']} · ${(sample['version'] as List).join(' · ')}'),
+              subtitle: SelectableText(sample['text'] as String? ?? 'Модель не дала реплику (${sample['provider']}, ${sample['outcome']}).')),
           const SizedBox(height: 16),
           if (_error != null) Text(_error!, style: const TextStyle(color: AppColors.redSoft)),
           if (_result != null) ..._thoughts(),

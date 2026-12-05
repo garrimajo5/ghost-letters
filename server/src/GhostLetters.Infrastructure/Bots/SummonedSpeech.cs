@@ -5,6 +5,14 @@ namespace GhostLetters.Infrastructure.Bots;
 
 public static class SummonedSpeech
 {
+    public static bool Mentions(string text, string name)
+    {
+        if (name.Length < 2) return false;
+        var stem = name.Length >= 3 && "айя".Contains(char.ToLowerInvariant(name[^1])) ? name[..^1] : name;
+        return System.Text.RegularExpressions.Regex.IsMatch(text,
+            @"(?<![\p{L}])" + System.Text.RegularExpressions.Regex.Escape(stem) +
+            @"(?:а|я|е|и|ы|у|ю|ом|ем|ой|ей|й)?(?![\p{L}])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
     public const string ReportSeparator = "\n\nРазбор карт:\n";
 
     // Older turns sometimes contain the model's copy of a history entry followed by the game's report.

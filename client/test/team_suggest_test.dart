@@ -79,7 +79,10 @@ void main() {
   });
 
   testWidgets('охота, Сообщник: указывает на Свидетеля', (tester) async {
-    final app = await _open(tester, _snap('Hunt', const ['TeamSuggest'], 'Accomplice'));
+    final app = await _open(tester, _snap('Hunt', const ['TeamSuggest'], 'Accomplice', finale: {
+      'votes': [{'stage': 4, 'attempt': 1, 'voter': 'u2', 'suspect': 'u4'}],
+    }));
+    expect(find.byKey(const Key('suspect-votes-4-u4')), findsOneWidget);
 
     expect(find.byKey(const Key('pick-u3')), findsNothing, reason: 'Убийцу не предлагают');
     await tester.ensureVisible(find.byKey(const Key('pick-u4')));
