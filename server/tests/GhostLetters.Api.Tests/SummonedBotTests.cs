@@ -119,6 +119,9 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         SummonedSpeech.CopiesClueOpening("ЧУЛКИ… и фенечка совсем разные!", point, history).Should().BeTrue();
         SummonedSpeech.CopiesClueOpening("Разве чулки и фенечку можно носить на теле одинаково?", point, history).Should().BeFalse();
         SummonedSpeech.CopiesClueOpening("Синий шнурок я бы завязал.", point, history).Should().BeFalse();
+        SummonedSpeech.StartsWithPairDefinition("Фенечка и чулки — это вещи, которые носят.").Should().BeTrue();
+        SummonedSpeech.StartsWithPairDefinition("Чулки и фенечка — оба предмета носят на теле.").Should().BeTrue();
+        SummonedSpeech.StartsWithPairDefinition("Надел чулки и сразу почувствовал тепло.").Should().BeFalse();
     }
 
     [Fact]
