@@ -22,6 +22,9 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         public int RenCalls { get; private set; }
         public int MircallaCalls { get; private set; }
         public int RejectedReviews { get; private set; }
+        public bool KeepUnsupportedFact { get; set; }
+        public int FactRetries { get; private set; }
+        private string? _groundingFacts;
         public readonly ConcurrentQueue<JsonElement> Contexts = new();
         public readonly ConcurrentQueue<(Guid Id, string System)> Prompts = new();
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -45,7 +48,17 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                         .GetProperty("properties").GetProperty("verdict").GetProperty("enum").EnumerateArray()
                         .Select(e => e.GetString()).Should().Contain("card_list_opening");
                 }
-                var verdict = JsonSerializer.Serialize(new { verdict = claim ? "invented_position" : listsCards ? "card_list_opening" : "ok" });
+                var facts = context.GetProperty("cardFacts");
+                facts.ValueKind.Should().Be(JsonValueKind.Array);
+                var unsupported = context.Str("line").Contains("яблоком забивают гвозди");
+                if (unsupported)
+                {
+                    facts.GetRawText().Should().Be(_groundingFacts);
+                    body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema")
+                        .GetProperty("properties").GetProperty("verdict").GetProperty("enum").EnumerateArray()
+                        .Select(e => e.GetString()).Should().Contain("unsupported_card_fact");
+                }
+                var verdict = JsonSerializer.Serialize(new { verdict = unsupported ? "unsupported_card_fact" : claim ? "invented_position" : listsCards ? "card_list_opening" : "ok" });
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = verdict } } } }) };
             }
             Contexts.Enqueue(context);
@@ -79,6 +92,21 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
                 var fields = body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties");
                 var text = firstLabCall ? "Любопытно, что вы избрали фенечку." : "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
+                if (context.GetProperty("session").TryGetProperty("laboratory", out _) && character.Name == "Гримм")
+                {
+                    var facts = context.GetProperty("cards");
+                    _groundingFacts = facts.GetRawText();
+                    var apple = facts.EnumerateArray().Single(c => c.Str("id") == "apple");
+                    apple.GetProperty("aliases")[0].GetString().Should().Be("яблочко");
+                    apple.GetProperty("meanings")[0].Str("label").Should().Be("фрукт");
+                    var retry = prompt.Contains("Переделай объяснение");
+                    if (retry)
+                    {
+                        FactRetries++;
+                        fields.TryGetProperty("speaker", out _).Should().BeTrue();
+                    }
+                    text = !retry || KeepUnsupportedFact ? "По-моему, яблоком забивают гвозди." : "Яблоко и груша растут на деревьях.";
+                }
                 if (context.GetProperty("session").TryGetProperty("laboratory", out _) && character.Name == "Миркалла")
                 {
                     text = ++MircallaCalls == 1 ? "Груша и яблоко созревают в саду." : "Я бы сорвала спелую грушу. Яблоку тоже место в саду.";
@@ -156,7 +184,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     {
         var model = new Model();
         await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
-            services.AddSingleton(sp => new SpeechWriter(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            services.AddSingleton(CardTags.Empty.WithAnnotations(new Dictionary<string, CardAnnotation> {
+                ["apple"] = new([], [new("fruit", 1, "фрукт")], [], ["яблоко", "яблочко"]),
+                ["pear"] = new([], [new("fruit", 1, "фрукт")], [], ["груша"]),
+            })).AddSingleton(sp => new SpeechWriter(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["Speech:LlmApiKey"] = "test", ["Speech:FolderId"] = "test" }).Build(),
                 sp.GetRequiredService<ILogger<SpeechWriter>>(), sp.GetRequiredService<TimeProvider>(), model))));
         var admin = await TestPlayer.LoginAsync(factory, "Хозяйка стола");
@@ -239,6 +270,17 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             discussion = new[] { new { from = ivra.Name, text = "Я слышу колокол." } } });
         model.IvraCalls.Should().Be(2);
         echo.Str("text").Should().Be("Я слышу другой отзвук.");
+        var grimm = SummonedBot.All.Single(b => b.Name == "Гримм");
+        var groundingUrl = $"/api/v1/admin/sandbox/lab/summoned/{grimm.Id}";
+        var publicCase = new { board.board, board.hints, discussion = new[] { new { from = "Лида", text = "Мне знакомо это дерево." } } };
+        var grounded = await guest.PostAsync(groundingUrl, publicCase);
+        grounded.Str("outcome").Should().Be("accepted");
+        grounded.Str("text").Should().Be("Яблоко и груша растут на деревьях.");
+        model.KeepUnsupportedFact = true;
+        var ungrounded = await guest.PostAsync(groundingUrl, publicCase);
+        ungrounded.Str("outcome").Should().Be("unsupported_card_fact");
+        ungrounded.GetProperty("text").ValueKind.Should().Be(JsonValueKind.Null);
+        model.FactRetries.Should().Be(2);
         var lidaProfile = profiles.EnumerateArray().Single(p => p.Id("id") == lida);
         var edit = new { lore = "Выросла у станции.", character = "Всегда отвечает на письма.", prompt = "Вспоминай станцию." };
         await guest.GetAsync(cabinet, HttpStatusCode.Forbidden);

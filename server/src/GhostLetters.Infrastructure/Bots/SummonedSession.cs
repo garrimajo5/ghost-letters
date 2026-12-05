@@ -30,7 +30,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             Trace(view, bot, "move", "disabled", "fallback");
             return new(proposed);
         }
-        var messages = await ContextAsync(bot, view, tags, privateTurn: true, [], ct);
+        var (messages, _) = await ContextAsync(bot, view, tags, privateTurn: true, [], ct);
         if (proposed is CastVote && view.Finale?.CurrentStage is { CandidateColumns.Count: > 0 } stage)
         {
             var row = view.Board[stage.Row];
@@ -132,23 +132,25 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var team = request.Channel == ChatChannels.KillerTeam;
         List<(string Speaker, string Words)> testimony = [];
         var profile = await ProfileAsync(bot, ct);
-        var messages = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct, testimony, profile);
+        var (messages, cards) = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct, testimony, profile);
         var heard = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == view.GameId && m.AuthorId != null &&
                 (m.Channel == ChatChannels.Public || team && m.Channel == ChatChannels.KillerTeam))
             .Select(m => m.AuthorId!.Value).Distinct().ToListAsync(ct);
         var silentIds = view.Players.Select(p => p.Id).Except(heard).Where(id => id != bot.Id).ToList();
         var silent = await db.Users.Where(u => silentIds.Contains(u.Id)).Select(u => u.Nickname).ToListAsync(ct);
-        var (words, result) = await WriteLineAsync(bot, profile, messages, request, team, silent.Select(BotNames.Bare).ToArray(), testimony, ct, view.Round);
+        var table = new { board = view.Board, hints = view.Hints, attached = request.CardIds };
+        var (words, result) = await WriteLineAsync(bot, profile, messages, cards, table, request, team, silent.Select(BotNames.Bare).ToArray(), testimony, ct, view.Round);
         Trace(view, bot, "speech", result.Provider, result.Outcome);
         return words;
     }
 
     public async Task<(string? Words, (string Provider, string Outcome) Result)> PreviewAsync(SummonedBot bot,
-        object table, string draft, IReadOnlyList<LabStatement> discussion, CancellationToken ct)
+        object table, CardTags tags, IEnumerable<string> visibleIds, string draft, IReadOnlyList<LabStatement> discussion, CancellationToken ct)
     {
         var profile = await ProfileAsync(bot, ct);
+        var cards = CardFacts(tags, visibleIds);
         List<SessionMessage> messages = [new("system", profile.SystemPrompt),
-            new("user", Describe(new { session = new { bot = bot.Id, laboratory = true }, role = "Детектив", table }))];
+            new("user", Describe(new { session = new { bot = bot.Id, laboratory = true }, role = "Детектив", table, cards }))];
         List<(string Speaker, string Words)> testimony = [];
         foreach (var statement in discussion)
         {
@@ -160,12 +162,12 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             }
         }
         var silent = SummonedBot.All.Select(b => b.Name).Where(n => n != bot.Name && !testimony.Any(t => t.Speaker == n)).ToList();
-        var (words, result) = await WriteLineAsync(bot, profile, messages, new SendChatRequest(ChatChannels.Public, draft, null, null), false, silent, testimony, ct);
+        var (words, result) = await WriteLineAsync(bot, profile, messages, cards, table, new SendChatRequest(ChatChannels.Public, draft, null, null), false, silent, testimony, ct);
         return (words is null ? null : RussianGender.Speaker(words, !bot.Male), result);
     }
 
     private async Task<(string? Words, (string Provider, string Outcome) Result)> WriteLineAsync(
-        SummonedBot bot, SummonedProfile profile, List<SessionMessage> messages, SendChatRequest request, bool team, IReadOnlyList<string> silent,
+        SummonedBot bot, SummonedProfile profile, List<SessionMessage> messages, JsonElement cardFacts, object table, SendChatRequest request, bool team, IReadOnlyList<string> silent,
         IReadOnlyList<(string Speaker, string Words)> testimony, CancellationToken ct, int round = 0)
     {
         var draft = request.Text!;
@@ -188,6 +190,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             $"Особенности речи: {bot.Dossier.Speech} " +
             "Черновик и подписи к картам передают смысл хода. Найди свои первые слова, отличные от недавних начал за столом (recentOpenings). " +
             "Объясни связь так, чтобы её можно было представить: что делают с каждым предметом, где они встречаются или какая видимая черта их роднит? " +
+            "Сверь каждую вещь с её названием, синонимами и основными смыслами в разметке cards. Конкретный вид предмета уточняет общую категорию. " +
+            "Для объяснения возьми свойство, которое следует из этих данных. История беседы и общий тег не подтверждают особый способ применения. Если известен лишь общий смысл, оставь объяснение общим. " +
+            "Если твои прошлые слова расходятся с разметкой, поправь себя и исходи из разметки. " +
             "Название тега оставь в разметке. Если связь очень общая, укажи, в чём предметы расходятся. " +
             "Открытое письмо призрака подсказывает предмет в ряду. Выбери убедительную для тебя связь. Если основание шаткое, дай это понять. " +
             (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Скажи, за какую догадку лично ручаешься или в чём сомневаешься. Называй предмет словами. "
@@ -205,9 +210,10 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
-        if (result is "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening")
+        if (result is "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact")
         {
             var correction = result switch {
+                "unsupported_card_fact" => "Переделай объяснение. Ты приписал предмету неподтверждённое свойство или применение. Сверь название, синонимы и смыслы обеих карт. Объясни догадку заново через их действительное назначение.",
                 "copied_opening" or "card_list_opening" => "Переделай начало. Первая фраза — одно конкретное действие, ощущение или наблюдение о первой вещи. Во второй фразе назови другую вещь и поясни, чем она похожа.",
                 "repeated_line" => "Эта фраза уже прозвучала от тебя. Сохрани игровую мысль, вырази её заново и начни с другой детали.",
                 "card_refs_mismatch" => "Сформулируй заново своим голосом. Ссылки на позиции карт должны совпадать с черновиком. В личном комментарии к отчёту достаточно названия предмета.",
@@ -221,7 +227,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                     correction += " В твоей попытке уже есть продолжение. Возьми из него конкретную деталь для нового вступления: " + Describe(detail);
             }
             messages[^1] = new("user", correction + "\n" + messages[^1].Content);
-            ownTurn = ownTurn || result is not ("repeated_line" or "copied_opening" or "card_list_opening");
+            ownTurn = ownTurn || result is not ("repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact");
             reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : testimony.Select(t => t.Speaker).Distinct().ToArray());
             (line, result, appendReport) = await CheckAsync(reply);
         }
@@ -254,10 +260,14 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                         "Сверь смысл реплики с высказываниями других игроков из statements. Если реплика приписывает конкретному человеку или столу выбор, версию, давление или слова, которых там нет, verdict=invented_position. " +
                         "Это относится и к риторическому вопросу с выдуманной предпосылкой. Обычный открытый вопрос, приглашение возразить и собственные догадки допустимы. " +
                         "Черновик принадлежит самому выступающему и не доказывает, что другой игрок что-либо говорил. " +
+                        "Сверь фактическое основание догадки с записями соответствующих предметов в cardFacts. Названия и синонимы задают вид предмета; смыслы с большим весом — его основное назначение. " +
+                        "Если объяснение противоречит им, переносит свойство одной карты на другую или держится на придуманном применении либо детали, verdict=unsupported_card_fact. " +
+                        "Слова «если представить» и повтор собственной прошлой версии не делают такую деталь обоснованной. " +
+                        "Обычное применение, прямо следующее из названия или разметки, допустимо. Метафора, сомнение в выборе карты и блеф о намерениях сами по себе не являются ошибкой в свойствах предмета. " +
                         "Если вся реплика отвлекается от игровой мысли и говорит о постороннем, verdict=off_topic. Образная речь и шутка о картах допустимы. " +
                         (leadWithObservation ? "Проверь также начало. Если говорящий открывает речь перечислением названий обеих карт, verdict=card_list_opening. Короткое междометие или вводное слово перед перечнем ничего не меняет. Допустимо сразу назвать один предмет и описать действие или деталь. " : "") +
                         "В остальных случаях verdict=ok."),
-                    new("user", Describe(new { statements, draft = point, line }))
+                    new("user", Describe(new { table, cardFacts, statements, draft = point, line }))
                 ], ct, leadWithObservation ? SessionTask.ReviewClueOpening : SessionTask.Review);
                 result = ReviewOutcome(reviewed);
             }
@@ -280,7 +290,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             catch (JsonException) { return "review_unavailable"; }
         }
         return verdict switch { "ok" => "accepted", "invented_position" => "invented_position",
-            "off_topic" => "off_topic", "card_list_opening" => "card_list_opening", _ => "review_unavailable" };
+            "off_topic" => "off_topic", "card_list_opening" => "card_list_opening",
+            "unsupported_card_fact" => "unsupported_card_fact", _ => "review_unavailable" };
     }
 
     private static bool ReferencesMatch(string draft, string reply, bool report)
@@ -297,7 +308,15 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
 
     private static string Clip(string value, int length) => value.Length <= length ? value : value[..length];
 
-    private async Task<List<SessionMessage>> ContextAsync(SummonedBot bot, PlayerView view, CardTags tags, bool privateTurn,
+    private static JsonElement CardFacts(CardTags tags, IEnumerable<string> ids) => JsonSerializer.SerializeToElement(ids.Distinct().Select(id =>
+    {
+        var a = tags.AnnotationOf(id);
+        return new { id, name = tags.NameOf(id) ?? id, aliases = a.Names?.Skip(1),
+            meanings = a.Meanings.Select(m => new { m.Label, m.Weight }), details = a.Details.Select(d => new { d.Label, d.Weight }),
+            a.Colors, a.Shapes, visualTags = a.Colors is null || a.Shapes is null ? a.Tags : null };
+    }), PromptJson);
+
+    private async Task<(List<SessionMessage> Messages, JsonElement Cards)> ContextAsync(SummonedBot bot, PlayerView view, CardTags tags, bool privateTurn,
         IReadOnlyList<string> attached, CancellationToken ct, List<(string Speaker, string Words)>? testimony = null, SummonedProfile? profile = null)
     {
         var seat = await (from p in db.GamePlayers.AsNoTracking()
@@ -333,12 +352,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id).Take(16)
             .Select(m => new { m.Round, m.AuthorId, m.Channel, m.Text, m.CardIds, m.CardNotes }).ToListAsync(ct);
         var visible = view.Board.SelectMany(r => r.Cards).Concat(view.Hints.SelectMany(h => h.Cards)).Concat(attached)
-            .Concat(view.Me?.Hand ?? []).Concat(view.Me?.Letters.Select(l => l.CardId) ?? []).Concat(view.MailboxForGhost ?? []).Concat(history.SelectMany(m => m.CardIds)).Distinct();
-        var cards = visible.Select(id => {
-            var a = tags.AnnotationOf(id);
-            return new { id, name = tags.NameOf(id), meanings = a.Meanings.Take(6).Select(m => new { m.Label, m.Weight }),
-                details = a.Details.Take(3).Select(d => new { d.Label, d.Weight }), a.Colors, a.Shapes };
-        });
+            .Concat(view.Me?.Hand ?? []).Concat(view.Me?.Letters.Select(l => l.CardId) ?? []).Concat(view.MailboxForGhost ?? []).Concat(history.SelectMany(m => m.CardIds));
+        var cards = CardFacts(tags, visible);
         profile ??= await ProfileAsync(bot, ct);
         var messages = new List<SessionMessage> {
             new("system", profile.SystemPrompt),
@@ -361,6 +376,6 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 messages.Add(new("user", Describe(new { m.Round, m.Channel, from = speaker, text, m.CardIds, m.CardNotes })));
             }
         }
-        return messages;
+        return (messages, cards);
     }
 }
