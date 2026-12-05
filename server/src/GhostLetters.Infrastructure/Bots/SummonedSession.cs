@@ -177,23 +177,17 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             var rows = lines.Where(l => l.StartsWith('•')).ToArray();
             point = rows.Length > 0 ? rows[(bot.Number + round - 1) % rows.Length] : lines.FirstOrDefault() ?? draft;
         }
-        string? delivery = null;
-        string[] recentLines = [];
-        if (bot.OpeningDirections.Count > 0)
-        {
-            recentLines = messages.Where(m => m.Role == "assistant").TakeLast(3).Select(m => m.Content.Trim()).ToArray();
-            delivery = bot.OpeningDirections[Random.Shared.Next(bot.OpeningDirections.Count)];
-            if (recentLines.Length > 0)
-            {
-                var starts = recentLines.Select(l => string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(3)));
-                delivery += " Твои недавние начала: " + string.Join(" / ", starts) + ". Найди другие первые слова.";
-            }
-        }
+        var recentLines = messages.Where(m => m.Role == "assistant").TakeLast(3).Select(m => m.Content.Trim()).ToArray();
+        var delivery = bot.OpeningDirections[Random.Shared.Next(bot.OpeningDirections.Count)];
+        var openings = recentLines.Concat(testimony.TakeLast(3).Select(t => t.Words))
+            .Select(line => string.Join(" ", line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(3))).Distinct();
         // Keep the delivery cue, requested game action and its evidence in the same turn.
         messages.Add(new("user", $"Продолжи диалог настольной игры «Письма призрака». Персонаж — {profile.Name}. " +
             (team ? "Сейчас разговор с союзниками. " : "Сейчас слово перед всем столом. ") +
             $"Особенности речи: {bot.Dossier.Speech} " +
-            "Подбери свои слова для происходящего за столом. " +
+            "Черновик и подписи к картам передают смысл хода. Найди свои первые слова, отличные от недавних начал за столом (recentOpenings). " +
+            "Объясни связь так, чтобы её можно было представить: что делают с каждым предметом, где они встречаются или какая видимая черта их роднит? " +
+            "Название тега оставь в разметке. Если связь очень общая, укажи, в чём предметы расходятся. " +
             "Открытое письмо призрака подсказывает предмет в ряду. Выбери убедительную для тебя связь. Если основание шаткое, дай это понять. " +
             (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Скажи, за какую догадку лично ручаешься или в чём сомневаешься. Называй предмет словами. "
                     : "Сохрани смысл заявленной проверки, цель, адресата и ссылки на ряд и колонку. ") +
@@ -203,8 +197,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             (silent.Count == 0 || testimony.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             (report ? "До тридцати слов об одной игровой детали. " : "") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
-            (delivery is null ? "" : "Сыграй игровую мысль draft в манере, заданной в delivery. ") +
-            Describe(new { draft = point, cards = request.CardIds, notes = request.CardNotes, delivery })));
+            "Сохрани действие из draft. Когда объясняешь карты, выбери ракурс из delivery и сформулируй мысль самостоятельно. " +
+            Describe(new { draft = point, cards = request.CardIds, notes = request.CardNotes, delivery, recentOpenings = openings })));
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);

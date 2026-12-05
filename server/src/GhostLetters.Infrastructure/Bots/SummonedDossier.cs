@@ -1,6 +1,9 @@
 namespace GhostLetters.Infrastructure.Bots;
 
-public sealed record DossierSection(string Label, string Text, string? EditField = null);
+public sealed record DossierSection(string Label, string Text, string? EditField = null)
+{
+    public const string SayingsLabel = "Характерные выражения";
+}
 
 public sealed record SummonedDossier(
     string Age, string Origin, string Species, string Occupation, string Appearance, string Sign,
@@ -19,7 +22,7 @@ public sealed record SummonedDossier(
         new("Особые приметы", Sign),
         new("Характер и поведение", character, "character"),
         new("Особенности речи", Speech),
-        new("Характерные выражения", $"«{Saying}» «{bot.VoiceExample}»"),
+        new(DossierSection.SayingsLabel, $"«{Saying}» «{bot.VoiceExample}»"),
         new("Сила, талант", Talent),
         new("Слабость", Weakness),
         new("Тайна", Secret),
