@@ -14,20 +14,24 @@ public static class SummonedSpeech
             @"(?:а|я|е|и|ы|у|ю|ом|ем|ой|ей|й)?(?![\p{L}])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     }
     // Only the words visible in this character's current conversation can support an attribution.
-    public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony)
+    public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn = false)
     {
         if (string.IsNullOrWhiteSpace(response)) return false;
+        var payload = Unwrap(response);
+        if (!payload.StartsWith('{')) return ownTurn && !string.IsNullOrWhiteSpace(FromModel(payload));
         try
         {
-            using var json = JsonDocument.Parse(Unwrap(response));
+            using var json = JsonDocument.Parse(payload);
             var root = json.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("speaker", out var who) ||
-                !root.TryGetProperty("quote", out var what) || who.ValueKind != JsonValueKind.String ||
-                what.ValueKind != JsonValueKind.String) return false;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            var hasSpeaker = root.TryGetProperty("speaker", out var who);
+            var hasQuote = root.TryGetProperty("quote", out var what);
+            if (ownTurn && !hasSpeaker && !hasQuote) return true;
+            if (!hasSpeaker || !hasQuote || who.ValueKind != JsonValueKind.String || what.ValueKind != JsonValueKind.String) return false;
             var speaker = who.GetString()!.Trim();
             var quote = what.GetString()!.Trim();
             if (speaker.Length == 0) return quote.Length == 0;
-            return quote.Length > 0 && testimony.Any(t => t.Speaker == speaker && t.Words.Contains(quote, StringComparison.Ordinal));
+            return !ownTurn && quote.Length > 0 && testimony.Any(t => t.Speaker == speaker && t.Words.Contains(quote, StringComparison.Ordinal));
         }
         catch (JsonException) { return false; }
     }

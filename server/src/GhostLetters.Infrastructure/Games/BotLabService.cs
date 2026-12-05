@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GhostLetters.Infrastructure.Games;
 
 public sealed record LabRow(string Category, IReadOnlyList<string> Cards);
+public sealed record LabStatement(string From, string Text);
 public sealed record LabHint(int Round, IReadOnlyList<string> Cards);
 public sealed record ReviewMessage(int Round, DateTimeOffset At, int? DurationMs, string Author, string Role, string Text,
     IReadOnlyList<string> Cards, IReadOnlyList<string> Notes);
@@ -26,7 +27,7 @@ public sealed record LabDeal(int Seed, int Players, int Rounds, IReadOnlyList<La
 
 /// <param name="Bots">Имена готовых характеров (Пуаро, Марпл…); пусто — все.</param>
 public sealed record LabThinkRequest(IReadOnlyList<LabRow> Board, IReadOnlyList<LabHint> Hints, IReadOnlyList<int>? Truth = null,
-    IReadOnlyList<string>? Bots = null, int Rounds = 4);
+    IReadOnlyList<string>? Bots = null, int Rounds = 4, IReadOnlyList<LabStatement>? Discussion = null);
 
 /// <summary>Как подсказка связана с картой глазами бота.</summary>
 public sealed record LabLink(string Hint, double Similarity, string Why);
@@ -170,7 +171,11 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
             hints = request.Hints.Select(h => new { h.Round, cards = h.Cards.Select(c => tags.NameOf(c) ?? c) })
         };
         var draft = "Моя рабочая версия по рядам.\n" + string.Join(", ", version);
-        var (words, result) = await session.PreviewAsync(bot, table, draft, ct);
+        var discussion = request.Discussion ?? [];
+        if (discussion.Count > 16 || discussion.Any(s => s is null || string.IsNullOrWhiteSpace(s.From) || s.From.Length > 80 ||
+                string.IsNullOrWhiteSpace(s.Text) || s.Text.Length > 600))
+            throw AppException.Validation("Для пробы можно передать до 16 реплик по 600 символов с именами авторов.");
+        var (words, result) = await session.PreviewAsync(bot, table, draft, discussion, ct);
         return new(bot.Name, version, words?.Split(SummonedSpeech.ReportSeparator, 2)[0], result.Provider, result.Outcome);
     }
 

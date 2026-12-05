@@ -42,7 +42,14 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 var draft = JsonSerializer.Deserialize<JsonElement>(turn[turn.IndexOf('{')..]).Str("draft");
                 var firstLabCall = context.GetProperty("session").TryGetProperty("laboratory", out _) && ++LabCalls == 1;
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
-                answer = JsonSerializer.Serialize(new { speaker = firstLabCall ? "Рэн" : "", quote = firstLabCall ? "Покажи яблоко" : "", text = "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту")) });
+                var fields = body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties");
+                var text = "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
+                if (fields.TryGetProperty("speaker", out var speaker))
+                {
+                    speaker.GetProperty("enum").EnumerateArray().Should().Contain(s => s.GetString() == "");
+                    answer = JsonSerializer.Serialize(new { speaker = firstLabCall ? "Рэн" : "", quote = firstLabCall ? "Покажи яблоко" : "", text });
+                }
+                else answer = JsonSerializer.Serialize(new { text });
             }
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
@@ -54,6 +61,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var envelope = JsonSerializer.Serialize(new { round = 3, from = "Савватий", text = "«Так и сказал?»" });
         var attribution = JsonSerializer.Serialize(new { text = "Тоже думаю о дереве.", speaker = "Лида", quote = "похоже на дерево" });
         SummonedSpeech.HasSource(attribution, []).Should().BeFalse();
+        SummonedSpeech.HasSource("""{"text":"Моя версия."}""", [], ownTurn: true).Should().BeTrue();
+        SummonedSpeech.HasSource("Моя версия.", [], ownTurn: true).Should().BeTrue();
+        SummonedSpeech.HasSource("Моя версия.", []).Should().BeFalse();
+        SummonedSpeech.HasSource(attribution, [("Лида", "Это похоже на дерево.")], ownTurn: true).Should().BeFalse();
         SummonedSpeech.HasSource(attribution, [("Рэн", "Это похоже на дерево.")]).Should().BeFalse();
         SummonedSpeech.HasSource(attribution, [("Лида", "Это похоже на дерево.")]).Should().BeTrue();
         var archived = envelope + "\nПроверял место 5.";
@@ -109,7 +120,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         labRoster.EnumerateObject().Should().HaveCount(10);
         labRoster.Str(bis.Id.ToString()).Should().Be("Бис");
         await guest.GetAsync("/api/v1/admin/sandbox", HttpStatusCode.Forbidden);
-        var sample = await guest.PostAsync(previewUrl, board);
+        var sample = await guest.PostAsync(previewUrl, new { board.board, board.hints, board.truth,
+            discussion = new[] { new { from = "Лида", text = "Груша растёт на дереве." } } });
         sample.Str("outcome").Should().Be("accepted");
         sample.GetProperty("version").GetArrayLength().Should().Be(1);
         model.LabCalls.Should().Be(2, "неподтверждённое высказывание требует новой реплики");
