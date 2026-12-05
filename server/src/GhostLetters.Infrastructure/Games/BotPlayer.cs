@@ -238,10 +238,11 @@ public static partial class BotPlayer
                     (!BotTuning.Current.ClaimLogicBlack && o.IsCheck && o.SourceCard is { } src && !shown.Contains(src) && !view.Board.Any(r => r.Cards.Contains(src)));
                 if (!rejected) continue;
                 // Подсказка указывает именно на эту карту: она — единственное явное лучшее совпадение, а не одна из равных.
-                var support = shown.Where(h => h != o.SourceCard && Rank(h, o.CardId) == 0 && Sim(h, o.CardId) - view.Board.SelectMany(r => r.Cards)
-                        .Where(c => c != h && c != o.CardId).Select(c => Sim(h, c)).DefaultIfEmpty(0).Max() > .1)
-                    .Sum(h => HintWeight(h, o.CardId));
-                if (support > .3) sum += Math.Min(1, support);
+                var matches = shown.Where(h => h != o.SourceCard && Rank(h, o.CardId) == 0)
+                    .Select(h => (Weight: HintWeight(h, o.CardId), Lead: Sim(h, o.CardId) - TopOtherThan(h, o.CardId)))
+                    .Where(x => x.Lead > .1).Select(x => x.Weight).OrderDescending().ToArray();
+                var support = matches.Sum();
+                if (support > .3) sum += Math.Min(1, support) + Math.Min(1, matches.Skip(1).Sum());
             }
             return _lies[id] = sum;
         }
@@ -365,17 +366,20 @@ public static partial class BotPlayer
                 return 0;
             }
 
-            double sum = 0;
+            var arguments = new Dictionary<(string?, int), (double Weight, int Count)>();
             foreach (var o in mind!.Opinions.Where(o => o.CardId == card && o.Author != me.Id && !o.IsCheck))
             {
                 var trust = Known(o.Author) is { } r && r.IsKillerTeam() && !KillerTeam ? P.Compromise * 0.5 : 1;
                 trust *= Trust(o.Author);
                 trust /= 1 + ChatContrarian(o.Author) * (1 - P.Compromise * 0.5);
                 var argument = o.SourceCard is null ? 1 : .5 + .5 * Sim(o.SourceCard, card);
-                sum += o.Strength * trust * mind.TrustMultiplier(o.Author) * argument * Recall(o.Round, .3);
+                var key = (o.SourceCard, Math.Sign(o.Strength));
+                var previous = arguments.GetValueOrDefault(key);
+                arguments[key] = (previous.Weight + o.Strength * trust * mind.TrustMultiplier(o.Author) * argument * Recall(o.Round, .3), previous.Count + 1);
             }
 
-            return sum;
+            // Repeating the same reason samples confidence in one argument. Distinct source cards add evidence.
+            return arguments.Values.Sum(a => a.Weight / a.Count);
         }
 
         /// <summary>
@@ -640,7 +644,13 @@ public static partial class BotPlayer
                 compromise = Math.Max(compromise, .8);
             // The private term is the log weight used in RowBelief. Trust-weighted testimony
             // adds evidence on that scale; a lone guess retains its small absolute weight.
-            return (1 - .8 * compromise) * Beta * ChoiceEvidence(card) + compromise * Social(card);
+            // Several players can repeat the same reading of one clue. Measure the independent
+            // evidence first, then let consensus resolve uncertainty between close versions.
+            var margin = sorted.Count < 2 ? 0 : Beta * (sorted[0] - sorted[1]);
+            var echoes = mind?.Opinions.Where(o => !o.IsCheck && o.Strength > 0 && view.Board[row].Cards.Contains(o.CardId))
+                .GroupBy(o => o.CardId).Select(g => g.Select(o => o.Author).Distinct().Count() - 1).DefaultIfEmpty().Max() ?? 0;
+            var socialWeight = compromise / (1 + margin * echoes / (1 + echoes));
+            return (1 - .8 * socialWeight) * Beta * ChoiceEvidence(card) + socialWeight * Social(card);
         }
 
         private bool KillerTeam => me.Role.IsKillerTeam();

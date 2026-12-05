@@ -128,6 +128,8 @@ public sealed class ChatMessage
     /// <summary>Подписи под картами (параллельно CardIds): «кидал эту», «проверял эту»…</summary>
     public List<string> CardNotes { get; set; } = [];
 
+    public string? SpeechTimeline { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }
 

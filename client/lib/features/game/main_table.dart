@@ -665,24 +665,25 @@ class _TableArea extends StatelessWidget {
                   out = GestureDetector(
                     key: Key('alias-pick-$id'),
                     onTap: () => _answerAlias(context, screen, ask.q, id),
-                    onLongPress: () => showCardZoom(context, id),
+                    onLongPress: () => MarkSheet.show(context, screen, id),
                     child: out,
                   );
                 } else if (ask?.row case final row? when v.board[row].cards.contains(id)) {
                   out = GestureDetector(
                     key: Key('ask-pick-$id'),
                     onTap: () => _answerRow(context, screen, ask!.q, row, id),
-                    onLongPress: () => showCardZoom(context, id),
+                    onLongPress: () => MarkSheet.show(context, screen, id),
                     child: out,
                   );
                 } else if (say.active || _canSpeakNow(v)) {
                   out = GestureDetector(
                     onTap: () => _tapBoard(v, id),
-                    onLongPress: () => showCardZoom(context, id),
+                    onLongPress: () => MarkSheet.show(context, screen, id),
                     child: out,
                   );
                 }
-                return out;
+                return typing?.focus == id ? DecoratedBox(position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(border: Border.all(color: AppColors.amber, width: 3), borderRadius: BorderRadius.circular(9)), child: out) : out;
               },
             ),
             );
@@ -835,6 +836,9 @@ class _HintStep extends StatelessWidget {
                                   radius: 7,
                                   child: CardImage(cardId: c, size: size, radius: 7),
                                 ),
+                          if (context.findAncestorStateOfType<_MainTableState>()?._typing.focus == c)
+                            Positioned.fill(child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(
+                              border: Border.all(color: AppColors.amber, width: 3), borderRadius: BorderRadius.circular(7))))),
                           if (screen.marks[c]?.claimedBy case final who?)
                             Positioned(
                               right: -3,
@@ -1027,7 +1031,8 @@ class _SeatTile extends StatelessWidget {
     final arrested = v.finale?.arrested.contains(p.id) == true;
     // Говорит вслух (голосовой чат) — зелёное кольцо, как у того, кто держит рацию.
     final talking = screen.voiceStarted && screen.voiceChat.speaking.contains(p.id);
-    final ring = selected ? AppColors.amber : (speaking || talking ? AppColors.believed : Colors.transparent);
+    final mentioned = context.findAncestorStateOfType<_MainTableState>()?._typing.focus == p.id;
+    final ring = selected || mentioned ? AppColors.amber : (speaking || talking ? AppColors.believed : Colors.transparent);
     final name = isMe ? 'Вы' : screen.nick(p.id);
     final meta = [
       if (ghost) 'Призрак',
@@ -2048,6 +2053,9 @@ class _Typing extends ChangeNotifier {
   int shown = 0;
   final revealed = <int>{};
   final _mentionAt = <int, int>{};
+  final _textCues = <({int start, String target})>[];
+  String? focus;
+  bool _withAudio = false;
   /// Начало названия карты → его конец (в буквах): картинку печать вставляет сразу, целиком.
   final _jumps = <int, int>{};
   final _queue = <ChatMessage>[];
@@ -2127,6 +2135,9 @@ class _Typing extends ChangeNotifier {
     current = m;
     revealed.clear();
     _mentionAt.clear();
+    focus = null;
+    _withAudio = false;
+    _textCues.clear();
     _letters = m == null ? [] : fullText(screen, m).characters.toList();
     if (m == null) {
       _notify();
@@ -2134,6 +2145,14 @@ class _Typing extends ChangeNotifier {
     }
     final text = _letters.join();
     final v = screen.view!;
+    final body = m.spokenText ?? '';
+    for (final cue in m.cues) {
+      if (cue.offset < 0 || cue.offset >= body.length) continue;
+      final start = (prefixOf(screen, m) + body.substring(0, cue.offset)).characters.length;
+      _textCues.add((start: start, target: cue.target));
+      final i = m.cardIds.indexOf(cue.target);
+      if (i >= 0) _mentionAt.putIfAbsent(i, () => start);
+    }
     _jumps.clear();
     for (final span in ChatCardText.cardSpans(m, v.board, v.hints, text)) {
       _jumps[text.substring(0, span.start).characters.length] = text.substring(0, span.end).characters.length;
@@ -2141,7 +2160,7 @@ class _Typing extends ChangeNotifier {
     for (var i = 0; i < m.cardIds.length; i++) {
       final note = m.noteFor(i) ?? '';
       // Карта, которую «кидал», и улика — с первой буквы: о них реплика.
-      if (theorySource(note)) {
+      if (theorySource(note) && !_mentionAt.containsKey(i)) {
         revealed.add(i);
         continue;
       }
@@ -2151,7 +2170,7 @@ class _Typing extends ChangeNotifier {
         final category = RegExp.escape(T.category(row.category));
         final match = RegExp('$category\\s*(?:[—–:,-]\\s*)?(?:карт[аыу]\\s+)?${column + 1}(?![0-9])', caseSensitive: false)
             .firstMatch(text);
-        if (match != null) _mentionAt[i] = text.substring(0, match.end).characters.length;
+        if (match != null) _mentionAt.putIfAbsent(i, () => text.substring(0, match.start).characters.length);
       }
     }
     if (!animate) {
@@ -2191,7 +2210,21 @@ class _Typing extends ChangeNotifier {
     final letters = (_letters.length - shown).clamp(1, 100000);
     final step = Duration(milliseconds: ((m.durationMs ?? 0) / letters).round().clamp(20, 120));
     _voiceUntil = DateTime.now().add(Duration(milliseconds: (m.durationMs ?? 0) + 300));
-    unawaited(screen.ref.read(voiceProvider).play(m.mediaId!).catchError((Object _) {}));
+    _withAudio = m.cues.any((c) => c.atMs != null);
+    final voice = screen.ref.read(voiceProvider);
+    unawaited(voice.play(m.mediaId!, onPosition: (pos) {
+      if (_disposed || current != m || !_withAudio) return;
+      final cue = m.cues.where((c) => c.atMs != null && c.atMs! <= pos.inMilliseconds).lastOrNull;
+      if (cue == null || focus == cue.target) return;
+      focus = cue.target;
+      final index = m.cardIds.indexOf(cue.target);
+      if (index >= 0) revealed.add(index);
+      _notify();
+    }).then((_) {
+      if (!_disposed && current == m) _voiceUntil = DateTime.now().add(Duration(milliseconds: m.durationMs ?? 0));
+    }).catchError((Object _) {
+      if (!_disposed && current == m) _withAudio = false;
+    }));
     _timer = Timer.periodic(step, (_) => _step());
     _notify();
   }
@@ -2224,11 +2257,13 @@ class _Typing extends ChangeNotifier {
       shown = _jumps[shown] ?? shown + 1;
       if (shown % 5 == 0 && _letters[shown - 1].trim().isNotEmpty) screen.ref.read(soundProvider).play(Sfx.typing);
       final before = revealed.length;
+      final oldFocus = focus;
+      if (!_withAudio) focus = _textCues.where((c) => c.start <= shown).lastOrNull?.target;
       for (final e in _mentionAt.entries) {
-        if (e.value <= shown) revealed.add(e.key);
+        if (e.value <= shown && (!_withAudio || !m.cues.any((c) => c.target == m.cardIds[e.key] && c.atMs != null))) revealed.add(e.key);
       }
       // Стол перестраиваем, только когда реплика дошла до новой карты (её отметка появляется на поле).
-      revealed.length != before ? _notify() : _tick();
+      revealed.length != before || focus != oldFocus ? _notify() : _tick();
       return;
     }
     // Текст допечатан: оставшиеся карты — по одной, как будто игрок показывает их пальцем.
@@ -2245,6 +2280,8 @@ class _Typing extends ChangeNotifier {
     if (++_hold >= 60 && (voice == null || !DateTime.now().isBefore(voice))) {
       _timer?.cancel();
       _timer = null;
+      focus = null;
+      _withAudio = false;
       if (_queue.isNotEmpty) _show(_queue.removeAt(0));
       _notify();
     }
@@ -2257,6 +2294,8 @@ class _Typing extends ChangeNotifier {
     _timer = null;
     _queue.clear();
     current = null;
+    focus = null;
+    _withAudio = false;
     revealed.clear();
   }
 

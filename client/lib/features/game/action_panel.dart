@@ -1211,11 +1211,11 @@ class TieBreakdown extends StatelessWidget {
       groups.putIfAbsent(stage.isRow ? r.column : r.suspect, () => []).add(r.voter);
     }
     final entries = groups.entries.toList()..sort((a, b) => b.value.length.compareTo(a.value.length));
-    final top = entries.isEmpty ? 0 : entries.first.value.length;
+    final top = entries.where((e) => e.key != null).firstOrNull?.value.length ?? 0;
     final tied = entries.where((e) => e.value.length == top && e.key != null).length;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('НИЧЬЯ ${List.filled(tied < 2 ? 2 : tied, top).join(' : ')}', style: heading(26, color: AppColors.amber, spacing: 2)),
+      Text(top == 0 ? 'ВСЕ ВОЗДЕРЖАЛИСЬ' : 'НИЧЬЯ ${List.filled(tied, top).join(' : ')}', style: heading(26, color: AppColors.amber, spacing: 2)),
       const Text('Голоса открыты: всем видно, кто за что голосовал', style: TextStyle(fontSize: 12, color: AppColors.muted)),
       const SizedBox(height: 8),
       for (final e in entries)

@@ -1,0 +1,60 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using GhostLetters.Domain.Game;
+using GhostLetters.Infrastructure.Games;
+
+namespace GhostLetters.Infrastructure.Speech;
+
+public sealed record SpeechCue(int Offset, string Target, bool Player = false, int? AtMs = null);
+
+public static partial class SpeechCues
+{
+    [GeneratedRegex(@"\{(мотив|место|способ|тайна|игрок) ([1-9][0-9]?)\}", RegexOptions.IgnoreCase)]
+    private static partial Regex Code();
+
+    public static string Plain(string text) => Code().Replace(text, "");
+
+    public static (string Text, List<SpeechCue> Cues) Read(string source, GameState state, CardTags tags,
+        IReadOnlyDictionary<Guid, string> players, IReadOnlyList<string> attached, IReadOnlyList<string> notes)
+    {
+        var clean = new StringBuilder();
+        var cues = new List<SpeechCue>();
+        var previous = 0;
+        foreach (Match code in Code().Matches(source))
+        {
+            clean.Append(source, previous, code.Index - previous);
+            previous = code.Index + code.Length;
+            var start = clean.Length;
+            while (start > 0 && char.IsLetterOrDigit(clean[start - 1])) start--;
+            var kind = code.Groups[1].Value.ToLowerInvariant();
+            var i = int.Parse(code.Groups[2].Value) - 1;
+            var target = kind == "игрок" ? state.Players.FirstOrDefault(p => p.Seat == i)?.Id.ToString()
+                : state.Board.FirstOrDefault(r => SpeechText.CategoryWord(r.Category) == kind)?.Cards.ElementAtOrDefault(i);
+            if (start < clean.Length && target is not null) cues.Add(new(start, target, kind == "игрок"));
+        }
+        clean.Append(source, previous, source.Length - previous);
+        var text = clean.ToString();
+        var words = text.Split(Bots.SummonedSpeech.ReportSeparator, 2)[0];
+        void Find(string pattern, string target, bool player = false)
+        {
+            foreach (Match match in Regex.Matches(words, @"(?<![\p{L}\d])(?:" + pattern + @")(?![\p{L}\d])", RegexOptions.IgnoreCase))
+                if (!cues.Any(c => c.Offset == match.Index)) cues.Add(new(match.Index, target, player));
+        }
+        foreach (var row in state.Board)
+            for (var c = 0; c < row.Cards.Count; c++)
+                Find(SpeechText.CategoryWord(row.Category).Replace("тайна", "тайн[ау]") + @"\s*[:—,]?\s*(?:карт[ау]\s*)?" + (c + 1), row.Cards[c]);
+        foreach (var hint in state.Hints)
+            for (var h = 0; h < hint.Cards.Count; h++)
+                Find($@"подсказка р\.{hint.Round} №{h + 1}" + (hint.Round == 0 && h == 0 ? "|зацепка" : ""), hint.Cards[h]);
+        var claimed = Enumerable.Range(0, Math.Min(attached.Count, notes.Count)).FirstOrDefault(i => notes[i].StartsWith("кидал"), -1);
+        if (claimed >= 0) Find("вот эт[уоа]", attached[claimed]);
+        foreach (var (id, name) in players.Where(p => p.Value.Length > 0))
+            Find(Regex.Escape(name), id.ToString(), true);
+        var visible = state.Board.SelectMany(r => r.Cards).Concat(state.Hints.SelectMany(h => h.Cards)).Concat(attached).Distinct();
+        foreach (var group in visible.SelectMany(id => tags.NamesOf(id).Select(name => (id, name)))
+                     .Where(x => x.name.Length >= 3).GroupBy(x => x.name, StringComparer.OrdinalIgnoreCase)
+                     .Where(g => g.Select(x => x.id).Distinct().Count() == 1).OrderByDescending(g => g.Key.Length))
+            Find(Regex.Escape(group.Key), group.First().id);
+        return (text, cues.Where(c => c.Offset < words.Length).OrderBy(c => c.Offset).ToList());
+    }
+}

@@ -33,7 +33,11 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
   String? _error;
   int _thinking = 0;
   bool _testingVoice = false;
-  Json? _sample;
+  final _samples = <Json>[];
+  final _characters = <String>{};
+  List<String> _selectedNames = [];
+  Json? _evidence;
+  bool _useEvidence = true;
 
   Future<void> _testSummoned() async {
     setState(() => _testingVoice = true);
@@ -41,14 +45,34 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
       final api = ref.read(apiProvider);
       final characters = await api.labCharacters();
       if (!mounted) return;
-      final character = await showDialog<String>(context: context, builder: (c) => SimpleDialog(
-        title: const Text('Выберите Призванного'),
-        children: [for (final p in characters.entries) SimpleDialogOption(onPressed: () => Navigator.pop(c, p.key), child: Text(p.value))],
+      final selected = {..._characters};
+      final confirmed = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(
+        builder: (c, update) => AlertDialog(title: const Text('Выберите Призванных'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final p in characters.entries) CheckboxListTile(value: selected.contains(p.key), title: Text(p.value),
+              onChanged: (on) => update(() { if (on == true) { selected.add(p.key); } else { selected.remove(p.key); } })),
+          ])),
+          actions: [TextButton(onPressed: selected.isEmpty ? null : () => Navigator.pop(c, true), child: const Text('Испытать'))],
+        ),
       ));
-      if (character == null || !mounted) return;
-      final revision = _thinking;
-      final response = await api.labSummoned(character, _request());
-      if (mounted && revision == _thinking) setState(() => _sample = response);
+      if (confirmed != true || !mounted) return;
+      setState(() {
+        _characters..clear()..addAll(selected);
+        _selectedNames = [for (final id in selected) characters[id]!];
+      });
+      final revision = _thinking + 1;
+      await _think();
+      if (!mounted || revision != _thinking) return;
+      final request = _request();
+      for (final id in selected) {
+        if (!mounted || revision != _thinking) return;
+        try {
+          final response = await api.labSummoned(id, request);
+          if (mounted && revision == _thinking) setState(() => _samples.add(response));
+        } catch (e) {
+          if (mounted && revision == _thinking) setState(() => _samples.add({'name': characters[id], 'version': [], 'text': ApiError.from(e).message}));
+        }
+      }
     } catch (e) {
       if (mounted) setState(() => _error = ApiError.from(e).message);
     } finally {
@@ -83,6 +107,7 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
     setState(() {
       _busy = false;
       if (deal == null) return;
+      _evidence = null;
       _seed.text = '${deal['seed']}';
       final board = (deal['board'] as List).cast<Map>();
       _categories = [for (final r in board) r['category'] as String];
@@ -108,6 +133,8 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
     setState(() {
       _busy = false;
       if (g == null) return;
+      _evidence = g['evidence'] as Json?;
+      _useEvidence = true;
       final board = (g['board'] as List).cast<Map>();
       _categories = [for (final r in board) r['category'] as String];
       _rows = [for (final r in board) (r['cards'] as List).cast<String>().toList()];
@@ -134,6 +161,8 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
   }
 
   Json _request() => {
+        if (_selectedNames.isNotEmpty) 'summoned': _selectedNames,
+        if (_useEvidence && _evidence != null) 'evidence': _evidence,
         'board': [
           for (var i = 0; i < _rows.length; i++) {'category': _categories[i], 'cards': _rows[i]}
         ],
@@ -149,7 +178,7 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
   Future<void> _think() async {
     if (_rows.isEmpty) return;
     final ticket = ++_thinking;
-    setState(() { _error = null; _sample = null; });
+    setState(() { _error = null; _samples.clear(); });
     try {
       final r = await ref.read(apiProvider).labThink(_request());
       if (!mounted || ticket != _thinking) return;
@@ -171,6 +200,34 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
               pool: preferPool ? _pool : const [],
               exclude: exclude,
               name: _name));
+
+  Future<void> _addCheck() async {
+    final players = (_evidence?['players'] as Map?)?.cast<String, String>() ?? {
+      for (var i = 1; i < _players; i++) '00000000-0000-0000-0001-${i.toString().padLeft(12, '0')}': 'Игрок $i',
+    };
+    if (players.isEmpty) return;
+    var author = players.keys.first;
+    var round = _hintRounds.where((r) => r > 0).firstOrNull ?? 1;
+    final selected = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(
+      builder: (c, update) => AlertDialog(title: const Text('Кто сообщил о письме?'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButton<String>(value: author, items: [for (final p in players.entries)
+            DropdownMenuItem(value: p.key, child: Text(p.value))], onChanged: (id) => update(() => author = id!)),
+          DropdownButton<int>(value: round, items: [for (var r = 1; r <= _rounds; r++)
+            DropdownMenuItem(value: r, child: Text('Раунд $r'))], onChanged: (r) => update(() => round = r!)),
+        ]), actions: [TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Выбрать письмо'))]),
+    ));
+    if (selected != true || !mounted) return;
+    final letter = await _pick(title: 'Исчезнувшее письмо', preferPool: true, exclude: {..._onBoard, ..._used});
+    if (letter == null || !mounted) return;
+    setState(() {
+      _useEvidence = true;
+      _evidence = {...?_evidence, 'players': players, 'reports': [
+        ...?(_evidence?['reports'] as List?), {'author': author, 'round': round, 'public': true, 'cards': [letter], 'notes': ['кидал эту']},
+      ]};
+    });
+    _think();
+  }
 
   Future<void> _boardCard(int row, int col) async {
     final card = _rows[row][col];
@@ -329,11 +386,14 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
                 label: const Text('Раунд')),
           ]),
           for (var i = 0; i < _hints.length; i++) _hintRound(i),
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _addCheck, icon: const Icon(Icons.add), label: const Text('Негативная проверка'))),
+          if (_evidence != null) SwitchListTile(title: const Text('Учитывать проверки и заявления'), value: _useEvidence,
+            onChanged: (on) { setState(() => _useEvidence = on); _think(); }),
           Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
             key: const Key('lab-test-summoned'), onPressed: _testingVoice ? null : _testSummoned,
-            icon: const Icon(Icons.cyclone_outlined), label: Text(_testingVoice ? 'Ждём ответ…' : 'Испытать Призванного'),
+            icon: const Icon(Icons.cyclone_outlined), label: Text(_testingVoice ? 'Ждём ответ…' : 'Испытать Призванных'),
           )),
-          if (_sample case final sample?)
+          for (final sample in _samples)
             ListTile(title: Text('${sample['name']} · ${(sample['version'] as List).join(' · ')}'),
               subtitle: SelectableText(sample['text'] as String? ?? 'Модель не дала реплику (${sample['provider']}, ${sample['outcome']}).')),
           const SizedBox(height: 16),
@@ -436,6 +496,7 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
 
   Widget _bot(Map b) {
     final unexplained = ((b['unexplained'] as List?) ?? const []).cast<String>();
+    final suspects = ((b['suspects'] as Map?) ?? {}).entries.toList()..sort((x, y) => (y.value as num).compareTo(x.value as num));
     return ExpansionTile(
         key: Key('lab-bot-${b['bot']}'),
         tilePadding: EdgeInsets.zero,
@@ -446,6 +507,8 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
               padding: EdgeInsets.only(bottom: 8),
               child: Text('Проценты — шанс карты во всех версиях. Голубая рамка — голос за карту в общей версии.',
                   style: TextStyle(fontSize: 12, color: AppColors.muted)))),
+          if (_useEvidence && _evidence != null && suspects.isNotEmpty)
+            Align(alignment: Alignment.centerLeft, child: Text('Подозрения: ${suspects.take(3).map((e) => "${e.key} ${((e.value as num) * 100).round()}%").join(", ")}')),
           for (final row in (b['rows'] as List).cast<Map>()) _thoughtRow(row),
           if (((b['explanations'] as List?) ?? const []).isNotEmpty) _version(b),
           if (unexplained.isNotEmpty)

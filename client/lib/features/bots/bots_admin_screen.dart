@@ -79,6 +79,23 @@ class BotsAdminScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(length: 2, child: Scaffold(
       appBar: AppBar(title: const Text('БОТЫ'), actions: [
+        IconButton(icon: const Icon(Icons.settings_voice_outlined), tooltip: 'Модель реплик', onPressed: () async {
+          final api = ref.read(apiProvider);
+          final settings = await runAction(context, () async => (await api.get('/admin/bots/speech-provider')) as Json);
+          if (settings == null || !context.mounted) return;
+          final provider = await showDialog<String>(context: context, builder: (c) => SimpleDialog(
+            title: const Text('Модель реплик'), children: [
+              for (final (id, label, ready) in [('yandex', 'Яндекс', 'yandexReady'), ('openai', 'OpenAI · ${settings['openAiModel']}', 'openAiReady')])
+                ListTile(title: Text(label), enabled: settings[ready] == true,
+                  subtitle: settings[ready] == true ? null : const Text('Нужен ключ на сервере'),
+                  trailing: settings['selected'] == id ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(c, id)),
+            ],
+          ));
+          if (provider != null && context.mounted) {
+            await runAction(context, () => api.put('/admin/bots/speech-provider/$provider', {}));
+          }
+        }),
         IconButton(
           key: const Key('bot-phrases'),
           tooltip: 'Фразы, выученные у людей',

@@ -363,7 +363,7 @@
   "orig_0362": ["silver-bar", "money", "count", "pay", "hold-in-hand", "hard", "metal", "heavy", "shape-box", "dominant-gray"],
   "orig_0363": ["jeans", "clothes", "wear", "soft", "body", "fashion", "fabric", "shape-pair", "dominant-blue"],
   "orig_0364": ["teddy-bear", "toy", "play", "hold-in-hand", "child", "body", "fabric", "soft", "shape-animal", "dominant-brown"],
-  "orig_0365": ["plague-mask", "wear", "protect", "light-weight", "body", "face", "leather", "hard", "shape-animal", "dominant-brown"],
+  "orig_0365": ["plague-mask", "wear", "protect", "light-weight", "body", "face", "medical", "doctor", "leather", "hard", "shape-animal", "dominant-brown"],
   "orig_0366": ["gavel", "tool", "hold-in-hand", "use", "hard", "handle", "wood", "law", "hit", "swing", "shape-handle-plus-head", "dominant-brown"],
   "orig_0367": ["holster", "container", "hold-in-hand", "carry", "open-close", "light-weight", "leather", "weapon", "wear", "belt", "bullet", "shape-container", "dominant-brown"],
   "orig_0368": ["memory-module", "electric", "use", "hard", "device", "energy", "metal", "plastic", "shape-flat", "dominant-green"],

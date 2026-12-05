@@ -1275,6 +1275,7 @@ class _Board extends StatelessWidget {
                     child: _dimOutside(r, outcomes.any((o) => o.kind == 'Row' && o.row == r && o.column == c), _decorate(v.board[r].cards[c], BoardCard(
                       cardId: v.board[r].cards[c],
                       size: size,
+                      onChecks: v.me != null && v.phase == 'Discussion' ? () => MarkSheet.show(context, screen, v.board[r].cards[c]) : null,
                       mark: screen.effectiveMark(v.board[r].cards[c]),
                       isTruth: v.truth != null && v.truth!.length > r && v.truth![r] == c,
                       thumbs: thumbs(r, c),
@@ -1326,6 +1327,7 @@ class BoardCard extends StatelessWidget {
     required this.cardId,
     required this.size,
     required this.mark,
+    this.onChecks,
     this.isTruth = false,
     this.chosen = false,
     this.chosenColor = AppColors.amber,
@@ -1349,6 +1351,7 @@ class BoardCard extends StatelessWidget {
   final String cardId;
   final double size;
   final CardMark? mark;
+  final VoidCallback? onChecks;
   final bool isTruth;
   final bool chosen;
   final Color chosenColor;
@@ -1396,9 +1399,9 @@ class BoardCard extends StatelessWidget {
         child: Stack(children: [
           CardImage(cardId: cardId, size: size, radius: radius),
           if (m != null && m.crosses > 0)
-            Positioned(left: 2, top: 2, child: CountBadge(key: Key('x-$cardId'), icon: Icons.close, text: '${m.crosses}', color: AppColors.red, fontSize: badge)),
+            Positioned(left: 2, top: 2, child: GestureDetector(onTap: onChecks, child: CountBadge(key: Key('x-$cardId'), icon: Icons.close, text: '${m.crosses}', color: AppColors.red, fontSize: badge))),
           if (m != null && m.checks > 0)
-            Positioned(right: 2, top: 2, child: CountBadge(key: Key('v-$cardId'), icon: Icons.check, text: '${m.checks}', color: AppColors.green, fontSize: badge)),
+            Positioned(right: 2, top: 2, child: GestureDetector(onTap: onChecks, child: CountBadge(key: Key('v-$cardId'), icon: Icons.check, text: '${m.checks}', color: AppColors.green, fontSize: badge))),
           if (thumbs.isNotEmpty)
             Positioned(
               right: 2,

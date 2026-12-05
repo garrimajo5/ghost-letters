@@ -829,6 +829,7 @@ class ChatMessage {
     this.mediaId,
     this.durationMs,
     this.cardNotes = const [],
+    this.cues = const [],
   });
 
   factory ChatMessage.fromJson(Json j) => ChatMessage(
@@ -843,6 +844,10 @@ class ChatMessage {
         mediaId: j['mediaId'] as String?,
         durationMs: (j['durationMs'] as num?)?.toInt(),
         cardNotes: _strings(j['cardNotes']),
+        cues: [for (final c in (j['cues'] as List? ?? const []).whereType<Map>())
+          if (c['target'] is String && c['offset'] is int)
+            (target: c['target'] as String, offset: c['offset'] as int, atMs: c['atMs'] as int?)],
+
       );
 
   static const _reportSeparator = '\n\nРазбор карт:\n';
@@ -862,6 +867,7 @@ class ChatMessage {
 
   /// Подписи под картами по порядку cardIds: «кидал эту», «проверял эту»…
   final List<String> cardNotes;
+  final List<({String target, int offset, int? atMs})> cues;
 
   String? noteFor(int index) {
     if (index >= cardNotes.length || cardNotes[index].isEmpty) return null;

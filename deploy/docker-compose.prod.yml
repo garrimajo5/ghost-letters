@@ -42,6 +42,8 @@ services:
       Admin__UserIds: ${ADMIN_USER_IDS:-}
       Lab__UserIds: ${LAB_USER_IDS:-}
       Speech__ApiKey: ${YANDEX_SPEECHKIT_API_KEY:-}
+      Speech__OpenAiKey: ${OPENAI_API_KEY:-}
+      Speech__OpenAiModel: ${OPENAI_TEXT_MODEL:-gpt-4.1-mini}
       Speech__FolderId: ${YANDEX_FOLDER_ID:-}
       Speech__LlmModel: ${YANDEX_LLM_MODEL:-}
       LiveKit__ApiKey: ${LIVEKIT_API_KEY:-}

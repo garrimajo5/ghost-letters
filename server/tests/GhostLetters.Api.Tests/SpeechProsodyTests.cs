@@ -5,6 +5,25 @@ namespace GhostLetters.Api.Tests;
 public sealed class SpeechProsodyTests
 {
     [Fact]
+    public void LexicalStressKeepsCaseAndLogicalEmphasis()
+    {
+        SpeechProsody.Stress("**Стетоскоп** и улику. Замок?").Should().Be("**Стетоск+оп** и ул+ику. Замок?");
+    }
+
+    [Fact]
+    public void SpeechCuesResolvePointingWithoutDisplayingCodes()
+    {
+        var player = Guid.NewGuid();
+        var state = new GhostLetters.Domain.Game.GameState {
+            Board = [new() { Category = GhostLetters.Domain.Game.Category.Motive, Cards = ["card"] }],
+            Players = [new() { Id = player, Seat = 2 }] };
+        var (line, cues) = SpeechCues.Read("Беру эту{мотив 1}. Савватия{игрок 3} подозреваю.", state,
+            GhostLetters.Infrastructure.Games.CardTags.Empty, new Dictionary<Guid,string>(), [], []);
+        line.Should().Be("Беру эту. Савватия подозреваю.");
+        cues.Select(c => (c.Offset,c.Target)).Should().Equal((5,"card"),(10,player.ToString()));
+    }
+
+    [Fact]
     public void CardName_GetsLogicalStress_OncePerSentence()
     {
         SpeechProsody.Mark("Думаю, мотив — птичья клетка. А место — кошка, и кошка точно.", ["птичья клетка", "кошка"])

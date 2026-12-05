@@ -691,6 +691,15 @@ void main() {
     expect(spans.single.style?.backgroundColor, ChatCardText.mentionMe);
   });
 
+  testWidgets('удержание карты во время своего показа открывает проверки', (tester) async {
+    await _open(tester, phone, allowed: const ['EndTurn'], edit: (view) => view['currentSpeaker'] = 'u2');
+    await tester.tap(find.byKey(const Key('board-0-0')));
+    await tester.pump();
+    await tester.longPress(find.byKey(const Key('board-0-0')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MarkSheet), findsOneWidget);
+  });
+
   testWidgets('своё слово: нажатие по полю сразу показ; без улик — «Выдвинуть версию», с уликой — «Связать»', (tester) async {
     final app = await _open(tester, phone, allowed: const ['EndTurn'], edit: (view) => view['currentSpeaker'] = 'u2');
     await tester.tap(find.byKey(const Key('board-0-0')));

@@ -110,7 +110,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Своя истина: отметить другую карту ряда.
-      await tester.ensureVisible(find.byKey(const Key('lab-board-0-1')));
+      await tester.scrollUntilVisible(find.byKey(const Key('lab-board-0-1')), -240, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lab-board-0-1')));
       await tester.pumpAndSettle();
@@ -118,14 +118,19 @@ void main() {
       await tester.pumpAndSettle();
       expect((app.api.named('labThink').last.$2.single as Map)['truth'], [1, 1]);
 
-      app.api.profileList = [const SummonedProfile(id: 'bis', name: 'Бис', lore: '', character: '', prompt: '', systemPrompt: '')];
+      app.api.profileList = [const SummonedProfile(id: 'bis', name: 'Бис', lore: '', character: '', prompt: '', systemPrompt: ''), const SummonedProfile(id: 'ren', name: 'Рэн', lore: '', character: '', prompt: '', systemPrompt: '')];
       await tester.ensureVisible(find.byKey(const Key('lab-test-summoned')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('lab-test-summoned')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Бис'));
+      await tester.pump();
+      await tester.tap(find.text('Рэн'));
+      await tester.pump();
+      await tester.tap(find.text('Испытать'));
       await tester.pumpAndSettle();
-      expect(find.text('Занавес рано опустили.'), findsOneWidget);
+      expect(app.api.named('labSummoned').map((call) => call.$2.first), containsAll(['bis', 'ren']));
+      expect(find.text('Занавес рано опустили.'), findsWidgets);
 
       // Мысли ботов: голоса и «почему».
       expect(find.byKey(const Key('lab-votes')), findsOneWidget);

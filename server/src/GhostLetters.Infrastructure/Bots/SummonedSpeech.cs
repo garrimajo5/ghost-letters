@@ -95,7 +95,7 @@ public static partial class SummonedSpeech
             if (string.IsNullOrWhiteSpace(decoded) || !string.IsNullOrWhiteSpace(tail)) return null;
             line = decoded;
         }
-        return line.IndexOfAny(['{','}','[',']','`']) >= 0 ? null : line.Trim();
+        return GhostLetters.Infrastructure.Speech.SpeechCues.Plain(line).IndexOfAny(['{','}','[',']','`']) >= 0 ? null : line.Trim();
     }
 
     private static string Unwrap(string response)

@@ -21,25 +21,19 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     private async Task<SummonedProfile> ProfileAsync(SummonedBot bot, CancellationToken ct) =>
         bot.Profile(await db.SummonedPersonas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bot.Id, ct));
 
-    public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct, BotMind? mind = null)
+    public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct)
     {
         var choices = Options(view, proposed);
-        if (choices.Count < 2) return new(proposed);
+        var finalBallot = proposed is CastVote { Suspect: not null };
+        if (choices.Count < 2 && !finalBallot) return new(proposed);
         if (!writer.Enabled)
         {
             Trace(view, bot, "move", "disabled", "fallback");
             return new(proposed);
         }
         var (messages, _) = await ContextAsync(bot, view, tags, privateTurn: true, [], ct);
-        if (proposed is CastVote && view.Finale?.CurrentStage is { CandidateColumns.Count: > 0 } stage)
-        {
-            var row = view.Board[stage.Row];
-            var belief = BotPlayer.Journal(view, tags, mind)?.Truth;
-            messages.Add(new("user", "Твоя рабочая версия по этому ряду с учётом всех открытых подсказок и известных тебе проверок. " +
-                "Сопоставь её со сказанным за столом и с интересами своей роли. i — номер варианта хода. " +
-                Describe(choices.Select((move, i) => move is CastVote { Column: int col }
-                    ? new { i, position = col + 1, card = tags.NameOf(row.Cards[col]), belief = belief?.GetValueOrDefault(row.Cards[col]) } : null).OfType<object>())));
-        }
+        if (finalBallot)
+            messages.Add(new("user", "Ты уже взвесил проверки, подозрения и интересы роли и выбрал, за кого проголосовать. Зафиксируй причину выбора в memory для следующей партии. Единственный ход — твой бюллетень, choice=0."));
         messages.Add(new("user", "Выбери ход ради победы своей роли. У смысловых связей карт приоритет над цветом и формой. " +
             "Верни только JSON: choice — целый индекс, memory — короткая личная запись о ситуации, своём замысле и впечатлениях об игроках. " +
             "Обнови прошлую запись, сохрани важное. Не выдавай догадки за факты. Ход: " + proposed.GetType().Name +
@@ -88,8 +82,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             GiveFirstClue => [new GiveFirstClue(null)],
             RevealHints r => r.CardIds.Select(c => new RevealHints([c]))
                 .Concat(r.CardIds.Select(c => new RevealHints(r.CardIds.Where(x => x != c).ToList()))).Append(new RevealHints([])),
-            CastVote when view.Finale?.CurrentStage is { } stage => stage.CandidateColumns.Select(c => new CastVote(c, null))
-                .Concat(stage.CandidateSuspects.Where(id => id != view.Me.Id).Select(id => new CastVote(null, id))).Append(new CastVote(null, null)),
+            // The ballot already includes the character's role, eligible candidates, checks and public testimony.
+            CastVote => [],
             ChooseTruth t => ChangedRows(view, t.Columns).Select(cols => new ChooseTruth(cols)),
             NameTruth t => ChangedRows(view, t.Columns).Select(cols => new NameTruth(cols)),
             TeamSuggest { Columns: { } cols } => ChangedRows(view, cols).Select(c => new TeamSuggest(c)),
@@ -163,7 +157,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         }
         var silent = SummonedBot.All.Select(b => b.Name).Where(n => n != bot.Name && !testimony.Any(t => t.Speaker == n)).ToList();
         var (words, result) = await WriteLineAsync(bot, profile, messages, cards, table, new SendChatRequest(ChatChannels.Public, draft, null, null), false, silent, testimony, ct);
-        return (words is null ? null : RussianGender.Speaker(words, !bot.Male), result);
+        return (words is null ? null : RussianGender.Speaker(SpeechCues.Plain(words), !bot.Male), result);
     }
 
     private async Task<(string? Words, (string Provider, string Outcome) Result)> WriteLineAsync(
@@ -216,6 +210,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Вопрос задай лишь когда тебе действительно нужен ответ конкретного собеседника. " +
             (silent.Count == 0 || testimony.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             (report ? "До тридцати слов об одной игровой детали. " : "") +
+            (round > 0 ? "Если указываешь на предмет или участника, сразу после слова поставь служебную метку в фигурных скобках: эта{мотив 1}, имя{игрок 3}. Ряд и номер колонки считаются с единицы, номер игрока равен seat + 1. Используй лишь точную позицию на этом столе. " : "") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
             "Сохрани действие из draft. При объяснении карт первая фраза воплощает delivery: одно наблюдение или действие, которое можно представить. " +
             "Названия обеих карт и общую категорию можно назвать дальше. Если уже выступал, зайди с другой стороны и смени первые три слова. " +
@@ -249,7 +244,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
 
         async Task<(string? Line, string Result, bool Append)> CheckAsync(SessionReply answer)
         {
-            var line = SummonedSpeech.FromModel(answer.Text);
+            var marked = SummonedSpeech.FromModel(answer.Text);
+            var line = marked is null ? null : SpeechCues.Plain(marked);
             var appendReport = report && line is not null && !line.Contains(draft, StringComparison.Ordinal);
             var result = line switch
             {
@@ -263,7 +259,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 _ when silent.Any(name => SummonedSpeech.Mentions(line, name)) => "unheard_player",
                 _ when !SummonedSpeech.HasSource(answer.Text, testimony, ownTurn) => "unsupported_attribution",
                 _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
-                _ when !ReferencesMatch(draft, line, report) => "card_refs_mismatch",
+                _ when !ReferencesMatch(draft, line, report) && !ReferencesMatch(draft, marked!, report) => "card_refs_mismatch",
                 _ => "accepted"
             };
             if (result == "accepted")
@@ -286,7 +282,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 ], ct, leadWithObservation ? SessionTask.ReviewClueOpening : SessionTask.Review);
                 result = ReviewOutcome(reviewed);
             }
-            return (line, result, appendReport);
+            return (result == "accepted" ? marked : line, result, appendReport);
         }
     }
 

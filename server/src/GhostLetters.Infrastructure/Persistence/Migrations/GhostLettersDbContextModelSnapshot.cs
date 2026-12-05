@@ -527,6 +527,10 @@ namespace GhostLetters.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("round");
 
+                    b.Property<string>("SpeechTimeline")
+                        .HasColumnType("text")
+                        .HasColumnName("speech_timeline");
+
                     b.Property<string>("Text")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
