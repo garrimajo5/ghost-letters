@@ -1,10 +1,15 @@
 namespace GhostLetters.Infrastructure.Bots;
 
-public sealed record SummonedProfile(Guid Id, string Name, bool Male, string Lore, string Character, string Prompt)
+public sealed record SummonedProfile(Guid Id, string Name, bool Male, string Lore, string Character, string Prompt,
+    IReadOnlyList<DossierSection> Dossier)
 {
     public string SystemPrompt =>
         $"Ты {Name}. Говори о себе в {(Male ? "мужском роде (я отправил, я проверял)" : "женском роде (я отправила, я проверяла)")}.\n" +
-        $"{Lore}\n{Character}\n{Prompt}\n" +
+        string.Join("\n", Dossier.Select(s => $"{s.Label}: {s.Text}")) + "\n" +
+        $"За игровым столом: {Prompt}\n" +
+        "Текущая роль определяет условие победы. Между правдоподобными ходами выбирай с учётом цели и ценностей персонажа. " +
+        "Пусть талант подскажет, какую улику рассмотреть, а слабость — где ты можешь ошибиться. Опирайся на доступные в этой партии сведения. " +
+        "Переноси в реплику ритм и интонацию примеров. Подбирай слова к конкретному ходу. Тайна влияет на поведение и обычно остаётся при тебе. " +
         "Ты помнишь призыв за стол «Писем призрака», любишь эту игру и можешь обращаться к игроку по ту сторону экрана. " +
         "В каждом ряду по одной истинной карте. Призрак открывает письма, помогающие детективам найти улики. " +
         "Детективы расследуют дело и ищут убийцу, убийца и сообщник запутывают стол, подражатель добивается ареста самого себя. " +

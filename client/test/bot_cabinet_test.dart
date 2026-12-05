@@ -38,8 +38,15 @@ void main() {
 
   testWidgets('продвинутые: лор, характер и промпт сохраняются отдельно от обычных ботов', (tester) async {
     final app = await _start(tester, admin: true);
-    app.api.profileList = [const SummonedProfile(id: 's1', name: 'Ивра', lore: 'Помнит хор.', character: 'Сдержанная.',
-        prompt: 'Говори тихо.', systemPrompt: 'Ты Ивра. Помнит хор. Сдержанная. Говори тихо.')];
+    app.api.profileList = [SummonedProfile.fromJson({'id': 's1', 'name': 'Ивра', 'lore': 'Помнит хор.',
+      'character': 'Сдержанная.', 'prompt': 'Говори тихо.', 'systemPrompt': 'Ты Ивра. Помнит хор. Сдержанная. Говори тихо.',
+      'dossier': [
+        {'label': 'Имя', 'text': 'Ивра'},
+        {'label': 'Краткая биография', 'text': 'Помнит хор.', 'editField': 'lore'},
+        {'label': 'Характер и поведение', 'text': 'Сдержанная.', 'editField': 'character'},
+        {'label': 'Тайна', 'text': 'Ждёт отзвука.'},
+      ],
+    })];
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Боты (кабинет)'));
@@ -50,8 +57,9 @@ void main() {
     await tester.tap(find.text('Ивра'));
     await tester.pumpAndSettle();
     expect(tester.widgetList<Image>(find.byType(Image)).any((i) => i.semanticLabel == 'Портрет Ивра'), isTrue);
-    expect(find.widgetWithText(TextFormField, 'Лор'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, 'Характер'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Краткая биография'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Характер и поведение'), findsOneWidget);
+    expect(find.text('Ждёт отзвука.'), findsOneWidget);
     await tester.ensureVisible(find.widgetWithText(TextFormField, 'Промпт для сессии'));
     await tester.enterText(find.widgetWithText(TextFormField, 'Промпт для сессии'), 'Помни победителей.');
     await tester.ensureVisible(find.text('Сохранить'));

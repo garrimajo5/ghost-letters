@@ -1040,13 +1040,22 @@ class BotRelationship {
 
 class SummonedProfile {
   const SummonedProfile({required this.id, required this.name, required this.lore, required this.character,
-    required this.prompt, required this.systemPrompt});
+    required this.prompt, required this.systemPrompt, this.dossier = const []});
 
   factory SummonedProfile.fromJson(Json j) => SummonedProfile(id: j['id'] as String, name: j['name'] as String,
       lore: j['lore'] as String, character: j['character'] as String, prompt: j['prompt'] as String,
-      systemPrompt: j['systemPrompt'] as String);
+      systemPrompt: j['systemPrompt'] as String,
+      dossier: (j['dossier'] as List? ?? const []).map((s) => DossierSection.fromJson(s as Json)).toList());
 
   final String id, name, lore, character, prompt, systemPrompt;
+  final List<DossierSection> dossier;
+}
+
+class DossierSection {
+  const DossierSection(this.label, this.text, [this.editField]);
+  factory DossierSection.fromJson(Json j) => DossierSection(j['label'] as String, j['text'] as String, j['editField'] as String?);
+  final String label, text;
+  final String? editField;
 }
 
 class BotSpectra {

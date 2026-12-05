@@ -137,6 +137,20 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var cabinet = "/api/v1/admin/bots/summoned";
         var profiles = await admin.GetAsync(cabinet);
         profiles.GetArrayLength().Should().Be(10);
+        string[] labels = ["Имя", "Биологический/календарный возраст", "Происхождение", "Раса", "Род занятий",
+            "Краткая биография", "Внешность", "Особые приметы", "Характер и поведение", "Особенности речи",
+            "Характерные выражения", "Сила, талант", "Слабость", "Тайна", "Маркеры персонажа", "Ценности", "Антиценности", "Цель"];
+        foreach (var profile in profiles.EnumerateArray())
+        {
+            var dossier = profile.GetProperty("dossier").EnumerateArray().ToArray();
+            dossier.Select(s => s.Str("label")).Should().Equal(labels);
+            dossier[0].Str("text").Should().Be(profile.Str("name"));
+            foreach (var section in dossier)
+            {
+                section.Str("text").Should().NotBeNullOrWhiteSpace();
+                profile.Str("systemPrompt").Should().Contain($"{section.Str("label")}: {section.Str("text")}");
+            }
+        }
         var bis = SummonedBot.All.Single(b => b.Name == "Бис");
         bis.Male.Should().BeFalse();
         characters.Single(b => b.Id("id") == bis.Id).Str("nickname").Should().Be("Бис");
@@ -176,6 +190,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         await guest.GetAsync(cabinet, HttpStatusCode.Forbidden);
         await guest.PutAsync($"{cabinet}/{lida}", edit, HttpStatusCode.Forbidden);
         var saved = await admin.PutAsync($"{cabinet}/{lida}", edit);
+        var savedSections = saved.GetProperty("dossier").EnumerateArray().ToDictionary(s => s.Str("label"), s => s.Str("text"));
+        savedSections["Краткая биография"].Should().Be(edit.lore);
+        savedSections["Характер и поведение"].Should().Be(edit.character);
+        savedSections["Тайна"].Should().Be(SummonedBot.All[0].Dossier.Secret);
         saved.Str("systemPrompt").Should().Contain(edit.lore).And.Contain(edit.character).And.Contain(edit.prompt).And.Contain("женском роде");
         lidaProfile.Str("lore").Should().NotBe(edit.lore);
         await guest.PostAsync($"/api/v1/lobbies/{guestLobby.Id("id")}/bots?botId={lida}", null, HttpStatusCode.Forbidden);
