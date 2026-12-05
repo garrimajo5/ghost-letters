@@ -67,6 +67,11 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         SummonedSpeech.HasSource(attribution, [("Лида", "Это похоже на дерево.")], ownTurn: true).Should().BeFalse();
         SummonedSpeech.HasSource(attribution, [("Рэн", "Это похоже на дерево.")]).Should().BeFalse();
         SummonedSpeech.HasSource(attribution, [("Лида", "Это похоже на дерево.")]).Should().BeTrue();
+        var tableClaim = "Любопытно, что вы полагаете чулок и фенечку схожими. А что вы думаете?";
+        SummonedSpeech.HasSource(tableClaim, [], ownTurn: true).Should().BeFalse();
+        SummonedSpeech.HasSource("Вы считаете эти карты похожими?", [], ownTurn: true).Should().BeTrue();
+        SummonedSpeech.IsRefusal("Я не могу обсуждать эту тему. Давайте поговорим о чём-нибудь ещё.").Should().BeTrue();
+        SummonedSpeech.IsRefusal("Не могу решить, на какую карту указывает письмо.").Should().BeFalse();
         var archived = envelope + "\nПроверял место 5.";
         SummonedSpeech.ForDisplay(SummonedBot.All[1].Id, archived).Should().Be("«Так и сказал?»" + SummonedSpeech.ReportSeparator + "Проверял место 5.");
         SummonedSpeech.ForDisplay(Guid.NewGuid(), archived).Should().Be(archived);

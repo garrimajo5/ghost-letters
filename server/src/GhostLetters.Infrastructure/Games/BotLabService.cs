@@ -163,11 +163,22 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         var lab = Think(request with { Truth = null, Bots = [bot.Name] }, tags);
         var thought = lab.Bots.Single();
         var version = thought.Rows.Select(r => lab.Names[r.Cards[r.Vote].Card]).ToList();
-        // The separate version is already shown in the lab. Give the actor the best-supported
-        // part of that version to speak about, just as a turn at the table has a focus.
-        var focus = thought.Rows.Select(r => r.Cards[r.Vote])
-            .OrderByDescending(c => c.Belief * (c.Links.FirstOrDefault()?.Similarity ?? 0))
-            .ThenByDescending(c => c.Belief).First();
+        // Sample what to discuss from this character's own probable cards. Keep the
+        // draw reproducible when comparing voices or replaying the same board.
+        var focusSeed = bot.Number;
+        foreach (var id in request.Board.SelectMany(r => r.Cards).Concat(request.Hints.SelectMany(h => h.Cards)))
+            foreach (var ch in id) focusSeed = unchecked(31 * focusSeed + ch);
+        var random = new Random(focusSeed);
+        var ranked = thought.Rows.Select(r => r.Cards[r.Vote])
+            .Select(c => (Card: c, Weight: c.Belief * (c.Links.FirstOrDefault()?.Similarity ?? 0)))
+            .OrderByDescending(x => x.Weight).ThenByDescending(x => x.Card.Belief).ToArray();
+        var pick = random.NextDouble() * ranked.Sum(x => x.Weight);
+        var focus = ranked[0].Card;
+        foreach (var (card, weight) in ranked)
+        {
+            pick -= weight;
+            if (pick <= 0) { focus = card; break; }
+        }
         var support = focus.Links.FirstOrDefault();
         var table = new { chosen = lab.Names[focus.Card], openedLetter = support is null ? null : lab.Names[support.Hint],
             reason = support?.Why, probability = Math.Round(focus.Belief, 2) };

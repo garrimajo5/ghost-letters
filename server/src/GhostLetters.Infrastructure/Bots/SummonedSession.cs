@@ -202,7 +202,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         {
             messages.Add(new("user", result == "card_refs_mismatch"
                 ? "Сформулируй заново своим голосом. Ссылки на позиции карт должны совпадать с черновиком. В личном комментарии к отчёту достаточно названия предмета."
-                : "Теперь скажи только собственную мысль о картах. Чужих высказываний в этой реплике не пересказывай."));
+                : "Начни с предмета, который ты лично видишь на карте. Говори от первого лица, без обращений к столу и без ссылок на других игроков."));
             ownTurn = true;
             reply = await writer.ContinueAsync(messages, ct);
             (line, result, appendReport) = Check(reply);
@@ -217,6 +217,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             {
                 null or "" => "fallback",
                 { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
+                _ when SummonedSpeech.IsRefusal(line) => "provider_refusal",
                 _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + draft.Length > ChatService.MaxTextLength => "invalid_length",
                 _ when silent.Any(name => SummonedSpeech.Mentions(line, name)) => "unheard_player",
                 _ when !SummonedSpeech.HasSource(answer.Text, testimony, ownTurn) => "unsupported_attribution",
