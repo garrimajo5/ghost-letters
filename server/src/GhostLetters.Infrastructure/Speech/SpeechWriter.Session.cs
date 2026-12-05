@@ -11,7 +11,7 @@ public sealed partial class SpeechWriter
 {
     // The durable conversation lives on our server. The provider receives only the
     // messages selected for this character and this table on the current turn.
-    public async Task<SessionReply> ContinueAsync(IReadOnlyList<SessionMessage> messages, CancellationToken ct, bool decision = false)
+    public async Task<SessionReply> ContinueAsync(IReadOnlyList<SessionMessage> messages, CancellationToken ct, bool decision = false, IReadOnlyList<string>? speakers = null)
     {
         if (!Enabled) return new(null, "disabled");
         lock (gate)
@@ -36,12 +36,20 @@ public sealed partial class SpeechWriter
                 required = new[] { "choice", "memory" }, additionalProperties = false
             }
         } };
-        else body["response_format"] = new { type = "json_schema", json_schema = new {
-            name = "spoken_line", strict = true, schema = new {
-                type = "object", properties = new { text = new { type = "string" }, speaker = new { type = "string" }, quote = new { type = "string" } },
-                required = new[] { "text", "speaker", "quote" }, additionalProperties = false
+        else
+        {
+            var fields = new Dictionary<string, object> { ["text"] = new { type = "string" } };
+            if (speakers is { Count: > 0 })
+            {
+                fields["speaker"] = new { type = "string", @enum = speakers.Prepend("").Distinct().ToArray() };
+                fields["quote"] = new { type = "string" };
             }
-        } };
+            body["response_format"] = new { type = "json_schema", json_schema = new {
+                name = "spoken_line", strict = true, schema = new {
+                    type = "object", properties = fields, required = fields.Keys.ToArray(), additionalProperties = false
+                }
+            } };
+        }
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         try
         {

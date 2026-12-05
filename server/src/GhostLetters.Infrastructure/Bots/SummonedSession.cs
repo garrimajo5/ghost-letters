@@ -140,12 +140,23 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     }
 
     public async Task<(string? Words, (string Provider, string Outcome) Result)> PreviewAsync(SummonedBot bot,
-        object table, string draft, CancellationToken ct)
+        object table, string draft, IReadOnlyList<LabStatement> discussion, CancellationToken ct)
     {
         var edits = await db.SummonedPersonas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bot.Id, ct);
         List<SessionMessage> messages = [new("system", bot.Profile(edits).SystemPrompt),
-            new("user", Describe(new { session = new { bot = bot.Id, laboratory = true }, role = "Детектив", history = Array.Empty<string>(), table }))];
-        var (words, result) = await WriteLineAsync(bot, messages, new SendChatRequest(ChatChannels.Public, draft, null, null), false, [], [], ct);
+            new("user", Describe(new { session = new { bot = bot.Id, laboratory = true }, role = "Детектив", table }))];
+        List<(string Speaker, string Words)> testimony = [];
+        foreach (var statement in discussion)
+        {
+            if (statement.From == bot.Name) messages.Add(new("assistant", statement.Text));
+            else
+            {
+                messages.Add(new("user", Describe(new { from = statement.From, text = statement.Text })));
+                testimony.Add((statement.From, statement.Text));
+            }
+        }
+        var silent = SummonedBot.All.Select(b => b.Name).Where(n => n != bot.Name && !testimony.Any(t => t.Speaker == n)).ToList();
+        var (words, result) = await WriteLineAsync(bot, messages, new SendChatRequest(ChatChannels.Public, draft, null, null), false, silent, testimony, ct);
         return (words is null ? null : RussianGender.Speaker(words, !bot.Male), result);
     }
 
@@ -155,25 +166,30 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     {
         var draft = request.Text!;
         var report = draft.Contains('\n');
+        // An example exchange conveys the rhythm without making it part of the table's testimony.
+        messages.Add(new("user", "Отдельная проба голоса до партии. Покажи, как ты разговариваешь в быту."));
+        messages.Add(new("assistant", Describe(new { text = bot.VoiceExample })));
         messages.Add(new("user", (team ? "Ответь своим союзникам." : "Сейчас твоё слово перед всем столом.") +
-            $" Ты {bot.Name}. Вот как у тебя звучит совершенно другой разговор: «{bot.VoiceExample}» " +
+            $" Ты {bot.Name}. Вернись к столу. " +
             "Передай характер из своего описания делом и интонацией. Образец нужен только для ритма. Подбери собственные слова и образ из нынешней партии. " +
             "Открытое письмо призрака подсказывает предмет в ряду. Выбери убедительную для тебя связь. Если основание шаткое, дай это понять. " +
             (report ? "Точный отчёт о письме и проверках появится сразу под твоей репликой. Скажи, за какую догадку лично ручаешься или в чём сомневаешься. Называй предмет словами. "
                     : "Сохрани смысл заявленной проверки, цель, адресата и ссылки на ряд и колонку. ") +
-            (testimony.Count == 0 ? "Чужих высказываний перед тобой нет. Выскажи собственную догадку. " :
-                "Если приписываешь кому-то мысль, укажи в speaker автора из этой беседы, в quote его точные слова, подтверждающие именно эту мысль. ") +
-            "Для своей догадки оставь speaker и quote пустыми. Вопрос задай лишь когда тебе действительно нужен ответ конкретного собеседника. " +
-            (silent.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
+            (testimony.Count == 0 ? "Чужих высказываний перед тобой нет. Выскажи свою догадку только от первого лица. " :
+                "Если приписываешь кому-то мысль, укажи в speaker автора из этой беседы, в quote его точные слова, подтверждающие именно эту мысль. Для своей догадки оставь оба поля пустыми. ") +
+            "Вопрос задай лишь когда тебе действительно нужен ответ конкретного собеседника. " +
+            (silent.Count == 0 || testimony.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова, без ремарок, подписи и полей истории. " +
             Describe(new { draft = request.Text, cards = request.CardIds, notes = request.CardNotes })));
-        var reply = await writer.ContinueAsync(messages, ct);
+        var ownTurn = testimony.Count == 0;
+        var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = Check(reply);
         if (result is "card_refs_mismatch" or "unsupported_attribution" or "unheard_player")
         {
             messages.Add(new("user", result == "card_refs_mismatch"
                 ? "Сформулируй заново своим голосом. Ссылки на позиции карт должны совпадать с черновиком. В личном комментарии к отчёту достаточно названия предмета."
-                : "Сформулируй заново от своего лица. Для собственной мысли оставь speaker и quote пустыми."));
+                : "Теперь скажи только собственную мысль о картах. Чужих высказываний в этой реплике не пересказывай."));
+            ownTurn = true;
             reply = await writer.ContinueAsync(messages, ct);
             (line, result, appendReport) = Check(reply);
         }
@@ -189,7 +205,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
                 _ when appendReport && line.Length + SummonedSpeech.ReportSeparator.Length + draft.Length > ChatService.MaxTextLength => "invalid_length",
                 _ when silent.Any(name => SummonedSpeech.Mentions(line, name)) => "unheard_player",
-                _ when !SummonedSpeech.HasSource(answer.Text, testimony) => "unsupported_attribution",
+                _ when !SummonedSpeech.HasSource(answer.Text, testimony, ownTurn) => "unsupported_attribution",
                 _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
                 _ when !ReferencesMatch(draft, line, report) => "card_refs_mismatch",
                 _ => "accepted"
