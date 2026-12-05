@@ -6,7 +6,7 @@ namespace GhostLetters.Infrastructure.Speech;
 
 public sealed record SessionMessage(string Role, string Content);
 public sealed record SessionReply(string? Text, string Outcome);
-public enum SessionTask { Speech, Decision, Review }
+public enum SessionTask { Speech, Decision, Review, ReviewClueOpening }
 
 public sealed partial class SpeechWriter
 {
@@ -25,15 +25,17 @@ public sealed partial class SpeechWriter
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Api-Key", apiKey);
         request.Headers.Add("OpenAI-Project", folderId);
+        var reviewing = task is SessionTask.Review or SessionTask.ReviewClueOpening;
         var body = new Dictionary<string, object>
         {
             ["model"] = $"gpt://{folderId}/{model}",
             ["messages"] = messages.Select(m => new { role = m.Role, content = m.Content }),
-            ["temperature"] = task == SessionTask.Review ? 0 : .65, ["max_tokens"] = task == SessionTask.Review ? 48 : 420
+            ["temperature"] = reviewing ? 0 : .65, ["max_tokens"] = reviewing ? 48 : 420
         };
-        if (task == SessionTask.Review) body["response_format"] = new { type = "json_schema", json_schema = new {
+        if (reviewing) body["response_format"] = new { type = "json_schema", json_schema = new {
             name = "dialogue_review", strict = true, schema = new {
-                type = "object", properties = new { verdict = new { type = "string", @enum = new[] { "ok", "invented_position", "off_topic" } } },
+                type = "object", properties = new { verdict = new { type = "string", @enum = task == SessionTask.ReviewClueOpening
+                    ? new[] { "ok", "invented_position", "off_topic", "card_list_opening" } : new[] { "ok", "invented_position", "off_topic" } } },
                 required = new[] { "verdict" }, additionalProperties = false
             }
         } };
