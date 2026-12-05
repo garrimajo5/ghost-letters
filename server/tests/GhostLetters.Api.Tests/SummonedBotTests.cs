@@ -18,6 +18,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     private sealed class Model : HttpMessageHandler
     {
         public int LabCalls { get; private set; }
+        public int IvraCalls { get; private set; }
         public int RejectedReviews { get; private set; }
         public readonly ConcurrentQueue<JsonElement> Contexts = new();
         public readonly ConcurrentQueue<(Guid Id, string System)> Prompts = new();
@@ -64,6 +65,12 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 body.GetProperty("response_format").GetProperty("json_schema").Str("name").Should().Be("spoken_line");
                 var fields = body.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema").GetProperty("properties");
                 var text = firstLabCall ? "Любопытно, что вы избрали фенечку." : "Я проверял письмо." + (draft.Contains('\n') ? "" : " " + draft.Replace("вот эту", "эту"));
+                if (context.GetProperty("session").TryGetProperty("laboratory", out _) && bot == SummonedBot.All[3].Id)
+                {
+                    var own = messages.EnumerateArray().Single(m => m.Str("role") == "assistant").Str("content");
+                    text = ++IvraCalls == 1 ? own : "Я слышу другой отзвук.";
+                    SummonedBot.All[3].OpeningDirections.Should().ContainSingle(d => prompt.Contains(d));
+                }
                 if (fields.TryGetProperty("speaker", out var speaker))
                 {
                     speaker.GetProperty("enum").EnumerateArray().Should().Contain(s => s.GetString() == "");
@@ -159,6 +166,11 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var next = await guest.PostAsync($"/api/v1/admin/sandbox/lab/summoned/{ren.Id}", new { board.board, board.hints,
             discussion = new[] { new { from = ren.Name, text = "Моя прошлая фраза." }, new { from = "Лида", text = "Мысль другого игрока." } } });
         next.Str("outcome").Should().Be("accepted");
+        var ivra = SummonedBot.All.Single(b => b.Name == "Ивра");
+        var echo = await guest.PostAsync($"/api/v1/admin/sandbox/lab/summoned/{ivra.Id}", new { board.board, board.hints,
+            discussion = new[] { new { from = ivra.Name, text = "Я слышу колокол." } } });
+        model.IvraCalls.Should().Be(2);
+        echo.Str("text").Should().Be("Я слышу другой отзвук.");
         var lidaProfile = profiles.EnumerateArray().Single(p => p.Id("id") == lida);
         var edit = new { lore = "Выросла у станции.", character = "Всегда отвечает на письма.", prompt = "Вспоминай станцию." };
         await guest.GetAsync(cabinet, HttpStatusCode.Forbidden);
