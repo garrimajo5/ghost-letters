@@ -163,8 +163,10 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         var thought = lab.Bots.Single();
         var version = thought.Rows.Select(r => lab.Names[r.Cards[r.Vote].Card]).ToList();
         var table = new {
-            rows = thought.Rows.Select(r => new { r.Category, cards = r.Cards.Select(c => new { name = lab.Names[c.Card], c.Belief,
-                clues = c.Links.Select(l => new { hint = lab.Names[l.Hint], l.Why }) }) }),
+            myReading = thought.Rows.Select(r => r.Cards[r.Vote]).Select(card => new {
+                suspectedCard = lab.Names[card.Card], probability = Math.Round(card.Belief, 2),
+                supportingLetters = card.Links.Select(l => new { openedLetter = lab.Names[l.Hint], reason = l.Why, strength = Math.Round(l.Similarity, 2) })
+            }),
             hints = request.Hints.Select(h => new { h.Round, cards = h.Cards.Select(c => tags.NameOf(c) ?? c) })
         };
         var draft = "Моя рабочая версия по рядам.\n" + string.Join(", ", version);
