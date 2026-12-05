@@ -18,6 +18,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     private static readonly JsonSerializerOptions PromptJson = new(GameJson.Options) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static string Describe<T>(T value) => JsonSerializer.Serialize(value, PromptJson);
 
+    private async Task<SummonedProfile> ProfileAsync(SummonedBot bot, CancellationToken ct) =>
+        bot.Profile(await db.SummonedPersonas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bot.Id, ct));
+
     public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct, BotMind? mind = null)
     {
         var choices = Options(view, proposed);
@@ -128,13 +131,14 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         }
         var team = request.Channel == ChatChannels.KillerTeam;
         List<(string Speaker, string Words)> testimony = [];
-        var messages = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct, testimony);
+        var profile = await ProfileAsync(bot, ct);
+        var messages = await ContextAsync(bot, view, tags, team, request.CardIds ?? [], ct, testimony, profile);
         var heard = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == view.GameId && m.AuthorId != null &&
                 (m.Channel == ChatChannels.Public || team && m.Channel == ChatChannels.KillerTeam))
             .Select(m => m.AuthorId!.Value).Distinct().ToListAsync(ct);
         var silentIds = view.Players.Select(p => p.Id).Except(heard).Where(id => id != bot.Id).ToList();
         var silent = await db.Users.Where(u => silentIds.Contains(u.Id)).Select(u => u.Nickname).ToListAsync(ct);
-        var (words, result) = await WriteLineAsync(bot, messages, request, team, silent.Select(BotNames.Bare).ToArray(), testimony, ct);
+        var (words, result) = await WriteLineAsync(bot, profile, messages, request, team, silent.Select(BotNames.Bare).ToArray(), testimony, ct, view.Round);
         Trace(view, bot, "speech", result.Provider, result.Outcome);
         return words;
     }
@@ -142,8 +146,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     public async Task<(string? Words, (string Provider, string Outcome) Result)> PreviewAsync(SummonedBot bot,
         object table, string draft, IReadOnlyList<LabStatement> discussion, CancellationToken ct)
     {
-        var edits = await db.SummonedPersonas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bot.Id, ct);
-        List<SessionMessage> messages = [new("system", bot.Profile(edits).SystemPrompt),
+        var profile = await ProfileAsync(bot, ct);
+        List<SessionMessage> messages = [new("system", profile.SystemPrompt),
             new("user", Describe(new { session = new { bot = bot.Id, laboratory = true }, role = "Детектив", table }))];
         List<(string Speaker, string Words)> testimony = [];
         foreach (var statement in discussion)
@@ -156,16 +160,23 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             }
         }
         var silent = SummonedBot.All.Select(b => b.Name).Where(n => n != bot.Name && !testimony.Any(t => t.Speaker == n)).ToList();
-        var (words, result) = await WriteLineAsync(bot, messages, new SendChatRequest(ChatChannels.Public, draft, null, null), false, silent, testimony, ct);
+        var (words, result) = await WriteLineAsync(bot, profile, messages, new SendChatRequest(ChatChannels.Public, draft, null, null), false, silent, testimony, ct);
         return (words is null ? null : RussianGender.Speaker(words, !bot.Male), result);
     }
 
     private async Task<(string? Words, (string Provider, string Outcome) Result)> WriteLineAsync(
-        SummonedBot bot, List<SessionMessage> messages, SendChatRequest request, bool team, IReadOnlyList<string> silent,
-        IReadOnlyList<(string Speaker, string Words)> testimony, CancellationToken ct)
+        SummonedBot bot, SummonedProfile profile, List<SessionMessage> messages, SendChatRequest request, bool team, IReadOnlyList<string> silent,
+        IReadOnlyList<(string Speaker, string Words)> testimony, CancellationToken ct, int round = 0)
     {
         var draft = request.Text!;
         var report = draft.Contains('\n');
+        var point = draft;
+        if (report)
+        {
+            var lines = draft.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var rows = lines.Where(l => l.StartsWith('•')).ToArray();
+            point = rows.Length > 0 ? rows[(bot.Number + round - 1) % rows.Length] : lines.FirstOrDefault() ?? draft;
+        }
         // An example exchange conveys the rhythm without making it part of the table's testimony.
         messages.Add(new("user", "Отдельная проба голоса до партии. Покажи, как ты разговариваешь в быту."));
         messages.Add(new("assistant", Describe(new { text = bot.VoiceExample })));
@@ -180,7 +191,10 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Вопрос задай лишь когда тебе действительно нужен ответ конкретного собеседника. " +
             (silent.Count == 0 || testimony.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова, без ремарок, подписи и полей истории. " +
-            Describe(new { draft = request.Text, cards = request.CardIds, notes = request.CardNotes })));
+            Describe(new { draft = point, cards = request.CardIds, notes = request.CardNotes })));
+        messages.Add(new("user", $"Сыграй этот момент. Ты {profile.Name}. {profile.Character} {profile.Prompt}\n" +
+            (report ? "Тебе дают слово на один вдох. Возьми одну деталь и сделай с ней что-нибудь в своей манере. До тридцати слов. " : "") +
+            "Как прозвучит твоя фраза вслух? В text сразу начни с неё."));
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = Check(reply);
@@ -229,7 +243,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     private static string Clip(string value, int length) => value.Length <= length ? value : value[..length];
 
     private async Task<List<SessionMessage>> ContextAsync(SummonedBot bot, PlayerView view, CardTags tags, bool privateTurn,
-        IReadOnlyList<string> attached, CancellationToken ct, List<(string Speaker, string Words)>? testimony = null)
+        IReadOnlyList<string> attached, CancellationToken ct, List<(string Speaker, string Words)>? testimony = null, SummonedProfile? profile = null)
     {
         var seat = await (from p in db.GamePlayers.AsNoTracking()
                           join g in db.Games on p.GameId equals g.Id
@@ -270,9 +284,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             return new { id, name = tags.NameOf(id), meanings = a.Meanings.Take(6).Select(m => new { m.Label, m.Weight }),
                 details = a.Details.Take(3).Select(d => new { d.Label, d.Weight }), a.Colors, a.Shapes };
         });
-        var edits = await db.SummonedPersonas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bot.Id, ct);
+        profile ??= await ProfileAsync(bot, ct);
         var messages = new List<SessionMessage> {
-            new("system", bot.Profile(edits).SystemPrompt),
+            new("system", profile.SystemPrompt),
             new("user", Describe(new { session = new { bot = bot.Id, game = view.GameId }, memory,
                 journal = privateTurn ? seat.AiMemory : null, journalVersion = privateTurn ? seat.AiMemoryVersion : null,
                 view, players = view.Players.Select(p => new { p.Id, name = names.GetValueOrDefault(p.Id) }), cards }))

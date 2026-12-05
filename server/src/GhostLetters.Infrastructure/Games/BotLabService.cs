@@ -163,14 +163,16 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         var lab = Think(request with { Truth = null, Bots = [bot.Name] }, tags);
         var thought = lab.Bots.Single();
         var version = thought.Rows.Select(r => lab.Names[r.Cards[r.Vote].Card]).ToList();
-        var table = new {
-            myReading = thought.Rows.Select(r => r.Cards[r.Vote]).Select(card => new {
-                suspectedCard = lab.Names[card.Card], probability = Math.Round(card.Belief, 2),
-                supportingLetters = card.Links.Select(l => new { openedLetter = lab.Names[l.Hint], reason = l.Why, strength = Math.Round(l.Similarity, 2) })
-            }),
-            hints = request.Hints.Select(h => new { h.Round, cards = h.Cards.Select(c => tags.NameOf(c) ?? c) })
-        };
-        var draft = "Моя рабочая версия по рядам.\n" + string.Join(", ", version);
+        // The separate version is already shown in the lab. Give the actor the best-supported
+        // part of that version to speak about, just as a turn at the table has a focus.
+        var focus = thought.Rows.Select(r => r.Cards[r.Vote])
+            .OrderByDescending(c => c.Belief * (c.Links.FirstOrDefault()?.Similarity ?? 0))
+            .ThenByDescending(c => c.Belief).First();
+        var support = focus.Links.FirstOrDefault();
+        var table = new { chosen = lab.Names[focus.Card], openedLetter = support is null ? null : lab.Names[support.Hint],
+            reason = support?.Why, probability = Math.Round(focus.Belief, 2) };
+        var draft = (support is null ? $"Я пока только предполагаю: {table.chosen}." :
+            $"Письмо «{table.openedLetter}» подсказывает «{table.chosen}»: {table.reason}.") + "\n" + string.Join(", ", version);
         var discussion = request.Discussion ?? [];
         if (discussion.Count > 16 || discussion.Any(s => s is null || string.IsNullOrWhiteSpace(s.From) || s.From.Length > 80 ||
                 string.IsNullOrWhiteSpace(s.Text) || s.Text.Length > 600))
