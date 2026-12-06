@@ -52,6 +52,35 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         cues.Should().ContainSingle().Which.Target.Should().Be("bandage");
     }
 
+    [Theory]
+    [InlineData("Прежняя версия — место 1. ")]
+    [InlineData("Пересмотрел выбор: место 1 → место 2. ")]
+    public void PreviousVoteIsNeverAClueForTheNewVote(string revision)
+    {
+        BoardRowView[] board = [new(Category.Place, ["снегоступ", "статуэтка"]), new(Category.Motive, ["свитер"])];
+        HintGroupView[] hints = [new(3, ["манекен", "муфта"])];
+        var focus = SummonedSpeech.DiscussionFocus($"Итог:\n• {revision}место 2 — Подсказка р.3 №1: искусство.\n• мотив 1 — Подсказка р.3 №2: одежда.",
+            board, hints, 3, 3, finalOverview: true);
+        focus.Cards.Should().NotContain(c => c.Id == "снегоступ");
+        focus.Line.Should().NotContain("место 1");
+        focus.Readings.Should().BeEquivalentTo([new SummonedSpeech.Reading("манекен", "статуэтка"), new("муфта", "свитер")]);
+    }
+
+    [Fact]
+    public void Ea2eRenExplainsStarAniseWithoutTreatingHisOtherVotesAsClues()
+    {
+        BoardRowView[] board = [new(Category.Method, ["кукурузный початок"]), new(Category.Motive, ["свитер"]),
+            new(Category.Secret, ["кристаллы"]), new(Category.Place, ["статуэтка"])];
+        HintGroupView[] hints = [new(1, ["бадьян"]), new(3, ["спил дерева", "манекен", "муфта"])];
+        var vote = SummonedSpeech.DiscussionFocus("Моя версия: способ 1, тайна 1, мотив 1, место 1.", board, hints, 3, 5);
+        var notes = new[] { "улика", "думаю, эта:0", "думаю, эта", "думаю, эта", "думаю, эта" };
+        var focus = SummonedSpeech.WithAttachedClue(vote, board, hints, ["бадьян", "кукурузный початок", "кристаллы", "свитер", "статуэтка"], notes);
+        focus.Readings.Should().ContainSingle().Which.Should().Be(new SummonedSpeech.Reading("бадьян", "кукурузный початок"));
+        focus.Cards.Select(c => c.Id).Should().Equal("бадьян", "кукурузный початок");
+        var bad = SummonedSpeech.WithAttachedClue(vote, board, hints, ["свитер", "кукурузный початок"], notes);
+        bad.Readings.Should().BeEmpty();
+    }
+
     [Fact]
     public void F88eDiscussionKeepsRevealedLettersAndMissingChecksDistinct()
     {
@@ -72,6 +101,19 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             board, hints, 3, 5, "orig_0170");
         pending.OwnMiss.Should().BeNull();
         missed.Cards.Should().OnlyContain(c => c.RevealRound == null);
+    }
+
+    [Fact]
+    public void Ea2eSavvatyRetainsHisReportedChestCheckAlongsideStarAnise()
+    {
+        const string draft = "Отправлял вот эту — исчезла.\nПроверял: тайна 5 — по смыслу: хранить внутри.\nРаз Призрак его не открыл, эти карты под сомнением, но не вычеркнуты.\nПодсказка р.1 №1 → способ 5: по смыслу: растения.";
+        var focus = SummonedSpeech.DiscussionFocus(draft, [new(Category.Secret, ["йо-йо", "кристаллы", "шприц", "рыбий скелет", "подставка для колец"]),
+            new(Category.Method, ["веник", "кушетка", "ловец снов", "эскимо", "кукурузный початок"])],
+            [new(1, ["бадьян"])], 1, 2, "сундук");
+        focus.OwnMiss.Should().Contain("под сомнением, но не вычеркнуты");
+        focus.Cards.Should().Contain(c => c.Id == "сундук" && c.ReportedLetter && c.RevealRound == null);
+        focus.Cards.Should().Contain(c => c.Id == "подставка для колец" && !c.ReportedLetter && c.RevealRound == null);
+        focus.Readings.Should().ContainSingle().Which.Should().Be(new SummonedSpeech.Reading("бадьян", "кукурузный початок"));
     }
 
     private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false) : HttpMessageHandler

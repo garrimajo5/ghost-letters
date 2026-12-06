@@ -170,17 +170,21 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var claimedLetter = request.CardIds?.Where((_, i) => request.CardNotes?.ElementAtOrDefault(i)?.StartsWith("кидал", StringComparison.OrdinalIgnoreCase) == true).FirstOrDefault();
         var focus = plannedFocus ?? SummonedSpeech.DiscussionFocus(draft, view?.Board ?? [], view?.Hints ?? [], view?.Round ?? 0, bot.Number, claimedLetter,
             finalOverview: view is not null && view.Round >= view.TotalRounds);
+        if (view is not null && request.CardIds is { Count: > 0 } ids && request.CardNotes is { } notes)
+            focus = SummonedSpeech.WithAttachedClue(focus, view.Board, view.Hints, ids, notes);
         var point = focus.Line;
         var recentLines = messages.Where(m => m.Role == "assistant").TakeLast(3).Select(m => m.Content.Trim()).ToArray();
         var focusIds = focus.Cards.Select(c => c.Id).ToHashSet();
         var linkedClue = focus.Cards.Any(c => c.RevealRound.HasValue);
-        var focusedReport = report && focus.Cards.Count > 0;
+        var focusedReport = focus.Cards.Count > 0 && (report || focus.Readings.Count > 0);
         var focusFacts = cardFacts.EnumerateArray().Where(card => focusIds.Contains(card.GetProperty("id").GetString()!) ||
             !focusedReport && request.CardIds?.Contains(card.GetProperty("id").GetString()!) == true ||
             point.Contains(card.GetProperty("name").GetString()!, StringComparison.OrdinalIgnoreCase)).ToArray();
         var references = focus.Cards.Select(c => new { c.Reference, c.Id,
             name = focusFacts.First(f => f.GetProperty("id").GetString() == c.Id).GetProperty("name").GetString(),
             source = c.RevealRound.HasValue ? "openedGhostClue" : c.ReportedLetter ? "claimedUnrevealedLetter" : "boardCandidate", round = c.RevealRound }).ToArray();
+        var requiredIds = focus.Readings.SelectMany(pair => new[] { pair.Letter, pair.Target }).ToHashSet();
+        var requireLinks = requiredIds.Count > 0;
         var batch = references.Count(r => r.round.HasValue) > 1;
         // Only require artwork used in the chosen explanation. A card can also be linked
         // by its primary purpose, even when it happens to contain a marked detail.
@@ -189,16 +193,19 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             .Where(part => point.Contains($"деталь «{part}»", StringComparison.Ordinal)).ToArray();
         string[] MissingCards(string marked)
         {
-            if (!batch && focus.OwnMiss is null) return [];
+            if (!batch && !requireLinks && focus.OwnMiss is null) return [];
             var plain = SpeechCues.Plain(marked);
             var positions = SpeechCheck.Refs(plain);
             return references.Where(r =>
             {
+                if (requireLinks && focus.OwnMiss is null && !requiredIds.Contains(r.Id)) return false;
                 var facts = focusFacts.First(f => f.GetProperty("id").GetString() == r.Id);
                 var names = facts.TryGetProperty("aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Array
                     ? aliases.EnumerateArray().Select(a => a.GetString()!).Prepend(r.name!) : [r.name!];
                 if (names.Any(n => SpeechCues.NamesCard(plain, n)) || SpeechCheck.Refs(r.Reference).Overlaps(positions)) return false;
-                if (view is null) return true;
+                // A pointer is invisible to listeners. A linked item needs its spoken name or a
+                // position that the speech renderer will expand to that name.
+                if (view is null || requiredIds.Contains(r.Id)) return true;
                 var marker = r.round is { } round
                     ? $"подсказка {round} {view.Hints.First(h => h.Round == round).Cards.ToList().IndexOf(r.Id) + 1}"
                     : r.Reference;
@@ -238,6 +245,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             (silent.Count == 0 || testimony.Count == 0 ? "" : "Можно обратиться к игроку без приписывания ему слов, намерений или поведения. Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             (focus.OwnMiss is null ? "" : "В ownMiss твоя публичная проверка. Вслух скажи, что отправил, на какую карту проверял, что письмо исчезло и как это меняет твою версию. Если другое письмо перевесило, сохрани эту оговорку. ") +
             (report ? "Говори кратко, оставь место и для проверки, и для своего характера. Кратко свяжи каждое различное открытое письмо из draft с его целью. На каждую связь хватит короткой фразы. Если две проверки противоречат этой версии, объясни сомнение в проверках. " : "") +
+            (requireLinks ? "В readings указаны направленные связи по id: letter — открытое письмо Призрака, target — догадка на поле. Объясняй именно эти пары. " : "") +
+            "Прикреплённые версии разных рядов — варианты ответа. Одна карта поля не служит письмом для другой. Когда опоры нет, можно просто назвать свой выбор. " +
             (batch ? "В этот ход ты связываешь несколько писем. Для каждого назови письмо и его цель в одной короткой фразе. Покрой весь перечень roundReadings или draft, оставь место последней паре. " :
              linkedClue ? "Назови открытое письмо из references (openedGhostClue) и объясни, какой предмет поля оно тебе напоминает. Карта поля (boardCandidate) — твоя версия. " : "") +
             (focus.Cards.Any(c => c.ReportedLetter && !c.RevealRound.HasValue) ? "Объясни своё заявление об исчезнувшем письме (claimedUnrevealedLetter) и свою проверку, не перечисляя всю версию поля. " : "") +
@@ -246,7 +255,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Сыграй игровую мысль из draft в своей манере. По имени обращайся только к участнику нынешнего стола. Delivery — возможный заход. Придумай, кому и с каким чувством говоришь; обращение, смешок, заминка или пауза должны быть слышны в самих словах. Пользуйся ими по характеру и меняй приём от хода к ходу. " +
             "Названия обеих карт и общую категорию можно назвать дальше. Если уже выступал, зайди с другой стороны и смени первые три слова. " +
             (leadWithObservation ? "Первое предложение посвяти наблюдению об одном предмете. Второй введи, когда будешь объяснять связь. " : "") +
-            Describe(new { draft = point, ownMiss = focus.OwnMiss, references, focusFacts, cards = focusedReport ? null : request.CardIds, notes = focusedReport ? null : request.CardNotes, delivery, recentOpenings = openings })));
+            Describe(new { draft = point, ownMiss = focus.OwnMiss, readings = focus.Readings, references, focusFacts, cards = focusedReport ? null : request.CardIds, notes = focusedReport ? null : request.CardNotes, delivery, recentOpenings = openings })));
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
@@ -287,7 +296,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             result = "accepted";
             appendReport = report && !SpeechCues.Plain(line).Contains(draft, StringComparison.Ordinal);
         }
-        if ((batch || focus.OwnMiss is not null || depictedParts.Length > 0) && result != "accepted")
+        if ((requireLinks || batch || focus.OwnMiss is not null || depictedParts.Length > 0) && result != "accepted")
         {
             // When generation or review fails, the planner's evidence is safer than publishing a
             // fluent but incomplete turn. Names also survive in TTS and in the pointer.
@@ -332,9 +341,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
                 _ when view is not null && !SpeechCues.MatchesHints(marked!, view.Hints, linkedClue ? focusIds :
                     view.Hints.SelectMany(h => h.Cards).ToHashSet()) => "card_refs_mismatch",
-                _ when (batch || focus.OwnMiss is not null) && MissingCards(marked!).Length > 0 => "missing_links",
+                _ when MissingCards(marked!).Length > 0 => "missing_links",
                 _ when depictedParts.Any(part => !SpeechCues.NamesCard(line, part)) => "missing_detail",
-                _ when !ReferencesMatch(draft, line, report) && !ReferencesMatch(draft, marked!, report) => "card_refs_mismatch",
+                _ when !ReferencesMatch(requireLinks ? point : draft, line, report || requireLinks) && !ReferencesMatch(requireLinks ? point : draft, marked!, report || requireLinks) => "card_refs_mismatch",
                 _ => "accepted"
             };
             if (result == "accepted")
@@ -347,6 +356,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                         "Это относится и к риторическому вопросу с выдуманной предпосылкой. Обычный открытый вопрос, приглашение возразить и собственные догадки допустимы. " +
                         "Черновик принадлежит самому выступающему и не доказывает, что другой игрок что-либо говорил. " +
                         "Каждое отдельное открытое письмо из references (openedGhostClue) должно получить своё объяснение. Пропущенная связь даёт off_topic. Подмена письма картой поля или сравнение только двух карт поля дают unsupported_card_fact. Приписывание Призраку карты, которой нет среди его открытых писем, тоже даёт unsupported_card_fact. " +
+                        "Проверь направление каждой пары readings по id. Если автор поменял letter и target местами, связал между собой две карты поля как письмо и цель или подменил одну из целей, verdict=unsupported_card_fact, даже когда перечислил все правильные названия. Сравнить прежний и новый голос как варианты выбора допустимо. " +
                         "Когда заполнено ownMiss, проверь, что выступающий вслух связал своё письмо с проверенной целью, сообщил об исчезновении и верно передал вывод о цели. Если что-то из этого пропущено или искажено, verdict=off_topic, даже если открытые письма объяснены. " +
                         "Если опора — claimedUnrevealedLetter, выступающий объясняет своё исчезнувшее письмо. Перечисление посторонних карт поля вместо проверки — off_topic. " +
                         "Сверь фактическое основание догадки с записями соответствующих предметов в cardFacts. Названия и синонимы задают вид предмета; смыслы с большим весом — его основное назначение. " +
@@ -357,9 +367,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                         "Обычное применение, прямо следующее из названия или разметки, допустимо. Метафора, сомнение в выборе карты и блеф о намерениях сами по себе не являются ошибкой в свойствах предмета. " +
                         "Если вся реплика отвлекается от игровой мысли и говорит о постороннем, verdict=off_topic. Реплика о родном мире, шутка, флирт или пауза уместны, когда из речи понятен игровой ход. Отделяй образ персонажа от утверждения о том, что изображено на карте. " +
                         (leadWithObservation ? "Проверь также начало. Если говорящий открывает речь перечислением названий обеих карт, verdict=card_list_opening. Короткое междометие или вводное слово перед перечнем ничего не меняет. Допустимо сразу назвать один предмет и описать действие или деталь. " : "") +
-                        (report ? "Только после проверки всех фактов сравни реплику с manner. Для flat_delivery она должна целиком звучать как обезличенное описание карт. Если узнаваемы отношение к собеседнику, юмор, ритм или взгляд персонажа, принимай: цитата из лора не обязательна. " : "") +
+                        (report ? "Только после проверки всех фактов сравни реплику с manner. Если это справка о предметах, которую без изменений мог бы дать любой игрок, verdict=flat_delivery. Сами по себе «я считаю», вопрос к залу и слово из досье не делают речь узнаваемой. Если узнаваемы отношение к собеседнику, юмор, ритм или взгляд персонажа, принимай: цитата из лора не обязательна. " : "") +
                         "В остальных случаях verdict=ok."),
-                    new("user", Describe(new { table, references, cardFacts, statements, silent, manner = bot.Dossier.Speech, draft = point, ownMiss = focus.OwnMiss, line }))
+                    new("user", Describe(new { table, readings = focus.Readings, references, cardFacts, statements, silent, manner = bot.Dossier.Speech, draft = point, ownMiss = focus.OwnMiss, line }))
                 ], ct, leadWithObservation ? SessionTask.ReviewClueOpening : SessionTask.Review);
                 result = ReviewOutcome(reviewed);
             }

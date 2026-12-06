@@ -114,6 +114,22 @@ void main() {
     }
   }
 
+  testWidgets('финальное обсуждение: нижняя строка и значок открывают чат поверх поля', (tester) async {
+    await _open(tester, const Size(1880, 950), allowed: [], edit: (v) {
+      v['round'] = v['totalRounds'] = 3;
+      v['currentSpeaker'] = null;
+    });
+    for (final button in [find.byKey(const Key('status-bar')), find.byTooltip('Чат')]) {
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatSheet), findsOneWidget);
+      expect(find.byKey(const Key('main-panel')), findsNothing);
+      Navigator.of(tester.element(find.byType(ChatSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('board-0-0')), findsOneWidget);
+    }
+  });
+
   testWidgets('Призрак выбирает подсказки, видя стол: панель писем сверху, поле под ней', (tester) async {
     await _open(tester, const Size(390, 844), phase: 'GhostPick', allowed: ['RevealHints']);
     expect(tester.takeException(), isNull);
