@@ -270,6 +270,14 @@ public sealed class BotAdminTests(PostgresFixture postgres) : IAsyncLifetime
         phrase.GetProperty("author").GetString().Should().Be("Лида");
         list.GetProperty("speakers").EnumerateObject().SelectMany(m => m.Value.EnumerateArray()).Should().HaveCountGreaterThanOrEqualTo(2, "оба бота включены");
 
+        var ren = SummonedBot.All.Single(b => b.Name == "Рэн");
+        list.GetProperty("speakers").EnumerateObject().SelectMany(m => m.Value.EnumerateArray())
+            .Should().Contain(s => s.GetProperty("id").GetGuid() == ren.Id);
+        var probe = await admin.PostAsync("/api/v1/admin/phrases/try", new { botId = ren.Id, text = "Сверю карты." });
+        probe.Str("speaker").Should().Be(ren.Name);
+        var chosen = await admin.PostAsync($"/api/v1/admin/phrases/{id}/play", new { botId = ren.Id });
+        chosen.Str("speaker").Should().Be(ren.Name);
+
         var played = await admin.PostAsync($"/api/v1/admin/phrases/{id}/play", new { });
         played.GetProperty("text").GetString().Should().StartWith("Кажется, ").And.EndWith(" темнит").And.NotContain("{").And.NotContain("Бот ");
         played.GetProperty("speaker").GetString().Should().NotBeNullOrEmpty();

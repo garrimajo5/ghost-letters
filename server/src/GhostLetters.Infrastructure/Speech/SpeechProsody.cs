@@ -61,11 +61,11 @@ public static partial class SpeechProsody
     /// Уложить голос в <see cref="MaxSeconds"/>: сначала чуть быстрее (до 1.25), если всё ещё длинно —
     /// только первые предложения, которые влезают. Первое предложение остаётся всегда.
     /// </summary>
-    public static (string Text, double Speed) Fit(string text, double speed, bool keepWhole = false)
+    public static (string Text, double Speed) Fit(string text, double speed, bool keepWhole = false, bool allowSpeedup = true)
     {
         double Seconds(string t, double s) => t.Length / (CharsPerSecond * s);
         if (Seconds(text, speed) <= MaxSeconds) return (text, speed);
-        var faster = Math.Min(1.25, Math.Max(speed, text.Length / (CharsPerSecond * MaxSeconds)));
+        var faster = allowSpeedup ? Math.Min(1.25, Math.Max(speed, text.Length / (CharsPerSecond * MaxSeconds))) : speed;
         if (keepWhole || Seconds(text, faster) <= MaxSeconds) return (text, faster);
         var sentences = System.Text.RegularExpressions.Regex.Split(text, @"(?<=[.!?…])\s+").Where(x => x.Length > 0).ToList();
         var kept = new System.Text.StringBuilder(sentences[0]);

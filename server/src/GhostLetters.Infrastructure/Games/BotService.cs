@@ -54,10 +54,9 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                              select new { Voice = b == null ? null : b.Voice, VoiceRole = b == null ? null : b.VoiceRole,
                                  About = b == null ? null : b.About, u.Nickname, u.Gender }).FirstOrDefaultAsync(ct);
         var summoned = SummonedBot.Find(botId);
-        var (voice, role) = Speech.BotVoices.For(botId, summoned?.Voice ?? profile?.Voice, profile?.VoiceRole);
         // Род бота — из кабинета; не указан — по голосу.
         var male = summoned?.Male ?? ((Genders.IsFemale(profile?.Gender) ?? Speech.PersonaLines.IsFemale(profile?.Nickname)) is { } female
-            ? !female : Speech.BotVoices.Find(voice)?.Male ?? true);
+            ? !female : Speech.BotVoices.Find(Speech.BotVoices.For(botId, profile?.Voice, profile?.VoiceRole).Voice)?.Male ?? true);
         IReadOnlyList<(string Intent, string Emotion, string Template)>? learned = null;
         double? risk = null;
         if (summoned is null && request.Channel == ChatChannels.Public && request.MediaId is null)
@@ -137,7 +136,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var explainsBatch = cues.Where(c => opened.Contains(c.Target)).Select(c => c.Target).Distinct().Skip(1).Any();
         var audio = speech.Enabled && mediaSettings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
             ? await VoiceAsync(state, request with { Text = visible.Split(SummonedSpeech.ReportSeparator, 2)[0] },
-                voice, role, manner, intent?.Mood, explainsBatch, ct) : null;
+                botId, profile?.Voice, profile?.VoiceRole, intent?.Mood, explainsBatch, ct) : null;
         if (audio?.Spoken is { Length: > 0 } spokenWords)
         {
             var times = Speech.SpeechCues.Timings(spokenWords, audio.WordTimings);
@@ -174,22 +173,15 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
     }
 
     /// <summary>
-    /// Озвучка реплики голосом бота: названия карт вместо ссылок, пересказ OpenAI (если подключён), ударение на карте,
-    /// амплуа по настроению (замысла реплики, если он есть), темп по манере. Не вышло — null, реплика уйдёт текстом.
+    /// Озвучивает реплику с названиями карт и возвращает произнесённый текст для подсветки.
     /// </summary>
-    private async Task<Speech.SpeechAudio?> VoiceAsync(GameState state, SendChatRequest request, string voice, string? role,
-        Speech.SpokenStyle.Manner manner, Speech.SpeechMood? mood, bool explainsBatch, CancellationToken ct)
+    private async Task<Speech.SpeechAudio?> VoiceAsync(GameState state, SendChatRequest request, Guid botId, string? voice, string? role,
+        Speech.SpeechMood? mood, bool explainsBatch, CancellationToken ct)
     {
         var names = new List<string>();
         var text = Speech.SpeechText.For(request.Text, request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags, names);
         if (text.Length == 0) return null;
-        var spokenRole = Speech.SpeechProsody.RoleFor(voice, role, mood is { } m ? Speech.SpeechProsody.MoodOf(m) : Speech.SpeechProsody.MoodOf(text));
-        // Плейтест 08.11: голос по 28–33 с держал стол. Голос — до ~15 с: длинное читаем быстрее,
-        // а лишние предложения оставляем только в чате (там текст целиком).
-        var (spoken, speed) = Speech.SpeechProsody.Fit(text, Speech.SpeechProsody.SpeedOf(manner), keepWhole: explainsBatch);
-        text = Speech.SpeechProsody.Mark(spoken, names);
-        var audio = await speech.SynthesizeAsync(text, voice, spokenRole, ct, speed);
-        return audio is null ? null : audio with { Spoken = spoken };
+        return await speech.SynthesizeBotAsync(botId, voice, role, text, names, ct, mood, fitToTurn: true, keepWhole: explainsBatch);
     }
 
     /// <summary>Текущие настройки ведущего, включая изменения посреди партии.</summary>
