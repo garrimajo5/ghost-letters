@@ -55,6 +55,9 @@ public static partial class SpeechCues
         return Words().Replace(Regex.Escape(name.ToLowerInvariant()), Inflect);
     }
 
+    public static bool NamesCard(string line, string name) => name.Length > 0 && Regex.IsMatch(line,
+        @"(?<![\p{L}\d])(?:" + NamePattern(name) + @")(?![\p{L}\d])", RegexOptions.IgnoreCase);
+
     public static string Plain(string text) => Code().Replace(text, "");
 
     internal static bool MatchesHints(string text, IReadOnlyList<HintGroupView> hints, IReadOnlySet<string> allowed) =>

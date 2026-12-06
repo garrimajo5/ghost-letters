@@ -399,7 +399,9 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
           )),
           for (final sample in _samples)
             ListTile(title: Text('${sample['name']} · ${(sample['version'] as List).join(' · ')}'),
-              subtitle: SelectableText(sample['text'] as String? ?? 'Модель не дала реплику (${sample['provider']}, ${sample['outcome']}).')),
+              subtitle: SelectableText(sample['outcome'] == 'planner_links'
+                  ? 'Резервная реплика по версии бота\n${sample['text']}'
+                  : sample['text'] as String? ?? 'Модель не дала реплику (${sample['provider']}, ${sample['outcome']}).')),
           const SizedBox(height: 16),
           if (_error != null) Text(_error!, style: const TextStyle(color: AppColors.redSoft)),
           if (_result != null) ..._thoughts(),
