@@ -8,10 +8,11 @@ namespace GhostLetters.Infrastructure.Bots;
 
 public static partial class SummonedSpeech
 {
-    public sealed record ReferencedCard(string Id, string Reference, int? RevealRound);
+    public sealed record ReferencedCard(string Id, string Reference, int? RevealRound, bool ReportedLetter = false);
     public sealed record Focus(string Line, IReadOnlyList<ReferencedCard> Cards);
 
-    public static Focus DiscussionFocus(string draft, IReadOnlyList<BoardRowView> board, IReadOnlyList<HintGroupView> hints, int round, int character)
+    public static Focus DiscussionFocus(string draft, IReadOnlyList<BoardRowView> board, IReadOnlyList<HintGroupView> hints,
+        int round, int character, string? claimedLetter = null)
     {
         Focus Resolve(string line)
         {
@@ -32,6 +33,11 @@ public static partial class SummonedSpeech
                     if (row?.Cards.ElementAtOrDefault(int.Parse(m.Groups[5].Value) - 1) is { } candidate)
                         cards.Add(new(candidate, m.Value, null));
                 }
+                else if (claimedLetter is not null)
+                {
+                    var opened = hints.FirstOrDefault(h => h.Round == round && h.Cards.Contains(claimedLetter));
+                    cards.Add(new(claimedLetter, m.Value, opened?.Round, true));
+                }
             }
             return new(line, cards.DistinctBy(c => c.Id).ToArray());
         }
@@ -39,7 +45,13 @@ public static partial class SummonedSpeech
         if (!draft.Contains('\n')) return Resolve(draft);
         var lines = draft.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var rows = lines.Where(l => l.StartsWith('•')).ToArray();
-        var choices = (rows.Length > 0 ? rows : lines).Select(Resolve).ToArray();
+        var choices = (rows.Length > 0 ? rows : lines).Select((line, i) =>
+        {
+            if (rows.Length == 0 && claimedLetter is not null && line.Contains("вот эт", StringComparison.OrdinalIgnoreCase) &&
+                i + 1 < lines.Length && lines[i + 1].StartsWith("Проверял", StringComparison.OrdinalIgnoreCase))
+                return Resolve(line + " " + lines[i + 1]);
+            return Resolve(line);
+        }).ToArray();
         var linked = choices.Where(f => f.Cards.Any(c => c.RevealRound.HasValue)).ToArray();
         var current = linked.Where(f => f.Cards.Any(c => c.RevealRound == round)).ToArray();
         if (linked.Length == 0 && rows.Length == 0) return choices.FirstOrDefault() ?? new(draft, []);

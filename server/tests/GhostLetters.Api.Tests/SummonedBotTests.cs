@@ -31,6 +31,24 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         cues.Should().ContainSingle().Which.Target.Should().Be("bandage");
     }
 
+    [Fact]
+    public void F88eDiscussionKeepsRevealedLettersAndMissingChecksDistinct()
+    {
+        BoardRowView[] board = [new(Category.Place, ["orig_0194","orig_0283","orig_0443","orig_0347","orig_0654","orig_0274"]),
+            new(Category.Method, ["orig_0202","orig_0292","orig_0290","orig_0481","orig_0548","orig_0506"])];
+        HintGroupView[] hints = [new(0, ["orig_0234"]), new(1, ["orig_0128","orig_0675","orig_0387"]),
+            new(2, ["orig_0263"]), new(3, ["orig_0474","orig_0127"])];
+        var supported = SummonedSpeech.DiscussionFocus("Отправлял вот эту — исчезла.\nПроверял: мотив 2.\nПодсказка р.1 №1 → способ 4: по смыслу: ёмкость.\nПодсказка р.3 №2 → способ 4: по смыслу: ёмкость.",
+            board, hints, 3, 3, "orig_0238");
+        supported.Cards.Select(c => c.Id).Should().Equal("orig_0127", "orig_0481"); // клетка → тележка
+
+        var missed = SummonedSpeech.DiscussionFocus("Отправлял вот эту — исчезла.\nПроверял: место 6 — по смыслу: работает с электричеством.\nЦеликом думаю так: мотив 5, место 1, способ 4.",
+            board, hints, 3, 5, "orig_0170");
+        missed.Cards.Select(c => c.Id).Should().Equal("orig_0170", "orig_0274"); // обогреватель → зарядка
+        missed.Cards[0].ReportedLetter.Should().BeTrue();
+        missed.Cards.Should().OnlyContain(c => c.RevealRound == null);
+    }
+
     private sealed class Model : HttpMessageHandler
     {
         public int LabCalls { get; private set; }
