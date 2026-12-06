@@ -9,10 +9,15 @@ public sealed record SpeechCue(int Offset, string Target, bool Player = false, i
 
 public static partial class SpeechCues
 {
-    [GeneratedRegex(@"\{(мотив|место|способ|тайна|игрок) ([1-9][0-9]?)\}", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\{(?:(мотив|место|способ|тайна|игрок) ([1-9][0-9]?)|подсказка (\d{1,2}) ([1-9][0-9]?))\}", RegexOptions.IgnoreCase)]
     private static partial Regex Code();
 
     public static string Plain(string text) => Code().Replace(text, "");
+
+    internal static bool MatchesHints(string text, IReadOnlyList<HintGroupView> hints, IReadOnlySet<string> allowed) =>
+        Code().Matches(text).Where(m => m.Groups[3].Success).All(m =>
+            hints.FirstOrDefault(h => h.Round == int.Parse(m.Groups[3].Value))?.Cards.ElementAtOrDefault(int.Parse(m.Groups[4].Value) - 1)
+                is { } id && allowed.Contains(id));
 
     public static (string Text, List<SpeechCue> Cues) Read(string source, GameState state, CardTags tags,
         IReadOnlyDictionary<Guid, string> players, IReadOnlyList<string> attached, IReadOnlyList<string> notes)
@@ -27,8 +32,10 @@ public static partial class SpeechCues
             var start = clean.Length;
             while (start > 0 && char.IsLetterOrDigit(clean[start - 1])) start--;
             var kind = code.Groups[1].Value.ToLowerInvariant();
-            var i = int.Parse(code.Groups[2].Value) - 1;
-            var target = kind == "игрок" ? state.Players.FirstOrDefault(p => p.Seat == i)?.Id.ToString()
+            var hint = code.Groups[3].Success;
+            var i = int.Parse(code.Groups[hint ? 4 : 2].Value) - 1;
+            var target = hint ? state.Hints.FirstOrDefault(h => h.Round == int.Parse(code.Groups[3].Value))?.Cards.ElementAtOrDefault(i)
+                : kind == "игрок" ? state.Players.FirstOrDefault(p => p.Seat == i)?.Id.ToString()
                 : state.Board.FirstOrDefault(r => SpeechText.CategoryWord(r.Category) == kind)?.Cards.ElementAtOrDefault(i);
             if (start < clean.Length && target is not null) cues.Add(new(start, target, kind == "игрок"));
         }

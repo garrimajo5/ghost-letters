@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GhostLetters.Domain.Game;
 using GhostLetters.Infrastructure.Bots;
 using GhostLetters.Infrastructure.Games;
 using GhostLetters.Infrastructure.Speech;
@@ -15,6 +16,21 @@ namespace GhostLetters.Api.Tests;
 [Collection(DbCollection.Name)]
 public sealed class SummonedBotTests(PostgresFixture postgres)
 {
+    [Fact]
+    public void DiscussionResolvesTheOpenedLetterSeparatelyFromTheProposedFieldCard()
+    {
+        var draft = "Моя версия:\n• мотив 1 — Зацепка: светить.\n• способ 2 — Подсказка р.2 №2: медицина.";
+        var focus = SummonedSpeech.DiscussionFocus(draft,
+            [new(Category.Motive, ["lamp"]), new(Category.Method, ["lantern", "stethoscope"])],
+            [new(0, ["candle"]), new(2, ["ribbon", "bandage"])], 2, 1);
+        focus.Cards.Select(c => (c.Id, c.RevealRound)).Should().Equal(("stethoscope", (int?)null), ("bandage", (int?)2));
+        var state = new GameState { Hints = [new() { Round = 2, Cards = ["ribbon", "bandage"] }] };
+        var (line, cues) = SpeechCues.Read("Бинт{подсказка 2 2} напомнил о врачах.", state, CardTags.Empty,
+            new Dictionary<Guid,string>(), [], []);
+        line.Should().Be("Бинт напомнил о врачах.");
+        cues.Should().ContainSingle().Which.Target.Should().Be("bandage");
+    }
+
     private sealed class Model : HttpMessageHandler
     {
         public int LabCalls { get; private set; }

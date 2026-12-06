@@ -19,7 +19,7 @@ public static partial class SpeechText
 
     [GeneratedRegex(@"(?<![а-яёa-z])(Подсказка р\.(\d+) №(\d+)|(мотив|место|способ|тайн[ау])(?:\s*[,—:]\s*(?:карт[ау]\s*)?|\s+)(\d+)(?!\d)|вот эт[оу]|(Зацепка))(?![а-яёa-z])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex CardRef();
+    internal static partial Regex CardRef();
 
     [GeneratedRegex(@"[\p{Cs}\p{So}‍️•№]")]
     private static partial Regex Symbols();
