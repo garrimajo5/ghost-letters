@@ -20,7 +20,7 @@ public static partial class SpeechComposer
         IReadOnlyList<(string Intent, string Emotion, string Template)>? Learned = null,
         IReadOnlyCollection<string>? Emotions = null,
         IReadOnlyCollection<string>? Earlier = null,
-        IReadOnlyDictionary<string, bool>? Genders = null);
+        IReadOnlyDictionary<string, bool>? Genders = null, bool Answering = false);
 
     /// <summary>Эмоции фраз (<see cref="PhraseBook.EmotionOf"/>), которые подходят настроению.</summary>
     public static IReadOnlyCollection<string> EmotionsOf(SpeechMood mood) => mood switch
@@ -130,6 +130,9 @@ public static partial class SpeechComposer
         }
         foreach (var line in Generic(t.Kind, intent.Mood, voice.Manner, earlier))
             candidates.Add((line, 1.5 * Fit(PhraseBook.EmotionOf(line), mood), false));
+
+        if (!voice.Answering && t.Kind == ThoughtKind.Link && SpeechWords.IsSimpleMeaning(t.Why))
+            candidates.Add(("{hint} подсказывает {to}.", 3, false));
 
         // Весом — по источнику и по настроению; неподходящая (без нужной подстановки) пропускается.
         foreach (var _ in Enumerable.Range(0, 6))

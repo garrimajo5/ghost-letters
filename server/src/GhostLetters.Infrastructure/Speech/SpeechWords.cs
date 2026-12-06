@@ -8,6 +8,25 @@ public static class SpeechWords
     /// <summary>«тайна 2» после «в», «на», «про», «за» — «тайну 2»; мотив, место и способ в винительном не меняются.</summary>
     public static string Acc(string refs) => Regex.Replace(refs, @"(?<![а-яё])тайна(?=\s*\d)", "тайну", RegexOptions.IgnoreCase);
 
+    public static bool IsSimpleMeaning(string? reason) =>
+        reason?.StartsWith("по смыслу: ", StringComparison.OrdinalIgnoreCase) == true &&
+        reason.TrimEnd('.').IndexOfAny([',', ';', '.', '!', '?', '«', '\n']) < 0;
+
+    // Only the spoken surface is rewritten. The reasoning report keeps its searchable labels.
+    public static string SpokenLabels(string text, string? meaningLead = null) => Regex.Replace(text,
+        @"\bпо (смыслу|деталям|форме|цвету|материалу):\s*", m =>
+        {
+            var phrase = m.Groups[1].Value.ToLowerInvariant() switch
+            {
+                "смыслу" => meaningLead ?? "общее здесь — ",
+                "деталям" => "присмотритесь — ",
+                "форме" => "похожи очертания — ",
+                "цвету" => "совпадает цвет — ",
+                _ => "совпадает материал — ",
+            };
+            return char.IsUpper(m.Value[0]) ? char.ToUpperInvariant(phrase[0]) + phrase[1..] : phrase;
+        }, RegexOptions.IgnoreCase);
+
     /// <summary>«по смыслу: море; по форме: вытянутая форма» → «там тоже море» (без тире и двоеточий — их ставит фраза вокруг).</summary>
     public static string Reason(string why, Random rng)
     {

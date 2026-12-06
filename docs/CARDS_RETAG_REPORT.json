@@ -8,14 +8,14 @@
       "tied_rank": 1,
       "limit": 3,
       "passed": true,
-      "score": 0.44481657423746834
+      "score": 0.44450710142751676
     },
     {
       "kind": "comparison",
       "source": "orig_0706",
       "target": "orig_0628",
       "distractor": "orig_0339",
-      "score": 0.44481657423746834,
+      "score": 0.44450710142751676,
       "distractor_score": 0.40050631635812856,
       "passed": true
     },
@@ -27,7 +27,7 @@
       "tied_rank": 1,
       "limit": 5,
       "passed": true,
-      "score": 0.499634400803139
+      "score": 0.492465892986194
     },
     {
       "kind": "rank",
@@ -37,17 +37,17 @@
       "tied_rank": 2,
       "limit": 5,
       "passed": true,
-      "score": 0.3989047455969479
+      "score": 0.3986691566865285
     },
     {
       "kind": "rank",
       "source": "orig_0421",
       "target": "orig_0027",
-      "rank": 16,
-      "tied_rank": 16,
+      "rank": 28,
+      "tied_rank": 28,
       "limit": 5,
       "passed": false,
-      "score": 0.3805284872036438
+      "score": 0.33847584135423064
     },
     {
       "kind": "rank",
@@ -57,15 +57,15 @@
       "tied_rank": 12,
       "limit": 5,
       "passed": false,
-      "score": 0.3876109623888167
+      "score": 0.3459168529389852
     },
     {
       "kind": "comparison",
       "source": "orig_0435",
       "target": "orig_0027",
       "distractor": "orig_0117",
-      "score": 0.1938698948370614,
-      "distractor_score": 0.37649101982222727,
+      "score": 0.19270006658542532,
+      "distractor_score": 0.3704126693311159,
       "passed": false
     },
     {
@@ -73,8 +73,8 @@
       "source": "orig_0435",
       "target": "orig_0027",
       "distractor": "orig_0395",
-      "score": 0.1938698948370614,
-      "distractor_score": 0.37649101982222727,
+      "score": 0.19270006658542532,
+      "distractor_score": 0.3704126693311159,
       "passed": false
     },
     {
@@ -82,7 +82,7 @@
       "source": "orig_0523",
       "target": "orig_0015",
       "distractor": "orig_0268",
-      "score": 0.36577457374959044,
+      "score": 0.3616674465193315,
       "distractor_score": 0.0,
       "passed": true
     },
@@ -91,7 +91,7 @@
       "source": "orig_0523",
       "target": "orig_0015",
       "distractor": "orig_0628",
-      "score": 0.36577457374959044,
+      "score": 0.3616674465193315,
       "distractor_score": 0.0,
       "passed": true
     },
@@ -100,7 +100,7 @@
       "source": "orig_0106",
       "target": "orig_0015",
       "distractor": "orig_0268",
-      "score": 0.3823416564103014,
+      "score": 0.37757642452481077,
       "distractor_score": 0.0,
       "passed": true
     },
@@ -109,7 +109,7 @@
       "source": "orig_0106",
       "target": "orig_0015",
       "distractor": "orig_0628",
-      "score": 0.3823416564103014,
+      "score": 0.37757642452481077,
       "distractor_score": 0.0,
       "passed": true
     },
@@ -121,7 +121,7 @@
       "tied_rank": 1,
       "limit": 3,
       "passed": true,
-      "score": 0.6312130559473654
+      "score": 0.6218531768634745
     },
     {
       "kind": "rank",
@@ -131,14 +131,14 @@
       "tied_rank": 1,
       "limit": 3,
       "passed": true,
-      "score": 0.6312130559473654
+      "score": 0.6218531768634745
     },
     {
       "kind": "comparison",
       "source": "orig_0427",
       "target": "orig_0134",
       "distractor": "orig_0120",
-      "score": 0.6312130559473654,
+      "score": 0.6218531768634745,
       "distractor_score": 0.0648,
       "passed": true
     },
@@ -146,7 +146,7 @@
       "kind": "far",
       "source": "orig_0427",
       "target": "orig_0120",
-      "rank": 236,
+      "rank": 235,
       "limit": 10,
       "passed": true
     },
@@ -155,7 +155,7 @@
       "source": "orig_0134",
       "target": "orig_0427",
       "distractor": "orig_0120",
-      "score": 0.6312130559473654,
+      "score": 0.6218531768634745,
       "distractor_score": 0.0648,
       "passed": true
     },
@@ -173,12 +173,12 @@
       {
         "card": "orig_0628",
         "name": "ракетка",
-        "score": 0.44481657
+        "score": 0.4445071
       },
       {
         "card": "orig_0565",
         "name": "боксёрская перчатка",
-        "score": 0.40361111
+        "score": 0.40336226
       },
       {
         "card": "orig_0339",
@@ -188,7 +188,7 @@
       {
         "card": "orig_0575",
         "name": "нунчаки",
-        "score": 0.39772925
+        "score": 0.39751946
       },
       {
         "card": "orig_0022",
@@ -198,7 +198,7 @@
       {
         "card": "zhizha_0043",
         "name": "Камень для кёрлинга",
-        "score": 0.37720464
+        "score": 0.3723557
       },
       {
         "card": "orig_0015",
@@ -208,433 +208,433 @@
       {
         "card": "orig_0471",
         "name": "скакалка",
-        "score": 0.36631722
+        "score": 0.36593499
       },
       {
         "card": "orig_0426",
         "name": "мяч",
-        "score": 0.35355154
+        "score": 0.35319353
       },
       {
         "card": "orig_0267",
         "name": "гольф",
-        "score": 0.34798488
+        "score": 0.34757458
       }
     ],
     "orig_0575": [
       {
         "card": "orig_0628",
         "name": "ракетка",
-        "score": 0.4996344
+        "score": 0.49246589
       },
       {
         "card": "orig_0279",
         "name": "пистолет",
-        "score": 0.39890475
+        "score": 0.39866916
       },
       {
         "card": "orig_0507",
         "name": "ружьё",
-        "score": 0.39890475
+        "score": 0.39866916
       },
       {
         "card": "orig_0716",
         "name": "револьвер",
-        "score": 0.39890475
+        "score": 0.39866916
       },
       {
         "card": "orig_0706",
         "name": "лыжи",
-        "score": 0.39772925
+        "score": 0.39751946
       },
       {
         "card": "orig_0603",
         "name": "плеть",
-        "score": 0.38889387
+        "score": 0.38241093
       },
       {
         "card": "orig_0185",
         "name": "бита",
-        "score": 0.38200031
-      },
-      {
-        "card": "orig_0405",
-        "name": "кастет",
-        "score": 0.37848393
+        "score": 0.37637526
       },
       {
         "card": "orig_0267",
         "name": "гольф",
-        "score": 0.37846148
+        "score": 0.37538576
+      },
+      {
+        "card": "orig_0405",
+        "name": "кастет",
+        "score": 0.37301453
       },
       {
         "card": "orig_0471",
         "name": "скакалка",
-        "score": 0.36520021
+        "score": 0.36241524
       }
     ],
     "orig_0421": [
       {
         "card": "orig_0039",
         "name": "шампунь",
-        "score": 0.50606454
-      },
-      {
-        "card": "orig_0736",
-        "name": "жидкое мыло",
-        "score": 0.49603978
+        "score": 0.48435557
       },
       {
         "card": "orig_0712",
         "name": "шайка",
-        "score": 0.49262816
+        "score": 0.45502546
       },
       {
-        "card": "orig_0402",
-        "name": "кокос",
-        "score": 0.40700313
+        "card": "orig_0736",
+        "name": "жидкое мыло",
+        "score": 0.4523888
       },
       {
         "card": "orig_0060",
         "name": "колодец",
-        "score": 0.40608544
+        "score": 0.40251341
       },
       {
         "card": "orig_0075",
         "name": "колодец",
-        "score": 0.40608544
+        "score": 0.40251341
       },
       {
         "card": "orig_0332",
         "name": "водопад",
-        "score": 0.39999555
+        "score": 0.39645266
       },
       {
         "card": "orig_0080",
         "name": "пруд",
-        "score": 0.39183924
+        "score": 0.38856838
       },
       {
-        "card": "orig_0647",
-        "name": "фляга",
-        "score": 0.38942297
+        "card": "orig_0214",
+        "name": "унитаз",
+        "score": 0.38202869
       },
       {
-        "card": "orig_0245",
-        "name": "репеллент",
-        "score": 0.38839478
+        "card": "orig_0757",
+        "name": "шампанское",
+        "score": 0.37790378
+      },
+      {
+        "card": "orig_0301",
+        "name": "молоко",
+        "score": 0.37736433
       }
     ],
     "orig_0402": [
       {
         "card": "orig_0275",
         "name": "бокал вина",
-        "score": 0.41477669
+        "score": 0.37073626
       },
       {
         "card": "orig_0525",
         "name": "лимонад",
-        "score": 0.41477669
-      },
-      {
-        "card": "orig_0437",
-        "name": "пиво",
-        "score": 0.40973514
+        "score": 0.37073626
       },
       {
         "card": "orig_0421",
         "name": "ванна",
-        "score": 0.40700313
+        "score": 0.36758492
+      },
+      {
+        "card": "orig_0437",
+        "name": "пиво",
+        "score": 0.36555813
       },
       {
         "card": "orig_0457",
         "name": "молоко",
-        "score": 0.40354163
+        "score": 0.35824446
       },
       {
         "card": "orig_0647",
         "name": "фляга",
-        "score": 0.39834612
-      },
-      {
-        "card": "orig_0077",
-        "name": "коктейль",
-        "score": 0.397593
-      },
-      {
-        "card": "orig_0273",
-        "name": "стакан кофе",
-        "score": 0.39750392
+        "score": 0.35672689
       },
       {
         "card": "orig_0245",
         "name": "репеллент",
-        "score": 0.39697283
+        "score": 0.35541511
+      },
+      {
+        "card": "orig_0077",
+        "name": "коктейль",
+        "score": 0.35505043
       },
       {
         "card": "orig_0737",
         "name": "лейка",
-        "score": 0.39401669
+        "score": 0.35246013
+      },
+      {
+        "card": "orig_0273",
+        "name": "стакан кофе",
+        "score": 0.35208232
       }
     ],
     "orig_0435": [
       {
         "card": "orig_0044",
         "name": "песочные часы",
-        "score": 0.5704088
+        "score": 0.56611269
       },
       {
         "card": "orig_0243",
         "name": "карманные часы",
-        "score": 0.39363431
+        "score": 0.38645921
       },
       {
         "card": "orig_0653",
         "name": "карманные часы",
-        "score": 0.39363431
+        "score": 0.38645921
       },
       {
         "card": "orig_0117",
         "name": "солнечные часы",
-        "score": 0.37649102
+        "score": 0.37041267
       },
       {
         "card": "orig_0395",
         "name": "солнечные часы",
-        "score": 0.37649102
+        "score": 0.37041267
       },
       {
         "card": "orig_0557",
         "name": "часы",
-        "score": 0.37649102
+        "score": 0.37041267
       },
       {
         "card": "orig_0140",
         "name": "таймер",
-        "score": 0.37083703
+        "score": 0.36504138
       },
       {
         "card": "orig_0418",
         "name": "метроном",
-        "score": 0.36622542
+        "score": 0.36066035
       },
       {
         "card": "orig_0054",
         "name": "часы",
-        "score": 0.35152497
+        "score": 0.34652807
       },
       {
         "card": "orig_0587",
         "name": "часы с кукушкой",
-        "score": 0.34717079
+        "score": 0.34255845
       }
     ],
     "orig_0523": [
       {
         "card": "orig_0729",
         "name": "ремень",
-        "score": 0.50266405
+        "score": 0.48973503
       },
       {
         "card": "orig_0376",
         "name": "платье",
-        "score": 0.49298639
+        "score": 0.4859305
       },
       {
         "card": "orig_0537",
         "name": "галстук",
-        "score": 0.48942474
+        "score": 0.47781965
       },
       {
         "card": "orig_0662",
         "name": "смирительная рубашка",
-        "score": 0.48014384
+        "score": 0.46850209
       },
       {
         "card": "orig_0259",
         "name": "бабочка",
-        "score": 0.47950399
+        "score": 0.46778364
       },
       {
         "card": "orig_0544",
         "name": "чулки",
-        "score": 0.44945519
+        "score": 0.44263174
       },
       {
         "card": "orig_0108",
         "name": "балаклава",
-        "score": 0.44573749
+        "score": 0.43868159
       },
       {
         "card": "orig_0023",
         "name": "шляпа",
-        "score": 0.4441366
+        "score": 0.43706033
       },
       {
         "card": "orig_0141",
         "name": "шарф",
-        "score": 0.4441366
+        "score": 0.43706033
       },
       {
         "card": "orig_0171",
         "name": "тюрбан",
-        "score": 0.4441366
+        "score": 0.43706033
       }
     ],
     "orig_0106": [
       {
         "card": "orig_0540",
         "name": "свитер",
-        "score": 0.57114085
+        "score": 0.5615971
       },
       {
         "card": "orig_0713",
         "name": "шуба",
-        "score": 0.57114085
+        "score": 0.5615971
       },
       {
         "card": "orig_0141",
         "name": "шарф",
-        "score": 0.52700878
+        "score": 0.51746503
       },
       {
         "card": "orig_0023",
         "name": "шляпа",
-        "score": 0.50357751
+        "score": 0.49434177
       },
       {
         "card": "orig_0171",
         "name": "тюрбан",
-        "score": 0.50357751
+        "score": 0.49434177
       },
       {
         "card": "orig_0207",
         "name": "шляпа шерлока",
-        "score": 0.50357751
-      },
-      {
-        "card": "orig_0108",
-        "name": "балаклава",
-        "score": 0.50244308
-      },
-      {
-        "card": "orig_0363",
-        "name": "джинсы",
-        "score": 0.50244308
+        "score": 0.49434177
       },
       {
         "card": "zhizha_0054",
         "name": "Меховая муфта",
-        "score": 0.50126606
+        "score": 0.4933466
+      },
+      {
+        "card": "orig_0108",
+        "name": "балаклава",
+        "score": 0.49318624
+      },
+      {
+        "card": "orig_0363",
+        "name": "джинсы",
+        "score": 0.49318624
       },
       {
         "card": "orig_0626",
         "name": "бушлат",
-        "score": 0.49259077
+        "score": 0.48425428
       }
     ],
     "orig_0427": [
       {
         "card": "orig_0134",
         "name": "уточка",
-        "score": 0.63121306
+        "score": 0.62185318
       },
       {
         "card": "orig_0474",
         "name": "кораблик",
-        "score": 0.44927805
+        "score": 0.44202848
       },
       {
         "card": "zhizha_0003",
         "name": "Пружинка-радуга",
-        "score": 0.40385572
-      },
-      {
-        "card": "orig_0084",
-        "name": "шарики",
-        "score": 0.39680771
+        "score": 0.40052727
       },
       {
         "card": "orig_0364",
         "name": "плюшевый мишка",
-        "score": 0.39547049
+        "score": 0.39239374
+      },
+      {
+        "card": "orig_0084",
+        "name": "шарики",
+        "score": 0.38519912
       },
       {
         "card": "orig_0374",
         "name": "кукла",
-        "score": 0.38639209
+        "score": 0.38288948
       },
       {
         "card": "orig_0121",
         "name": "машинка",
-        "score": 0.38392714
+        "score": 0.38119483
       },
       {
         "card": "orig_0490",
         "name": "шарики",
-        "score": 0.37943636
-      },
-      {
-        "card": "orig_0154",
-        "name": "спасательный круг",
-        "score": 0.37882931
+        "score": 0.37650649
       },
       {
         "card": "orig_0496",
         "name": "волчок",
-        "score": 0.37855735
+        "score": 0.37575522
+      },
+      {
+        "card": "zhizha_0151",
+        "name": "Плюшевый лев",
+        "score": 0.37512126
       }
     ],
     "orig_0134": [
       {
         "card": "orig_0427",
         "name": "фламинго",
-        "score": 0.63121306
+        "score": 0.62185318
       },
       {
         "card": "orig_0474",
         "name": "кораблик",
-        "score": 0.45930127
+        "score": 0.45167783
       },
       {
         "card": "orig_0364",
         "name": "плюшевый мишка",
-        "score": 0.41947795
+        "score": 0.41635185
       },
       {
         "card": "zhizha_0003",
         "name": "Пружинка-радуга",
-        "score": 0.41189011
+        "score": 0.40837633
       },
       {
         "card": "orig_0121",
         "name": "машинка",
-        "score": 0.4069597
+        "score": 0.40420191
       },
       {
         "card": "orig_0496",
         "name": "волчок",
-        "score": 0.40170895
+        "score": 0.39887701
       },
       {
         "card": "zhizha_0151",
         "name": "Плюшевый лев",
-        "score": 0.40023494
+        "score": 0.39764072
       },
       {
         "card": "orig_0374",
         "name": "кукла",
-        "score": 0.39404822
+        "score": 0.39034163
       },
       {
         "card": "orig_0295",
         "name": "игрушка для взрослых",
-        "score": 0.39109277
+        "score": 0.38859786
       },
       {
         "card": "orig_0313",
         "name": "игрушка для взрослых",
-        "score": 0.39109277
+        "score": 0.38859786
       }
     ]
   },
@@ -649,15 +649,16 @@
     "secondary_meanings": 0.35,
     "association_scale": 0.5,
     "details_attention": 0,
+    "shared_action_weight": 0.9,
     "candidate_scope": "all 961 cards except the query",
     "tie_break": "card ID ascending; tied_rank also reported"
   },
   "stats": {
     "cards": 961,
-    "tag_assignments": 10311,
+    "tag_assignments": 10313,
     "unique_main_tags": 1246,
     "group_assignments": {
-      "0": 8076,
+      "0": 8078,
       "1": 1079,
       "2": 1156
     },
