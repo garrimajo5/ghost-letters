@@ -543,6 +543,17 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         {
             var gameId = (await admin.PostAsync($"/api/v1/lobbies/{lobbyId}/start", null)).Id("gameId");
             var game = GameHarness.Existing(factory, [admin], lobbyId, lobby.Str("code"), gameId);
+            await factory.WithDbAsync(async db =>
+            {
+                var now = factory.Time.GetUtcNow();
+                for (var i = 0; i < 18; i++)
+                    db.ChatMessages.Add(new GhostLetters.Infrastructure.Persistence.Entities.ChatMessage {
+                        Id = Guid.NewGuid(), GameId = gameId, Round = 0, AuthorId = admin.Id,
+                        CreatedAt = now.AddSeconds(i - 18), Text = i == 0 ? "Подозреваю, что Лида из чёрных." +
+                            SummonedSpeech.ReportSeparator + "Думаю, Убийца — Миркалла." : "Смотрю на карты."
+                    });
+                return await db.SaveChangesAsync();
+            });
             var driver = new GameDriver(game);
             for (var i = 0; i < 400 && (await game.StateAsync()).Status == "active"; i++)
             {
@@ -567,6 +578,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 turns.Should().Contain(c => c.GetProperty("journal").GetString() == journal);
                 var publicTurns = turns.Where(c => c.GetProperty("view").GetProperty("me").ValueKind == JsonValueKind.Null).ToList();
                 publicTurns.Should().NotBeEmpty();
+                var remembered = publicTurns.First().GetProperty("earlierRounds").EnumerateArray().First(r => r.GetProperty("round").GetInt32() == 0);
+                remembered.GetProperty("accusations").EnumerateArray().Select(a => a.Str("target")).Should().Equal("Лида");
                 publicTurns.Should().OnlyContain(c => c.GetProperty("journal").ValueKind == JsonValueKind.Null);
                 if (previous is { } past)
                 {
