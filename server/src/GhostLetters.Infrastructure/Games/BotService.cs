@@ -78,8 +78,8 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             {
                 if (request.Text is { } draft) request = request with { Text = Speech.RussianGender.Speaker(draft, !male) };
                 var viewer = request.Channel == ChatChannels.KillerTeam ? botId : (Guid?)null;
-                var written = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct);
-                summonedSource = written is null ? "fallback" : "model";
+                var (written, fromModel) = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct);
+                summonedSource = fromModel ? "model" : "fallback";
                 if (written is not null) request = request with { Text = written };
             }
         }

@@ -115,13 +115,13 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         }
     }
 
-    public async Task<string?> SpeakAsync(SummonedBot bot, PlayerView view, CardTags tags, SendChatRequest request, CancellationToken ct)
+    public async Task<(string? Text, bool FromModel)> SpeakAsync(SummonedBot bot, PlayerView view, CardTags tags, SendChatRequest request, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.Text)) return null;
+        if (string.IsNullOrWhiteSpace(request.Text)) return (null, false);
         if (!writer.Enabled)
         {
             Trace(view, bot, "speech", "disabled", "fallback");
-            return null;
+            return (null, false);
         }
         var team = request.Channel == ChatChannels.KillerTeam;
         List<(string Speaker, string Words)> testimony = [];
@@ -135,7 +135,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var table = new { board = view.Board, hints = view.Hints, attached = request.CardIds };
         var (words, result) = await WriteLineAsync(bot, profile, messages, cards, table, request, team, silent.Select(BotNames.Bare).ToArray(), testimony, ct, view);
         Trace(view, bot, "speech", result.Provider, result.Outcome);
-        return words;
+        return (words, result.Outcome == "accepted");
     }
 
     public async Task<(string? Words, (string Provider, string Outcome) Result)> PreviewAsync(SummonedBot bot,
@@ -181,6 +181,25 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var references = focus.Cards.Select(c => new { c.Reference, c.Id,
             name = focusFacts.First(f => f.GetProperty("id").GetString() == c.Id).GetProperty("name").GetString(),
             source = c.RevealRound.HasValue ? "openedGhostClue" : c.ReportedLetter ? "claimedUnrevealedLetter" : "boardCandidate", round = c.RevealRound }).ToArray();
+        var batch = references.Count(r => r.round.HasValue) > 1;
+        string[] MissingCards(string marked)
+        {
+            if (!batch) return [];
+            var plain = SpeechCues.Plain(marked);
+            var positions = SpeechCheck.Refs(plain);
+            return references.Where(r =>
+            {
+                var facts = focusFacts.First(f => f.GetProperty("id").GetString() == r.Id);
+                var names = facts.TryGetProperty("aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Array
+                    ? aliases.EnumerateArray().Select(a => a.GetString()!).Prepend(r.name!) : [r.name!];
+                if (names.Any(n => SpeechCues.NamesCard(plain, n)) || SpeechCheck.Refs(r.Reference).Overlaps(positions)) return false;
+                if (view is null) return true;
+                var marker = r.round is { } round
+                    ? $"подсказка {round} {view.Hints.First(h => h.Round == round).Cards.ToList().IndexOf(r.Id) + 1}"
+                    : r.Reference;
+                return !marked.Contains("{" + marker + "}", StringComparison.OrdinalIgnoreCase);
+            }).Select(r => r.name!).ToArray();
+        }
         // The planner has already chosen the observation. When putting it into words,
         // use the speaker's history for repetition checks, not as evidence about objects.
         if (report && focusFacts.Length > 0)
@@ -213,7 +232,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Вопрос задай лишь когда тебе действительно нужен ответ конкретного собеседника. " +
             (silent.Count == 0 || testimony.Count == 0 ? "" : "Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             (report ? "Уложись примерно в 40 слов. Кратко свяжи каждое различное открытое письмо из draft с его целью. На каждую связь хватит короткой фразы. Если две проверки противоречат этой версии, объясни сомнение в проверках. " : "") +
-            (linkedClue ? "Назови открытое письмо из references (openedGhostClue) и объясни, какой предмет поля оно тебе напоминает. Карта поля (boardCandidate) — твоя версия. " : "") +
+            (batch ? "В этот ход ты связываешь несколько писем. Для каждого назови письмо и его цель в одной короткой фразе. Покрой весь перечень roundReadings или draft, оставь место последней паре. " :
+             linkedClue ? "Назови открытое письмо из references (openedGhostClue) и объясни, какой предмет поля оно тебе напоминает. Карта поля (boardCandidate) — твоя версия. " : "") +
             (focus.Cards.Any(c => c.ReportedLetter && !c.RevealRound.HasValue) ? "Объясни своё заявление об исчезнувшем письме (claimedUnrevealedLetter) и свою проверку, не перечисляя всю версию поля. " : "") +
             (view is not null ? "После каждого названия карты или игрока поставь соответствующую метку: эта{мотив 1}, имя{игрок 3}, письмо{подсказка 2 1} (первое открытое письмо раунда 2). Зацепка имеет раунд 0. Номер игрока равен seat + 1. Используй лишь точную позицию. " : "") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
@@ -224,9 +244,11 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
-        if (result is "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact")
+        if (result is "missing_links" or "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact")
         {
             var correction = result switch {
+                "missing_links" => "Предыдущая реплика упустила карты: " + string.Join(", ", MissingCards(line!)) +
+                    ". Собери реплику заново: одна короткая связь на каждое открытое письмо, в том числе уже названное. Назови все предметы.",
                 "off_topic" when linkedClue => "Вернись к открытым письмам черновика и коротко объясни каждую связь. Сохрани сомнения и замечания о проверках.",
                 "unsupported_card_fact" => "Переделай объяснение. Ты приписал предмету неподтверждённое свойство или применение. Сверь название, синонимы и смыслы обеих карт. Объясни догадку заново через их действительное назначение.",
                 "copied_opening" or "card_list_opening" => "Переделай начало. Первая фраза — одно конкретное действие, ощущение или наблюдение о первой вещи. Во второй фразе назови другую вещь и поясни, чем она похожа.",
@@ -246,7 +268,18 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : testimony.Select(t => t.Speaker).Distinct().ToArray());
             (line, result, appendReport) = await CheckAsync(reply);
         }
-        if (result != "accepted" || !appendReport) return (result == "accepted" ? line : null, (reply.Outcome, result));
+        if (batch && result != "accepted")
+        {
+            // When generation or review fails, the planner's evidence is safer than publishing a
+            // fluent but incomplete turn. Names also survive in TTS and in the pointer.
+            var fallback = SpeechText.CardRef().Replace(point, m =>
+                references.FirstOrDefault(r => r.Reference.Equals(m.Value, StringComparison.OrdinalIgnoreCase))?.name ?? m.Value);
+            line = fallback;
+            result = "planner_links";
+            appendReport = report && fallback != draft;
+        }
+        if (result is not ("accepted" or "planner_links")) return (null, (reply.Outcome, result));
+        if (!appendReport) return (line, (reply.Outcome, result));
         // The structured attachments already carry the full version. Keep complete report
         // lines that fit after the spoken text (the control markers disappear on publication).
         var space = ChatService.MaxTextLength - SpeechCues.Plain(line!).Length - SummonedSpeech.ReportSeparator.Length;
@@ -277,6 +310,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
                 _ when view is not null && !SpeechCues.MatchesHints(marked!, view.Hints, linkedClue ? focusIds :
                     view.Hints.SelectMany(h => h.Cards).ToHashSet()) => "card_refs_mismatch",
+                _ when batch && MissingCards(marked!).Length > 0 => "missing_links",
                 _ when !ReferencesMatch(draft, line, report) && !ReferencesMatch(draft, marked!, report) => "card_refs_mismatch",
                 _ => "accepted"
             };

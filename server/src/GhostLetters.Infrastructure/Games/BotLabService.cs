@@ -215,7 +215,8 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         if (discussion.Count > 16 || discussion.Any(s => s is null || string.IsNullOrWhiteSpace(s.From) || s.From.Length > 80 ||
                 string.IsNullOrWhiteSpace(s.Text) || s.Text.Length > 600))
             throw AppException.Validation("Для пробы можно передать до 16 реплик по 600 символов с именами авторов.");
-        var (words, result) = await session.PreviewAsync(bot, table, tags,
+        object sampleTable = plannedFocus is null ? table : new { version, roundReadings = draft.Split('\n'), suspects = thought.Suspects };
+        var (words, result) = await session.PreviewAsync(bot, sampleTable, tags,
             visible, draft, discussion, ct, plannedFocus);
         return new(bot.Name, version, words?.Split(SummonedSpeech.ReportSeparator, 2)[0], result.Provider, result.Outcome);
     }
