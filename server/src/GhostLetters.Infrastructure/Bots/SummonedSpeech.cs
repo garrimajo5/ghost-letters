@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GhostLetters.Domain.Game;
+using GhostLetters.Infrastructure.Games;
 using GhostLetters.Infrastructure.Speech;
 
 namespace GhostLetters.Infrastructure.Bots;
@@ -9,13 +10,22 @@ namespace GhostLetters.Infrastructure.Bots;
 public static partial class SummonedSpeech
 {
     public sealed record ReferencedCard(string Id, string Reference, int? RevealRound, bool ReportedLetter = false);
-    public sealed record Focus(string Line, IReadOnlyList<ReferencedCard> Cards, string? OwnMiss = null);
+    public sealed record Reading(string Letter, string Target);
+    public sealed record Focus(string Line, IReadOnlyList<ReferencedCard> Cards, string? OwnMiss = null)
+    {
+        public IReadOnlyList<Reading> Readings { get; init; } = [];
+    }
+
+    [GeneratedRegex(@"(?:Прежняя версия — |Пересмотрела? выбор: )[^.\n]*\.\s*", RegexOptions.IgnoreCase)]
+    private static partial Regex PreviousVote();
 
     public static Focus DiscussionFocus(string draft, IReadOnlyList<BoardRowView> board, IReadOnlyList<HintGroupView> hints,
         int round, int character, string? claimedLetter = null, bool finalOverview = false)
     {
         Focus Resolve(string line)
         {
+            // A change of vote is reported separately. Neither side of that change is evidence.
+            line = PreviousVote().Replace(line, "");
             var cards = new List<ReferencedCard>();
             foreach (Match m in SpeechText.CardRef().Matches(line))
             {
@@ -39,7 +49,10 @@ public static partial class SummonedSpeech
                     cards.Add(new(claimedLetter, m.Value, opened?.Round, true));
                 }
             }
-            return new(line, cards.DistinctBy(c => c.Id).ToArray());
+            var unique = cards.DistinctBy(c => c.Id).ToArray();
+            var targets = unique.Where(c => c.RevealRound is null && !c.ReportedLetter).ToArray();
+            return new(line, unique) { Readings = targets.Length == 1
+                ? unique.Where(c => c.RevealRound.HasValue).Select(c => new Reading(c.Id, targets[0].Id)).ToArray() : [] };
         }
 
         if (!draft.Contains('\n')) return Resolve(draft);
@@ -78,7 +91,36 @@ public static partial class SummonedSpeech
         var challenge = lines.FirstOrDefault(l => l.Contains("Против этой карты высказались:", StringComparison.Ordinal));
         if (challenge is not null && selected.All(f => f.Line != challenge)) selected.Add(Resolve(challenge));
         if (miss is not null) selected.Insert(0, miss);
-        return new(string.Join("\n", selected.Select(f => f.Line)), selected.SelectMany(f => f.Cards).DistinctBy(c => c.Id).ToArray(), miss?.Line);
+        return new(string.Join("\n", selected.Select(f => f.Line)), selected.SelectMany(f => f.Cards).DistinctBy(c => c.Id).ToArray(), miss?.Line)
+            { Readings = selected.SelectMany(f => f.Readings).Distinct().ToArray() };
+    }
+
+    // A public attachment marked «улика» may accompany the entire ballot. Only
+    // targets explicitly pointing back to its index belong to its explanation.
+    public static Focus WithAttachedClue(Focus focus, IReadOnlyList<BoardRowView> board, IReadOnlyList<HintGroupView> hints,
+        IReadOnlyList<string> cards, IReadOnlyList<string> notes)
+    {
+        if (focus.Cards.Any(c => c.RevealRound.HasValue || c.ReportedLetter)) return focus;
+        var sources = cards.Where((_, i) => notes.ElementAtOrDefault(i) == "улика").ToHashSet();
+        if (sources.Count == 0) return focus;
+        var readings = new List<Reading>();
+        var refs = new List<ReferencedCard>();
+        var lines = new List<string> { focus.Line };
+        foreach (var opinion in TableReasoning.Read(Guid.Empty, cards, notes, board.SelectMany(r => r.Cards).ToHashSet()))
+        {
+            if (opinion.SourceCard is not { } source || !sources.Contains(source) || opinion.Strength <= 0 ||
+                hints.FirstOrDefault(h => h.Cards.Contains(source)) is not { } group) continue;
+            var target = opinion.CardId;
+            if (focus.Cards.Count > 0 && !focus.Cards.Any(c => c.Id == target)) continue;
+            var row = board.First(r => r.Cards.Contains(target));
+            var letter = new ReferencedCard(source, BotDiscussion.HintRef(group.Round, group.Cards.ToList().IndexOf(source) + 1), group.Round);
+            var choice = new ReferencedCard(target, BotDiscussion.CardRef(row, row.Cards.ToList().IndexOf(target)), null);
+            readings.Add(new(source, target));
+            refs.Add(letter);
+            refs.Add(choice);
+            lines.Add($"{letter.Reference} указывает на {choice.Reference}.");
+        }
+        return readings.Count == 0 ? focus : new(string.Join(" ", lines), refs.DistinctBy(c => c.Id).ToArray()) { Readings = readings };
     }
 
     [GeneratedRegex(@"[\p{L}\p{N}]+")]

@@ -1222,6 +1222,7 @@ class _Actions extends StatelessWidget {
   Widget build(BuildContext context) {
     final v = screen.view!;
     final cta = ActionPanel.cta(screen);
+    final waitingForVote = v.phase == 'Discussion' && v.round >= v.totalRounds && !needsMe(v);
     final main = cta != null
         ? _Pulse(
             pulse: screen.turnPulse,
@@ -1249,7 +1250,11 @@ class _Actions extends StatelessWidget {
                     );
             }),
           )
-        : GestureDetector(onTap: onStatus, child: _StatusBar(text: actionHint(v), mine: needsMe(v), pulse: screen.turnPulse));
+        : GestureDetector(
+            onTap: waitingForVote ? screen.openChat : onStatus,
+            child: _StatusBar(text: waitingForVote ? 'Ждём других игроков · Открыть чат' : actionHint(v),
+                mine: needsMe(v), pulse: screen.turnPulse),
+          );
     // После результата можно сразу выйти: награды и разбор Призрака не держат за столом.
     final over = const {'AwardNomination', 'AwardVoting', 'Finished'}.contains(v.phase);
     return Row(children: [

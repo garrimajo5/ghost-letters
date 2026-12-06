@@ -228,8 +228,8 @@ public sealed class BotFinalDiscussionTests
              new(Ann, "Бот Я, что думаешь о мотиве?", [], now.AddSeconds(1))], new Random(1))!.Value;
         line.Cards[0].Should().Be("knife");
         line.Text.Should().Contain("Зацепка");
-        if (changed) line.Text.Should().Contain("Пересмотрел выбор: мотив 2 → мотив 1");
-        else line.Text.Should().NotContain("Пересмотрел выбор");
+        if (changed) line.Text.Should().Contain("Прежняя версия — мотив 2.").And.Contain("Сейчас выберу мотив 1");
+        else line.Text.Should().NotContain("Прежняя версия");
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class BotFinalDiscussionTests
             [new(Me, "Сначала так", ["rose", "boat"], now),
              new(Me, "Теперь так", ["knife", "boat"], now.AddSeconds(1)),
              new(Ann, "Бот Я, что думаешь о мотиве?", [], now.AddSeconds(2))], new Random(1))!.Value;
-        line.Text.Should().NotContain("Пересмотрел выбор");
+        line.Text.Should().NotContain("Прежняя версия");
     }
 
     [Fact]

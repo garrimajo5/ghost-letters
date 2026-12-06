@@ -95,11 +95,13 @@ public static class BotDiscussion
             // Read only this bot's previous public choices. A multi-card comparison
             // within one row does not establish a definite previous preference.
             var previous = own.AsEnumerable().Reverse()
-                .Select(m => m.Cards.Where(view.Board[row].Cards.Contains).Distinct().ToList())
+                .Select(m => m.Cards.Where((id, i) => view.Board[row].Cards.Contains(id) &&
+                    (m.Notes?.ElementAtOrDefault(i) is not { Length: > 0 } note || note.Contains("думаю, эта") || note == "версия"))
+                    .Distinct().ToList())
                 .FirstOrDefault(matches => matches.Count == 1);
             if (previous is null || previous[0] == view.Board[row].Cards[plan[row]]) return "";
             var column = view.Board[row].Cards.ToList().IndexOf(previous[0]);
-            return $"Пересмотрел выбор: {Where(row, column)} → {Where(row, plan[row])}. ";
+            return $"Прежняя версия — {Where(row, column)}. ";
         }
         var suspicion = BotPlayer.DiscussionSuspicion(view, tags, mind, rng);
         if (string.IsNullOrWhiteSpace(suspicion)) suspicion = " По игрокам пока недостаточно оснований для уверенного обвинения.";
@@ -119,7 +121,7 @@ public static class BotDiscussion
                 return supported.Contains(card) ? "по совокупности улик эта карта стала вероятнее" :
                     "связь с открытыми уликами слабая, пока предположение";
             var reason = reading.Explain(hint.Id, card);
-            return $"{HintRef(hint.Round, hint.Number)}: {(reason.Length <= 120 ? reason : "сходство изображений")}";
+            return $"на эту карту указывает {HintRef(hint.Round, hint.Number)}: {(reason.Length <= 120 ? reason : "сходство изображений")}";
         }
         (string Text, IReadOnlyList<string> Cards, IReadOnlyList<string> Notes) Line(string text, int? focus = null)
         {

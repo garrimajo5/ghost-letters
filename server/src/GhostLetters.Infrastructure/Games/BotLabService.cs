@@ -208,7 +208,7 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
             var refs = links.SelectMany(e => new SummonedSpeech.ReferencedCard[] {
                 new(e.Hint, lab.Names[e.Hint], e.Round), new(e.Card!, lab.Names[e.Card!], null)
             }).DistinctBy(c => c.Id).ToArray();
-            plannedFocus = new(draft, refs);
+            plannedFocus = new(draft, refs) { Readings = links.Select(e => new SummonedSpeech.Reading(e.Hint, e.Card!)).ToArray() };
             visible = refs.Select(c => c.Id).ToArray();
         }
         var discussion = request.Discussion ?? [];
