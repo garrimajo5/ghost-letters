@@ -12,7 +12,7 @@ public static partial class SummonedSpeech
     public sealed record Focus(string Line, IReadOnlyList<ReferencedCard> Cards);
 
     public static Focus DiscussionFocus(string draft, IReadOnlyList<BoardRowView> board, IReadOnlyList<HintGroupView> hints,
-        int round, int character, string? claimedLetter = null)
+        int round, int character, string? claimedLetter = null, bool finalOverview = false)
     {
         Focus Resolve(string line)
         {
@@ -55,8 +55,15 @@ public static partial class SummonedSpeech
         var linked = choices.Where(f => f.Cards.Any(c => c.RevealRound.HasValue)).ToArray();
         var current = linked.Where(f => f.Cards.Any(c => c.RevealRound == round)).ToArray();
         if (linked.Length == 0 && rows.Length == 0) return choices.FirstOrDefault() ?? new(draft, []);
-        var pool = current.Length > 0 ? current : linked.Length > 0 ? linked : choices;
-        return pool[(character + Math.Max(1, round) - 1) % pool.Length];
+        var pool = current.Length > 0 && !(finalOverview && rows.Length > 0) ? current : linked.Length > 0 ? linked : choices;
+        var start = (character + Math.Max(1, round) - 1) % pool.Length;
+        var selected = pool.Skip(start).Concat(pool.Take(start)).GroupBy(f =>
+            f.Cards.FirstOrDefault(c => c.RevealRound.HasValue)?.Id)
+            .Select(g => g.OrderByDescending(f => f.Cards.Any(c => !c.ReportedLetter && c.RevealRound is null)).First())
+            .Take(4).ToList();
+        var challenge = lines.FirstOrDefault(l => l.Contains("Против этой карты высказались:", StringComparison.Ordinal));
+        if (challenge is not null && selected.All(f => f.Line != challenge)) selected.Add(Resolve(challenge));
+        return new(string.Join("\n", selected.Select(f => f.Line)), selected.SelectMany(f => f.Cards).DistinctBy(c => c.Id).ToArray());
     }
 
     [GeneratedRegex(@"[\p{L}\p{N}]+")]

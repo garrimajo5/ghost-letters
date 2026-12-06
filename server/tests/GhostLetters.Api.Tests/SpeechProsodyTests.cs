@@ -11,6 +11,25 @@ public sealed class SpeechProsodyTests
     }
 
     [Fact]
+    public void InflectedCardNamesAndRepeatedMentionsUseTheActualWordStart()
+    {
+        var state = new GhostLetters.Domain.Game.GameState {
+            Board = [new() { Category = GhostLetters.Domain.Game.Category.Method, Cards = ["jack"] }],
+            Hints = [new() { Round = 2, Cards = ["clamp"] }] };
+        var tags = GhostLetters.Infrastructure.Games.CardTags.Empty.WithNames("""{"jack":["домкрат"],"clamp":["колёсный блокиратор"]}""");
+        const string text = "После колесного блокиратора думаю о домкрате. Домкрат!";
+        var (_, cues) = SpeechCues.Read(text, state, tags, new Dictionary<Guid,string>(), [], []);
+        cues.Select(c => (c.Offset, c.Target)).Should().Equal(
+            (text.IndexOf("колесного", StringComparison.Ordinal), "clamp"),
+            (text.IndexOf("домкрате", StringComparison.Ordinal), "jack"),
+            (text.IndexOf("Домкрат", StringComparison.Ordinal), "jack"));
+        List<SpeechWord> timings = [];
+        SpeechKit.ReadAudio("""{"result":{"wordTimings":[{"word":"колесного","startMs":"780"},{"word":"домкрате","startMs":1790},{"word":"Домкрат","startMs":"2200"}]}}"""u8.ToArray(), timings);
+        var actual = SpeechCues.Timings(text, timings);
+        cues.Select(c => actual[c.Offset]).Should().Equal(780, 1790, 2200);
+    }
+
+    [Fact]
     public void SpeechCuesResolvePointingWithoutDisplayingCodes()
     {
         var player = Guid.NewGuid();

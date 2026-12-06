@@ -137,11 +137,16 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             ? await VoiceAsync(state, request with { Text = visible.Split(SummonedSpeech.ReportSeparator, 2)[0] },
                 voice, role, manner, intent?.Mood, ct) : null;
         if (audio?.Spoken is { Length: > 0 } spokenWords)
+        {
+            var times = Speech.SpeechCues.Timings(spokenWords, audio.WordTimings);
             request = request with { Cues = cues.Select(c => {
                 var prefix = Speech.SpeechText.For(visible[..c.Offset], request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags);
-                return c with { AtMs = prefix.Length < spokenWords.Length
-                    ? (int)((long)audio.DurationMs * prefix.Length / spokenWords.Length) : null };
+                var at = prefix.Length;
+                while (at < spokenWords.Length && !char.IsLetterOrDigit(spokenWords[at])) at++;
+                return c with { AtMs = at >= spokenWords.Length ? null : times.TryGetValue(at, out var time) ? time
+                    : (int)((long)audio.DurationMs * at / spokenWords.Length) };
             }).ToArray() };
+        }
         return new(request, audio, summonedSource);
     }
 

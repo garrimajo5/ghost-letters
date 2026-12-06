@@ -223,6 +223,29 @@ public static partial class BotPlayer
                 return noise * rows + ReadVersion(j, pick).Score;
             }
 
+            // A large reveal can be a tour of the rows. Reward credible coverage softly:
+            // repeated hints may still confirm one row, and an unrelated letter earns no coverage.
+            var batches = hintList.Select((h, j) => (h.Round, j)).GroupBy(h => h.Round)
+                .Where(g => versions && rows > 1 && g.Count() >= rows).Select(g => g.Select(h => h.j).ToArray()).ToArray();
+            double Coverage(int[] batch, int[] columns)
+            {
+                double bonus = 0;
+                for (var r = 0; r < rows; r++)
+                {
+                    var strongest = 0.0;
+                    foreach (var j in batch)
+                    {
+                        var support = lift[j][r][columns[r]];
+                        var rival = 1.0;
+                        for (var other = 0; other < rows; other++)
+                            if (other != r) rival = Math.Max(rival, lift[j][other][columns[other]]);
+                        strongest = Math.Max(strongest, support / rival);
+                    }
+                    bonus += Math.Log(Math.Max(1, strongest)) * .5;
+                }
+                return bonus;
+            }
+
             // Перебор всех раскладок (одометр по рядам): два прохода, без лишних выделений памяти.
             var marg = sizes.Select(n => new double[n]).ToArray();
             var count = sizes.Aggregate(1, (a, n) => a * n);
@@ -251,6 +274,7 @@ public static partial class BotPlayer
                     rank += tieRanks[r][pick[r]];
                 }
                 for (var j = 0; j < d.Length; j++) lp += Math.Log(HintLike(j, pick));
+                foreach (var batch in batches) lp += Coverage(batch, pick);
                 logp[n] = lp;
                 if (lp > maxLog || lp == maxLog && rank < bestRank) (maxLog, bestIndex, bestRank) = (lp, n, rank);
                 for (var k = rows - 1; k >= 0 && ++pick[k] == sizes[k]; k--) pick[k] = 0;

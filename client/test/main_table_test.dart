@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_letters/core/theme.dart';
+import 'package:ghost_letters/core/api.dart';
+import 'package:ghost_letters/core/voice.dart';
 import 'package:ghost_letters/features/game/chat_card_text.dart';
 import 'package:ghost_letters/features/game/game_screen.dart';
 import 'package:ghost_letters/features/game/game_sheets.dart';
@@ -17,11 +19,11 @@ import 'support/fixtures.dart';
 
 /// Новый стол по наброску: телефон боком и вертикально.
 Future<TestApp> _open(WidgetTester tester, Size size,
-    {String phase = 'Discussion', List<String> allowed = const ['RaiseHand'], void Function(Json view)? edit, bool big = false}) async {
+    {String phase = 'Discussion', List<String> allowed = const ['RaiseHand'], void Function(Json view)? edit, bool big = false, Voice Function(Api)? voice}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final app = await TestApp.create(user: watson, classicTable: false, bigBoard: big);
+  final app = await TestApp.create(user: watson, classicTable: false, bigBoard: big, voice: voice);
   addTearDown(app.container.dispose);
   await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: app.widget));
   await tester.pumpAndSettle();
@@ -39,6 +41,17 @@ Future<TestApp> _open(WidgetTester tester, Size size,
   app.go('/game/g1');
   await tester.pumpAndSettle();
   return app;
+}
+
+class _RecordedVoice extends Voice {
+  _RecordedVoice(super.api);
+  void Function(Duration)? position;
+  void Function()? ended;
+  @override
+  Future<void> play(String mediaId, {void Function(Duration)? onPosition, void Function()? onComplete}) async {
+    position = onPosition;
+    ended = onComplete;
+  }
 }
 
 final _shotKey = GlobalKey();
@@ -798,6 +811,31 @@ void main() {
     expect(find.byKey(const Key('say-mark-orig_0001')), findsNothing, reason: 'до карты реплика ещё не дошла');
     await tester.pump(const Duration(seconds: 7));
     expect(find.byKey(const Key('say-mark-orig_0001')), findsOneWidget);
+  });
+
+  testWidgets('голос, печать и указатель ждут одной позиции записи', (tester) async {
+    late _RecordedVoice voice;
+    final app = await _open(tester, phone, voice: (api) => voice = _RecordedVoice(api));
+    const line = 'Сначала домкрат, потом кассета.';
+    app.realtime.chatCtl.add(ChatMessage(
+        id: 'timed', channel: 'public', authorId: 'u3', kind: 'voice', text: line,
+        cardIds: const ['orig_0001','orig_0002'], cardNotes: const ['думаю, эта','думаю, эта'],
+        cues: [(target: 'orig_0001', offset: line.indexOf('домкрат'), atMs: 800),
+               (target: 'orig_0002', offset: line.indexOf('кассета'), atMs: 1500)],
+        mediaId: 'clip', durationMs: 2400, createdAt: DateTime.now(), round: 4));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.byKey(const Key('say-mark-orig_0001')), findsNothing);
+    voice.position!(const Duration(milliseconds: 920));
+    await tester.pump();
+    expect(find.byKey(const Key('say-mark-orig_0001')), findsOneWidget);
+    expect(find.byKey(const Key('say-mark-orig_0002')), findsNothing);
+    expect(tester.widget<Text>(find.byKey(const Key('say-statement'))).data, contains('Сначала д'));
+    voice.position!(const Duration(milliseconds: 1750));
+    await tester.pump();
+    expect(find.byKey(const Key('say-mark-orig_0002')), findsOneWidget);
+    voice.ended!();
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('пока тянут карту, посреди стола — почтовый ящик', (tester) async {

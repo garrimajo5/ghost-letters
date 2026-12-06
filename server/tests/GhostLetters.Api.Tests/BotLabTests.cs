@@ -32,6 +32,31 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void WheelClampKeepsTheJackInTheVersionDespiteTwoPublicCuts()
+    {
+        LabRow[] board = [
+            new("Motive", ["zhizha_0139","orig_0660","zhizha_0158","orig_0590","orig_0662"]),
+            new("Place", ["zhizha_0080","orig_0101","orig_0486","orig_0390","orig_0241"]),
+            new("Method", ["orig_0109","orig_0638","zhizha_0145","orig_0624","orig_0231"]),
+            new("Secret", ["orig_0227","orig_0623","orig_0490","orig_0703","orig_0519"])];
+        LabHint[] hints = [new(0, ["orig_0280"]), new(1, ["orig_0116"]),
+            new(2, ["zhizha_0128","orig_0281","orig_0361","zhizha_0189"]), new(3, ["zhizha_0096"])];
+        var players = new[] { "Рэн","Бис","Вея","Вельсар","Ивра","Савватий","Миркалла" }
+            .ToDictionary(n => SummonedBot.All.Single(b => b.Name == n).Id, n => n);
+        var reports = new[] { ("Вея","orig_0471"), ("Вельсар","zhizha_0045") }.Select(x =>
+            new BotService.MindMessage(players.Single(p => p.Value == x.Item1).Key, 3, null,
+                [x.Item2,"orig_0231"], ["кидал эту","проверял эту, исчезла:0"], true)).ToArray();
+        var result = BotLabService.Think(new(board, hints, Bots: ["Рэн","Ивра"], Evidence: new(players, reports)), Catalog());
+        foreach (var b in result.Bots)
+        {
+            b.Rows.Select(r => r.Vote).Should().Equal(0, 2, 4, 4);
+            b.Explanations.Single(e => e.Hint == "orig_0116").Card.Should().Be("zhizha_0139");
+            b.Explanations.Single(e => e.Hint == "zhizha_0128").Card.Should().Be("orig_0231");
+            b.Suspects.OrderByDescending(s => s.Value).Take(2).Select(s => s.Key).Should().BeEquivalentTo("Вея","Вельсар");
+        }
+    }
+
+    [Fact]
     public void CorroboratedMedicalCluesSurviveARepeatedLanternVersion()
     {
         LabRow[] board = [

@@ -146,7 +146,7 @@ public static partial class BotPlayer
             var reasons = new List<(double Weight, string Text)>
             {
                 (ReportSuspicion(id), "исчезнувшее письмо похоже на карту, которую поддерживают другие улики"),
-                (BotTuning.Current.LieDetect * LiedChecks(id), "отверг карту, на которую потом указала подсказка"),
+                (BotTuning.Current.LieDetect * LiedChecks(id), "отверг карту, на которую ясно указывает открытое письмо"),
                 (RepeatedClaim(id) ? 3.1 : 0, "дважды назвал своим одно и то же письмо — брошенное письмо в руку не возвращается"),
                 (ClaimConflict(id), "назвал своим письмо, которое было не его"),
                 (.6 * Useless(id), "проверяет уже ясные ряды — пользы от него мало"),
