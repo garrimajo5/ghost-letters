@@ -159,7 +159,8 @@ public sealed record BotMind(
     IReadOnlyDictionary<Guid, GhostLetters.Domain.Roles.Role>? RoleClaims = null,
     IReadOnlyDictionary<Guid, IReadOnlyList<ChatOpinion>>? LatestVersions = null,
     IReadOnlyList<ChatOpinion>? Own = null,
-    IReadOnlyList<ClaimedLetter>? Claims = null)
+    IReadOnlyList<ClaimedLetter>? Claims = null,
+    IReadOnlyList<ChatOpinion>? PublicCuts = null)
 {
     /// <summary>Кто какую карту назвал своим письмом (вслух, по подписи «кидал эту»).</summary>
     public IReadOnlyList<ClaimedLetter> ClaimList => Claims ?? [];
@@ -221,7 +222,9 @@ public static class AccusationReader
 
         var found = new List<Accusation>();
         // Обращение к союзнику в предыдущем предложении не является обвинением.
-        foreach (var sentence in Clauses.Split(text.ToLowerInvariant()))
+        var heard = SummonedSpeech.HeardWords(author, text);
+        var statements = System.Text.RegularExpressions.Regex.Replace(heard, @"[^.!?\n;]+\?", "");
+        foreach (var sentence in Clauses.Split(statements.ToLowerInvariant()))
         {
             double strength = sentence.Contains("убийц") ? 1
                 : sentence.Contains("чёрн") || sentence.Contains("черн") || sentence.Contains("сообщник") || sentence.Contains("подозр") ? 0.6
@@ -257,6 +260,7 @@ public sealed record ChatOpinion(Guid Author, string CardId, double Strength, bo
 {
     public int? Round { get; init; }
     public bool Public { get; init; } = true;
+    public bool ExplicitCut { get; init; }
 }
 
 /// <summary>Готовые характеры — кабинет предлагает создать их одной кнопкой.</summary>

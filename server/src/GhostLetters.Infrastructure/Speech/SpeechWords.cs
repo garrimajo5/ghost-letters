@@ -13,12 +13,17 @@ public static class SpeechWords
         reason.TrimEnd('.').IndexOfAny([',', ';', '.', '!', '?', '«', '\n']) < 0;
 
     // Only the spoken surface is rewritten. The reasoning report keeps its searchable labels.
-    public static string SpokenLabels(string text, string? meaningLead = null) => Regex.Replace(text,
+    public static string SpokenLabels(string text, string? meaningLead = null)
+    {
+        var themes = 0;
+        return Regex.Replace(text,
         @"\bпо (смыслу|деталям|форме|цвету|материалу):\s*", m =>
         {
             var phrase = m.Groups[1].Value.ToLowerInvariant() switch
             {
-                "смыслу" => meaningLead ?? "общее здесь — ",
+                "смыслу" => (themes++ % 3) switch {
+                    0 => meaningLead ?? "общее здесь — ", 1 => "я вижу одну зацепку — ", _ => "меня навело вот что — ",
+                },
                 "деталям" => "присмотритесь — ",
                 "форме" => "похожи очертания — ",
                 "цвету" => "совпадает цвет — ",
@@ -26,6 +31,7 @@ public static class SpeechWords
             };
             return char.IsUpper(m.Value[0]) ? char.ToUpperInvariant(phrase[0]) + phrase[1..] : phrase;
         }, RegexOptions.IgnoreCase);
+    }
 
     /// <summary>«по смыслу: море; по форме: вытянутая форма» → «там тоже море» (без тире и двоеточий — их ставит фраза вокруг).</summary>
     public static string Reason(string why, Random rng)

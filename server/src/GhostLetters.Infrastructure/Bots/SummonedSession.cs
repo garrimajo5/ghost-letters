@@ -151,8 +151,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             if (statement.From == bot.Name) messages.Add(new("assistant", statement.Text));
             else
             {
-                messages.Add(new("user", Describe(new { from = statement.From, text = statement.Text })));
-                testimony.Add((statement.From, statement.Text));
+                var heard = SummonedSpeech.HeardWords(null, statement.Text);
+                messages.Add(new("user", Describe(new { from = statement.From, text = heard })));
+                if (heard.Length > 0) testimony.Add((statement.From, heard));
             }
         }
         var silent = SummonedBot.All.Select(b => b.Name).Where(n => n != bot.Name && !testimony.Any(t => t.Speaker == n)).ToList();
@@ -217,7 +218,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         }
         // The planner has already chosen the observation. When putting it into words,
         // use the speaker's history for repetition checks, not as evidence about objects.
-        if (report && focusFacts.Length > 0)
+        if (view is null && report && focusFacts.Length > 0)
             messages.RemoveAll(m => m.Role == "assistant");
         else
         {
@@ -240,6 +241,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Для объяснения возьми свойство, которое следует из этих данных. История беседы и общий тег не подтверждают особый способ применения. Если известен лишь общий смысл, оставь объяснение общим. " +
             "Метки смысла описывают рисунок. Слово из разметки нельзя выдавать за надпись на самой карте. Если деталь указана у одного предмета, назови только его владельцем детали. " +
             "Если связь идёт через деталь рисунка, назови деталь и карту, на которой она видна. В depictedParts указано, какой предмет на рисунке даёт этот смысл. Приписывай действие именно ему. " +
+            "События sinceLastSpeech случились после твоего последнего слова. Если кто-то обратился к тебе или показал проверку, меняющую твою версию, ответь в своей манере, сохраняя известные факты. Не выдумывай повод для возражения. За ранними событиями обратись к earlierRounds. " +
             "pastSpeech напоминает, какую версию ты высказывал. Факты для сегодняшней реплики бери из focusFacts и cards. " +
             "Название тега оставь в разметке. Если связь очень общая, укажи, в чём предметы расходятся. " +
             "Открытыми письмами называй только карты из подсказок Призрака. Свои отправленные или исчезнувшие письма и версии игроков описывай отдельно. Если основание шаткое, дай это понять. " +
@@ -454,40 +456,53 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var memory = past.Select(g => new {
             game = g.Id, players = participants.Where(p => p.GameId == g.Id).Select(p => names[p.UserId]),
             winners = GameJson.Deserialize<GameResult>(g.Result!).Winners.Select(id => names.GetValueOrDefault(id, "игрок")),
-            recollection = g.AiMemory, ownWords = g.ownWords is null ? null : Clip(SummonedSpeech.ForDisplay(bot.Id, g.ownWords)!, 280)
+            recollection = g.AiMemory, ownWords = g.ownWords is null ? null : Clip(SummonedSpeech.HeardWords(bot.Id, g.ownWords), 280)
         });
         var team = privateTurn && view.Me?.Role.IsKillerTeam() == true;
         var history = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == view.GameId && m.AuthorId != null &&
                 (m.Channel == ChatChannels.Public || team && m.Channel == ChatChannels.KillerTeam))
-            .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id).Take(16)
+            .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
             .Select(m => new { m.Round, m.AuthorId, m.Channel, m.Text, m.CardIds, m.CardNotes }).ToListAsync(ct);
+        var lastOwn = history.FindLastIndex(m => m.AuthorId == bot.Id);
+        var recentStart = Math.Max(0, history.Count - 16);
+        var board = view.Board.SelectMany(r => r.Cards).ToHashSet();
+        // Keep earlier public evidence from this particular seat's timeline even after
+        // the verbatim dialogue window moves on. Everything is recoverable after a restart.
+        var tableNames = view.Players.ToDictionary(p => p.Id, p => names.GetValueOrDefault(p.Id, "игрок"));
+        var earlierRounds = history.Take(recentStart).Where(m => m.Channel == ChatChannels.Public).GroupBy(m => m.Round).Select(g => new {
+            round = g.Key,
+            cuts = g.SelectMany(m => TableReasoning.Read(m.AuthorId!.Value, m.CardIds, m.CardNotes, board)
+                .Where(o => o.ExplicitCut).Select(o => new { from = tableNames.GetValueOrDefault(o.Author, "игрок"), letter = o.SourceCard, target = o.CardId })).Distinct(),
+            accusations = g.SelectMany(m => AccusationReader.Read(m.AuthorId!.Value, m.Text, tableNames))
+                .Select(a => new { from = tableNames.GetValueOrDefault(a.Author, "игрок"), target = tableNames[a.Target] }).Distinct(),
+            lastOwnWords = g.Where(m => m.AuthorId == bot.Id).Select(m => Clip(SummonedSpeech.HeardWords(bot.Id, m.Text), 240)).LastOrDefault(),
+        }).ToArray();
+        var recent = history.Skip(recentStart).ToArray();
         var visible = view.Board.SelectMany(r => r.Cards).Concat(view.Hints.SelectMany(h => h.Cards)).Concat(attached)
-            .Concat(view.Me?.Hand ?? []).Concat(view.Me?.Letters.Select(l => l.CardId) ?? []).Concat(view.MailboxForGhost ?? []).Concat(history.SelectMany(m => m.CardIds));
+            .Concat(view.Me?.Hand ?? []).Concat(view.Me?.Letters.Select(l => l.CardId) ?? []).Concat(view.MailboxForGhost ?? []).Concat(recent.SelectMany(m => m.CardIds)).Concat(earlierRounds.SelectMany(r => r.cuts.Select(c => c.letter!)));
         var cards = CardFacts(tags, visible);
         profile ??= await ProfileAsync(bot, ct);
         var messages = new List<SessionMessage> {
             new("system", profile.SystemPrompt),
-            new("user", Describe(new { session = new { bot = bot.Id, game = view.GameId }, memory,
+            new("user", Describe(new { session = new { bot = bot.Id, game = view.GameId }, memory, earlierRounds,
                 journal = privateTurn ? seat.AiMemory : null, journalVersion = privateTurn ? seat.AiMemoryVersion : null,
                 view, players = view.Players.Select(p => new { p.Id, name = names.GetValueOrDefault(p.Id) }), cards }))
         };
-        foreach (var m in history.AsEnumerable().Reverse())
+        for (var i = 0; i < recent.Length; i++)
         {
-            var words = SummonedSpeech.ForDisplay(m.AuthorId, m.Text) ?? "";
+            var m = recent[i];
+            var words = SummonedSpeech.HeardWords(m.AuthorId, m.Text);
             if (m.AuthorId == bot.Id)
             {
-                if (!string.IsNullOrWhiteSpace(words)) messages.Add(new("assistant", Clip(words.Split(SummonedSpeech.ReportSeparator, 2)[0], 600)));
+                if (!string.IsNullOrWhiteSpace(words)) messages.Add(new("assistant", Clip(words, 600)));
             }
             else
             {
                 var speaker = names.GetValueOrDefault(m.AuthorId!.Value, "игрок");
                 var text = Clip(words, 600);
                 if (text.Length > 0) testimony?.Add((speaker, text));
-                var checks = m.CardIds.Zip(m.CardNotes).Where(pair => pair.Second.StartsWith("исключ") ||
-                        pair.Second.StartsWith("проверял") && pair.Second.Contains("исчезла"))
-                    .Select(pair => $"{speaker}: {pair.Second.Split(':')[0]} — {tags.NameOf(pair.First) ?? pair.First}").ToArray();
-                foreach (var check in checks) testimony?.Add((speaker, check));
-                messages.Add(new("user", Describe(new { m.Round, m.Channel, from = speaker, text, m.CardIds, m.CardNotes })));
+                messages.Add(new("user", Describe(new { m.Round, m.Channel, from = speaker, text,
+                    sinceLastSpeech = recentStart + i > lastOwn, m.CardIds, m.CardNotes })));
             }
         }
         return (messages, cards);

@@ -50,7 +50,7 @@ public sealed class BotClaimLogicTests(Xunit.Abstractions.ITestOutputHelper outp
         ],
         new MeView(Me, Role.Detective, ["stone"], []), null, 0, null, null, null, null, [], [], null);
 
-    private static ChatOpinion Check(Guid who, string card, string letter) => new(who, card, .5, IsCheck: true, SourceCard: letter) { Round = 2 };
+    private static ChatOpinion Check(Guid who, string card, string letter) => new(who, card, .5, IsCheck: true, SourceCard: letter) { Round = 2, ExplicitCut = true };
 
     [Fact]
     public void ThreeCheckedIt_TwoBlacks_SoAtLeastOneIsHonest()
@@ -82,6 +82,38 @@ public sealed class BotClaimLogicTests(Xunit.Abstractions.ITestOutputHelper outp
             foreach (var claimer in new[] { Ann, Bob, Cid }) logic.Black[claimer].Should().BeGreaterThan(logic.Black[Dan]);
             logic.Truth.Where(x => x.Key is "ring" or "wallet" or "boat").Sum(x => x.Value).Should().BeApproximately(1, 1e-6);
         }
+    }
+
+    [Fact]
+    public void JuicerRoundHasThreePublicCutsBeforeIvraSpeaks()
+    {
+        var board = new HashSet<string> { "zhizha_0160", "zhizha_0088", "orig_0766", "zhizha_0045", "zhizha_0136" };
+        BotService.MindMessage[] heard = [
+            new(Ann, 1, "", ["zhizha_0123","zhizha_0088","zhizha_0045"], ["кидала эту","проверяла эту, исчезла:0","думаю, эта"], true),
+            new(Bob, 1, "", ["zhizha_0181","zhizha_0160","zhizha_0045"], ["кидал эту","проверял эту, исчезла:0","думаю, эта"], true),
+            new(Dan, 1, "", ["zhizha_0078","zhizha_0136"], ["кидал","исключаю:0"], true),
+            new(Bob, 2, "", ["orig_0464","zhizha_0088"], ["кидал эту","проверял эту, исчезла:0"], true),
+            new(Cid, 3, "", ["orig_0203","zhizha_0136","zhizha_0045"], ["кидала эту","проверяла эту, исчезла:0","думаю, эта"], true),
+            new(Eva, 2, "Я за соковыжималку." + SummonedSpeech.ReportSeparator + "Думаю, Убийца — Дэн.", [], [], true),
+            new(Fay, 2, "Думаю, Убийца — Дэн.", [], [], false),
+        ];
+        var mind = BotService.BuildMind(Me, BotPersonality.Default, Mind([]).History, heard, board, Mind([]).Names);
+        mind.AccusationList.Should().BeEmpty();
+        mind.PublicCuts!.Select(c => c.CardId).Distinct().Should().BeEquivalentTo("zhizha_0160", "zhizha_0088", "zhizha_0136");
+        using var tuning = BotTuning.Use(On);
+        var view = View() with { Round = 3, Board = [new(Category.Method, board.ToList())] };
+        BotPlayer.Logic(view, Tags, mind)!.Deductions.Should().NotContain(d => d.Kind == "contradiction");
+    }
+
+    [Fact]
+    public void PrivateInterpretationOrPositiveVoteCannotCompleteAPublicRowOfCuts()
+    {
+        using var tuning = BotTuning.Use(On);
+        var checks = new[] { Check(Ann, "ring", "crown"), Check(Bob, "wallet", "purse"),
+            Check(Cid, "wallet", "ship"), new ChatOpinion(Cid, "boat", 1) };
+        var logic = BotPlayer.Logic(View(), Tags, Mind(checks))!;
+        logic.Deductions.Should().NotContain(d => d.Kind == "contradiction");
+        BotPlayer.Evidence(View(), Tags, Mind(checks), "boat").Should().BeLessThan(BotPlayer.Evidence(View(), Tags, Mind([]), "boat"));
     }
 
     [Fact]

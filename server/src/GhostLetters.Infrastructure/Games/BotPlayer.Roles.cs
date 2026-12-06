@@ -152,7 +152,9 @@ public static partial class BotPlayer
                 (.6 * Useless(id), "проверяет уже ясные ряды — пользы от него мало"),
                 ((0.5 + P.Strictness) * ChatContrarian(id), "его версия хуже объясняет открытые подсказки, чем соседние карты"),
                 (Contrarian(id), "его голоса расходятся с моим чтением подсказок"),
-                (1.5 * Accused(id), "его подозревают и другие"),
+                (1.5 * Accused(id), mind?.AccusationList.Where(a => a.Target == id && a.Author != me.Id)
+                    .Select(a => a.Author).Distinct().Skip(1).Any() == true
+                    ? "его вслух подозревали несколько игроков" : "за столом уже прозвучало такое подозрение"),
                 (3 * PastSuspicion(id), "уже бывал Убийцей"),
             };
             var top = reasons.OrderByDescending(r => r.Weight).First();

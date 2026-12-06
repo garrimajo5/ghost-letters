@@ -14,6 +14,8 @@ public sealed class BotAccusationNegationTests
     [InlineData("Я не уверен, что Аня убийца.")]
     [InlineData("Я НЕ УВЕРЕНА, что Боб убийца.")]
     [InlineData("Аня не сообщник.")]
+    [InlineData("Боб убийца?")]
+    [InlineData("Я за соковыжималку.\n\nРазбор карт:\nПодозреваю, что Боб из чёрных.")]
     [InlineData("Боб не из черных.")]
     [InlineData("Не подозреваю Боба. Аня не подозрительная.")]
     public void DenialAndExplicitUncertaintyAreNotAccusations(string text) =>

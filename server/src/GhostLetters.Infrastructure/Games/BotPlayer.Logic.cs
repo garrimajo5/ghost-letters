@@ -131,7 +131,8 @@ public static partial class BotPlayer
 
             // Никто ничего не проверял — логике нечего добавить (но повторные «письма» сказать стоит).
             if (claims.Count == 0)
-                return new ClaimLogicResult(prior, prior, unknown.ToDictionary(id => id, id => basis.GetValueOrDefault(id)), ClaimDeductions(knownBlack));
+                return new ClaimLogicResult(prior, prior, unknown.ToDictionary(id => id, id => basis.GetValueOrDefault(id)),
+                    [.. Deductions(claims, prior, prior, new(basis), knownBlack, k + knownBlack.Count), .. ClaimDeductions(knownBlack)]);
 
             var odds = unknown.ToDictionary(id => id, id => Math.Clamp(basis.GetValueOrDefault(id, k / (double)Math.Max(1, unknown.Count)), .02, .98));
             var truth = prior.Keys.ToDictionary(c => c, _ => 0.0);
@@ -211,8 +212,16 @@ public static partial class BotPlayer
             Dictionary<Guid, double> black, HashSet<Guid> knownBlack, int blacks)
         {
             var result = new List<Deduction>();
+            // The bot may privately read a vanished letter more broadly. Only targets
+            // actually rejected by their senders justify a statement about the whole table.
+            var misses = ReportedMisses().Select(c => (c.Author, c.Card, c.Round))
+                .Concat(me.Letters.Where(l => l.Revealed == false).Select(l => (me.Id, l.CardId, l.Round))).ToHashSet();
+            var cuts = (mind!.PublicCuts ?? mind.Opinions.Concat(mind.OwnSaid).ToList())
+                .Where(o => o.Public && o.ExplicitCut && o.SourceCard is { } source && o.Round is { } round &&
+                    round <= view.Round && misses.Contains((o.Author, source, round))).ToList();
             // «Проверили несколько — хоть один честен»: карта, в которую ещё можно было верить, после слов стола отпала.
-            foreach (var g in claims.Where(c => c.S >= .3 && !knownBlack.Contains(c.Author)).GroupBy(c => c.Card))
+            foreach (var g in claims.Where(c => c.S >= .3 && !knownBlack.Contains(c.Author) &&
+                cuts.Any(o => o.Author == c.Author && o.CardId == c.Card && o.Round == c.Round)).GroupBy(c => c.Card))
             {
                 var authors = g.Select(c => c.Author).Distinct().Count();
                 if (authors < 2 || prior[g.Key] < .12 || truth[g.Key] > Math.Min(.2, prior[g.Key] / 2)) continue;
@@ -223,16 +232,16 @@ public static partial class BotPlayer
                 result.Add(new Deduction("consensus", g.First().Row, g.Key, null, g.Max(c => c.Round), prior[g.Key] - truth[g.Key], text));
             }
 
-            // «Проверены все карты ряда»: так не бывает — либо Призрак ошибся, либо кто-то врёт.
             for (var r = 0; r < view.Board.Count; r++)
             {
-                var inRow = claims.Where(c => c.Row == r && c.S >= .3).ToList();
-                if (view.Board[r].Cards.Any(card => inRow.All(c => c.Card != card))) continue;
+                var cards = view.Board[r].Cards;
+                var inRow = cuts.Where(c => cards.Contains(c.CardId)).ToList();
+                if (inRow.Count == 0 || !cards.All(card => inRow.Any(c => c.CardId == card))) continue;
                 var suspect = inRow.Select(c => c.Author).Distinct()
                     .Select(id => (Id: id, Black: knownBlack.Contains(id) ? 1 : black.GetValueOrDefault(id))).MaxBy(x => x.Black);
                 var who = suspect.Black >= .5 ? NameOf(suspect.Id) : null;
-                var text = $"Все карты {RowWord(r)} уже кто-то проверил, а истина среди них есть — так не бывает: либо Призрак ошибся, либо кто-то врёт. " +
-                    (who is not null ? $"Скорее врёт {who}." : "Скорее Призрак не понял чьё-то письмо.");
+                var text = $"В ряду {RowWord(r)} каждую карту кто-нибудь отсёк своим исчезнувшим письмом. Если верить всем этим проверкам, истины в ряду нет: либо Призрак ошибся, либо кто-то врёт. " +
+                    (who is not null ? $"Я бы переспросил игрока «{who}»." : "Стоит ещё раз сверить проверки с открытыми письмами.");
                 result.Add(new Deduction("contradiction", r, null, who is not null ? suspect.Id : null, inRow.Max(c => c.Round), 1, text));
             }
             return result;

@@ -766,7 +766,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var said = await db.ChatMessages.Where(m => m.GameId == state.Id && m.AuthorId == botId &&
                 m.Round == state.Round && m.Channel == ChatChannels.Public)
             .OrderByDescending(m => m.CreatedAt).ToListAsync(ct);
-        // Прямой вопрос этому боту от человека («Ватсон, почему тайна 2?») — короткий ответ, а не вся версия заново.
+        // Прямой вопрос этому боту («Ватсон, почему тайна 2?») — короткий ответ, а не вся версия заново.
         if (said.Count < 4 && mind is not null && await QuestionToAsync(state, botId, mind, said.Count > 0 ? said[0].CreatedAt : null, ct) is { } question)
         {
             var asked = question.CardIds.Count > 0 ? (IReadOnlyList<string>)question.CardIds
@@ -866,7 +866,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         return lines[rng.Next(lines.Length)];
     }
 
-    /// <summary>Последний вопрос человека этому боту в раунде после его последней реплики: имя бота и «?».</summary>
+    /// <summary>Вопрос после последней реплики. Вопрос игрока имеет приоритет перед обращением Призванного.</summary>
     private async Task<ChatMessage?> QuestionToAsync(GameState state, Guid botId, BotMind mind, DateTimeOffset? since, CancellationToken ct)
     {
         var name = mind.Names.GetValueOrDefault(botId, "");
@@ -880,8 +880,12 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var authors = recent.Select(m => m.AuthorId!.Value).Distinct().ToList();
         var bots = await db.Users.AsNoTracking().Where(u => authors.Contains(u.Id) && u.IsBot).Select(u => u.Id).ToListAsync(ct);
         var pattern = $@"(?<![\p{{L}}]){System.Text.RegularExpressions.Regex.Escape(bare)}(?![\p{{L}}])";
-        return recent.FirstOrDefault(m => !bots.Contains(m.AuthorId!.Value) && (m.Text ?? "").Contains('?') &&
-            System.Text.RegularExpressions.Regex.IsMatch(m.Text ?? "", pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        foreach (var m in recent) m.Text = SummonedSpeech.HeardWords(m.AuthorId, m.Text);
+        var questions = recent.Where(m => m.Text!.Contains('?') &&
+            System.Text.RegularExpressions.Regex.IsMatch(m.Text, pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase)).ToList();
+        return questions.FirstOrDefault(m => !bots.Contains(m.AuthorId!.Value)) ??
+            (SummonedBot.Find(botId) is null ? null : questions.FirstOrDefault(m => SummonedBot.Find(m.AuthorId!.Value) is not null &&
+                m.Text!.StartsWith(bare + ",", StringComparison.OrdinalIgnoreCase)));
     }
 
     private async Task<List<DiscussionLine>> DiscussionAsync(GameState state, CancellationToken ct) =>
@@ -988,7 +992,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             .Select(o => o with { Round = m.Round, Public = m.Public }).ToList()).ToList();
         var opinions = perMessage.SelectMany(o => o).ToList();
         // Обвинения из чата (боты и люди): «Убийца — Олег», «Подозреваю, что Маша из чёрных».
-        var accusations = others.SelectMany(m => AccusationReader.Read(m.Author, m.Text ?? "", names)).ToList();
+        var accusations = others.Where(m => m.Public).SelectMany(m => AccusationReader.Read(m.Author, m.Text ?? "", names)).ToList();
         // Повторение одной версии не делает её весомее. Последнее мнение заменяет прежнее.
         var latestOpinions = opinions.GroupBy(o => (o.Author, o.CardId, o.IsCheck)).Select(g => g.Last()).ToList();
         var latestAccusations = accusations.GroupBy(a => (a.Author, a.Target)).Select(g => g.Last()).ToList();
@@ -998,7 +1002,8 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             BotMind.Latest(perMessage.Where(o => o.Count > 0 && o[0].Public)), own,
             messages.Where(m => m.Public)
                 .SelectMany(m => m.Cards.Select((c, i) => (Card: c, Note: i < m.Notes.Count ? m.Notes[i] : "")).Where(x => x.Note.StartsWith("кидал", StringComparison.Ordinal))
-                    .Select(x => new ClaimedLetter(m.Author, x.Card, m.Round))).ToList());
+                    .Select(x => new ClaimedLetter(m.Author, x.Card, m.Round))).ToList(),
+            opinions.Concat(own).Where(o => o.Public && o.ExplicitCut).ToList());
     }
 
     /// <summary>

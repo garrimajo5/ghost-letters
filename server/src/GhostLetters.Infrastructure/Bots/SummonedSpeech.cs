@@ -125,7 +125,7 @@ public static partial class SummonedSpeech
                 lines[i] = string.Format(delivery, $"«{letter}»", $"«{target}»") + ".";
                 // An unsolicited, simple thematic match can speak for itself. Preserve
                 // qualifications, artwork, negative checks and every requested reason.
-                if (reason.Length > 0 && (answering || !SpeechWords.IsSimpleMeaning(reason) || (round + bot.Number + spokenPairs) % 2 == 0))
+                if (reason.Length > 0 && (answering || !SpeechWords.IsSimpleMeaning(reason) || (focus.Readings.Count == 1 && (round + bot.Number + spokenPairs) % 2 == 0)))
                     lines[i] += " " + char.ToUpperInvariant(reason[0]) + reason[1..];
                 break;
             }
@@ -238,6 +238,9 @@ public static partial class SummonedSpeech
     }
 
     public const string ReportSeparator = "\n\nРазбор карт:\n";
+
+    public static string HeardWords(Guid? author, string? text) =>
+        (ForDisplay(author, text) ?? "").Split(ReportSeparator, 2, StringSplitOptions.None)[0];
 
     // Older turns sometimes contain the model's copy of a history entry followed by the game's report.
     public static string? ForDisplay(Guid? author, string? text)

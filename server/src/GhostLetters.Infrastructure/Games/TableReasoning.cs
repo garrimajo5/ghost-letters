@@ -22,8 +22,10 @@ public static class TableReasoning
             var negative = note.StartsWith("исключ", StringComparison.OrdinalIgnoreCase) || note.StartsWith("не эта", StringComparison.OrdinalIgnoreCase);
             var source = int.TryParse(note.Split(':').Last(), out var index) && index >= 0 && index < cards.Count &&
                 index < notes.Count && IsSource(notes[index]) ? cards[index] : null;
+            var ownLetter = source is not null && notes[index].StartsWith("кидал", StringComparison.Ordinal);
             yield return new(author, cards[i], negative ? -1 : note.StartsWith(Tentative, StringComparison.Ordinal) ? .2 : 1,
-                note.StartsWith("проверял", StringComparison.Ordinal) && !note.Contains("думаю", StringComparison.Ordinal), source);
+                note.StartsWith("проверял", StringComparison.Ordinal) && !note.Contains("думаю", StringComparison.Ordinal), source)
+                { ExplicitCut = ownLetter && (negative || note.Contains("исчезла", StringComparison.Ordinal)) };
         }
     }
 
