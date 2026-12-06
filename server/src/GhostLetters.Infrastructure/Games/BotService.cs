@@ -50,8 +50,11 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var profile = await (from u in db.Users.AsNoTracking()
                              join b in db.BotProfiles.AsNoTracking() on u.Id equals b.UserId into profiles
                              from b in profiles.DefaultIfEmpty()
+                             join s in db.SummonedPersonas.AsNoTracking() on u.Id equals s.Id into summonedProfiles
+                             from s in summonedProfiles.DefaultIfEmpty()
                              where u.Id == botId
-                             select new { Voice = b == null ? null : b.Voice, VoiceRole = b == null ? null : b.VoiceRole,
+                             select new { Voice = s != null ? s.Voice : b == null ? null : b.Voice,
+                                 VoiceRole = s != null ? s.VoiceRole : b == null ? null : b.VoiceRole,
                                  About = b == null ? null : b.About, u.Nickname, u.Gender }).FirstOrDefaultAsync(ct);
         var summoned = SummonedBot.Find(botId);
         // Род бота — из кабинета; не указан — по голосу.

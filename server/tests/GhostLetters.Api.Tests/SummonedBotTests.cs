@@ -289,11 +289,15 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     public async Task AdminInvitesCharacters_AndTheirSessionsSurviveTwoGamesWithoutSharingPrivateMemory()
     {
         var model = new Model();
+        var audio = new SpeechTests.FakeSpeechKit();
         await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
             services.AddSingleton(CardTags.Empty.WithAnnotations(new Dictionary<string, CardAnnotation> {
                 ["apple"] = new([], [new("fruit", 1, "фрукт")], [], ["яблоко", "яблочко"]),
                 ["pear"] = new([], [new("fruit", 1, "фрукт")], [], ["груша"]),
-            })).AddSingleton(sp => TestWriter(sp, model))));
+            })).AddSingleton(sp => TestWriter(sp, model))
+            .AddSingleton(sp => new SpeechKit(new ConfigurationBuilder().AddInMemoryCollection(
+                    new Dictionary<string, string?> { ["Speech:ApiKey"] = "test" }).Build(),
+                sp.GetRequiredService<ILogger<SpeechKit>>(), sp.GetRequiredService<TimeProvider>(), audio))));
         var admin = await TestPlayer.LoginAsync(factory, "Хозяйка стола");
         var guest = await TestPlayer.LoginAsync(factory, "Гость стола");
         factory.Services.GetRequiredService<IConfiguration>()["Admin:UserIds"] = admin.Id.ToString();
@@ -389,7 +393,22 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var edit = new { lore = "Выросла у станции.", character = "Всегда отвечает на письма.", prompt = "Вспоминай станцию." };
         await guest.GetAsync(cabinet, HttpStatusCode.Forbidden);
         await guest.PutAsync($"{cabinet}/{lida}", edit, HttpStatusCode.Forbidden);
+        lidaProfile.Str("voice").Should().Be("dasha");
+        lidaProfile.Str("voiceRole").Should().Be("friendly");
+        var url = $"{cabinet}/{lida}";
+        using var voiceSample = await admin.Client.PostAsJsonAsync("/api/v1/admin/bots/voice-sample",
+            new { summonedId = lida, voice = "yulduz_ru", role = "strict" });
+        voiceSample.EnsureSuccessStatusCode();
+        voiceSample.Content.Headers.ContentType!.MediaType.Should().Be("audio/mpeg");
+        audio.Bodies.Last().Should().Contain("\"voice\":\"yulduz_ru\"").And.Contain("\"role\":\"strict\"");
+        (await admin.GetAsync(cabinet)).EnumerateArray().Single(p => p.Id("id") == lida).Str("voice").Should().Be("dasha");
+        await admin.PutAsync(url, new { edit.lore, edit.character, edit.prompt, voice = "filipp", voiceRole = "strict" }, HttpStatusCode.BadRequest);
+        var plain = await admin.PutAsync(url, new { edit.lore, edit.character, edit.prompt, voice = "filipp" });
+        plain.GetProperty("voiceRole").ValueKind.Should().Be(JsonValueKind.Null);
+        await admin.PutAsync(url, new { edit.lore, edit.character, edit.prompt, voice = "yulduz_ru", voiceRole = "strict" });
         var saved = await admin.PutAsync($"{cabinet}/{lida}", edit);
+        saved.Str("voice").Should().Be("yulduz_ru");
+        saved.Str("voiceRole").Should().Be("strict");
         var savedSections = saved.GetProperty("dossier").EnumerateArray().ToDictionary(s => s.Str("label"), s => s.Str("text"));
         savedSections["Краткая биография"].Should().Be(edit.lore);
         savedSections["Характер и поведение"].Should().Be(edit.character);
@@ -442,7 +461,12 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                             .Str("recollection").Should().Be(journal);
                 }
             }
+            var hasLidaAudio = await factory.WithDbAsync(db => db.ChatMessages.AnyAsync(m =>
+                m.GameId == gameId && m.AuthorId == lida && m.MediaId != null));
+            hasLidaAudio.Should().BeTrue();
             previous = gameId;
         }
+        audio.Bodies.Skip(1).Should().Contain(body => body.Contains("\"voice\":\"yulduz_ru\"") && body.Contains("\"role\":\"strict\""));
+        audio.Bodies.Skip(1).Should().NotContain(body => body.Contains("\"voice\":\"yulduz_ru\"") && !body.Contains("\"role\":\"strict\""));
     }
 }

@@ -112,11 +112,23 @@ public sealed class BotAdminService(GhostLettersDbContext db, IConfiguration con
         var fields = new[] { request.Lore, request.Character, request.Prompt };
         if (fields.Any(s => string.IsNullOrWhiteSpace(s) || s.Trim().Length > 2000))
             throw AppException.Validation("Заполните все три поля, до 2000 символов в каждом.");
-        var edits = new SummonedPersona { Id = id, Lore = request.Lore.Trim(), Character = request.Character.Trim(), Prompt = request.Prompt.Trim() };
+        var voice = request.Voice?.Trim();
+        var role = voice is null ? null : request.VoiceRole?.Trim();
+        if (voice is not null)
+        {
+            var option = Speech.BotVoices.Find(voice) ?? throw AppException.Validation("Нет такого голоса.");
+            if (!string.IsNullOrEmpty(role) && !option.Roles.Contains(role))
+                throw AppException.Validation("У этого голоса нет такого амплуа.");
+            role = bot.ResolveVoice(voice, role).Role;
+        }
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO summoned_personas (id, lore, "character", prompt) VALUES ({id}, {edits.Lore}, {edits.Character}, {edits.Prompt})
-            ON CONFLICT (id) DO UPDATE SET lore = excluded.lore, "character" = excluded."character", prompt = excluded.prompt
+            INSERT INTO summoned_personas (id, lore, "character", prompt, voice, voice_role)
+            VALUES ({id}, {request.Lore.Trim()}, {request.Character.Trim()}, {request.Prompt.Trim()}, {voice}, {role})
+            ON CONFLICT (id) DO UPDATE SET lore = excluded.lore, "character" = excluded."character", prompt = excluded.prompt,
+                voice = COALESCE(excluded.voice, summoned_personas.voice),
+                voice_role = CASE WHEN excluded.voice IS NULL THEN summoned_personas.voice_role ELSE excluded.voice_role END
             """, ct);
+        var edits = await db.SummonedPersonas.AsNoTracking().SingleAsync(p => p.Id == id, ct);
         return bot.Profile(edits);
     }
 

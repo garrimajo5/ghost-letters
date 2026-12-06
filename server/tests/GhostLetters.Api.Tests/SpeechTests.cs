@@ -177,7 +177,7 @@ public sealed class SpeechTests
         return Enumerable.Range(0, count).SelectMany(_ => frame).ToArray();
     }
 
-    private sealed class FakeSpeechKit : HttpMessageHandler
+    internal sealed class FakeSpeechKit : HttpMessageHandler
     {
         public List<HttpRequestMessage> Requests { get; } = [];
         public List<string> Bodies { get; } = [];

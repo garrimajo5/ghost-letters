@@ -1331,6 +1331,14 @@ namespace GhostLetters.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("prompt");
 
+                    b.Property<string>("Voice")
+                        .HasColumnType("text")
+                        .HasColumnName("voice");
+
+                    b.Property<string>("VoiceRole")
+                        .HasColumnType("text")
+                        .HasColumnName("voice_role");
+
                     b.HasKey("Id")
                         .HasName("pk_summoned_personas");
 
