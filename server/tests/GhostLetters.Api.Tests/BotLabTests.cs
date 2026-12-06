@@ -32,6 +32,24 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void SharedMeaningNamesTheDepictedObjectThatSuppliesIt()
+    {
+        var catalog = Catalog();
+        const string gauge = "zhizha_0189", opener = "orig_0519";
+        // A saved annotation from before attribution was introduced is still in use.
+        var saved = catalog.AnnotationOf(gauge);
+        catalog = catalog.WithAnnotations(new Dictionary<string, CardAnnotation> {
+            [gauge] = saved with { Meanings = saved.Meanings.Select(m => m with { DepictedPart = null }).ToList() }
+        });
+        var reading = catalog.AtBoard([], SummonedBot.All.Single(b => b.Name == "Рэн").Traits);
+        reading.Explain(gauge, opener).Should().Contain("на карте «Контурный шаблон» деталь «ключ»");
+        reading.Explain(opener, gauge).Should().Contain("на карте «Контурный шаблон» деталь «ключ»");
+        reading.Explain("orig_0032", "orig_0410").Should().Contain("на карте «трость» деталь «череп»")
+            .And.Contain("на карте «пиратский флаг» деталь «череп»");
+        reading.Explain("orig_0280", opener).Should().NotContain("деталь «ключ»");
+    }
+
+    [Fact]
     public void WheelClampKeepsTheJackInTheVersionDespiteTwoPublicCuts()
     {
         LabRow[] board = [

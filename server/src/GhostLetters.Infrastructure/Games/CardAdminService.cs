@@ -88,8 +88,8 @@ public sealed class CardAdminService(GhostLettersDbContext db, BotAdminService a
             ?? throw AppException.Validation("Набор не найден.");
         var card = await db.Cards.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw AppException.NotFound("Карта не найдена.");
         if (card.MetadataVersion != request.Version) throw Conflict();
-        if (annotation.Colors is null && card.Annotations is not null &&
-            GameJson.Deserialize<CardAnnotation>(card.Annotations) is { Colors: not null } previous)
+        if (card.Annotations is not null && GameJson.Deserialize<CardAnnotation>(card.Annotations) is { } previous &&
+            (annotation.Colors is null && previous.Colors is not null || previous.Meanings.Any(m => m.DepictedPart is not null)))
             annotation = Validate(baseline.ResolveAnnotation(card.ImageKey, annotation, previous));
         if (card.SetId != set.Id) card.SetManuallyAssigned = true;
         card.SetId = set.Id;
@@ -161,7 +161,9 @@ public sealed class CardAdminService(GhostLettersDbContext db, BotAdminService a
         {
             if (d is null || string.IsNullOrWhiteSpace(d.Label) || d.Label.Trim().Length > 80 || !double.IsFinite(d.Weight) || d.Weight <= 0 || d.Weight > 1)
                 throw AppException.Validation("Смыслу или детали нужны подпись до 80 символов и вес больше 0, не выше 1.");
-            return d with { Tag = Tag(d.Tag), Label = d.Label.Trim() };
+            if (d.DepictedPart is { } part && (string.IsNullOrWhiteSpace(part) || part.Length > 80 || part.Any(char.IsControl)))
+                throw AppException.Validation("Название детали на рисунке — до 80 символов.");
+            return d with { Tag = Tag(d.Tag), Label = d.Label.Trim(), DepictedPart = d.DepictedPart?.Trim() };
         }).ToList();
         var tags = value.Tags.Select(Tag).ToList();
         var meanings = Weighted(value.Meanings); var details = Weighted(value.Details);
