@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using GhostLetters.Infrastructure.Bots;
 using GhostLetters.Domain.Game;
 using GhostLetters.Infrastructure.Games;
 using GhostLetters.Infrastructure.Speech;
@@ -125,6 +127,37 @@ public sealed class SpeechTests
         var speech = new SpeechKit(new ConfigurationBuilder().Build(), NullLogger<SpeechKit>.Instance, TimeProvider.System, new FakeSpeechKit());
         speech.Enabled.Should().BeFalse();
         (await speech.SynthesizeAsync("Привет.", "kirill", null, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SummonedKeepTheirActorRoleAndPaceAcrossRoundsAndVoiceSamples()
+    {
+        var handler = new FakeSpeechKit();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Speech:ApiKey"] = "test" }).Build();
+        var speech = new SpeechKit(config, NullLogger<SpeechKit>.Instance, TimeProvider.System, handler);
+        SummonedBot.All.Select(b => b.Voice).Should().OnlyHaveUniqueItems();
+        foreach (var bot in SummonedBot.All)
+        {
+            BotVoices.Find(bot.Voice)!.Roles.Should().Contain(bot.VoiceRole);
+            var expectedPace = SpeechProsody.SpeedOf(SpokenStyle.MannerOf(bot.Id));
+            var longTurn = string.Concat(Enumerable.Repeat("Здорово! Ещё одно письмо подтверждает мою версию. ", 8)).Trim();
+            foreach (var (line, mood, inGame) in new[] {
+                ("Сверю карты.", SpeechMood.Calm, true), ("Я подозреваю убийцу.", SpeechMood.Suspicious, true),
+                (longTurn, SpeechMood.Excited, true), ("Проба голоса.", SpeechMood.Calm, false) })
+            {
+                var clip = await speech.SynthesizeBotAsync(bot.Id, null, null, line, [], default, mood,
+                    fitToTurn: inGame, keepWhole: line == longTurn);
+                clip!.Spoken.Should().Be(line);
+                using var body = JsonDocument.Parse(handler.Bodies[^1]);
+                var hints = body.RootElement.GetProperty("hints").EnumerateArray().SelectMany(h => h.EnumerateObject())
+                    .ToDictionary(p => p.Name, p => p.Value);
+                hints["voice"].GetString().Should().Be(bot.Voice);
+                hints["role"].GetString().Should().Be(bot.VoiceRole);
+                (hints.TryGetValue("speed", out var speed) ? speed.GetDouble() : 1).Should().Be(expectedPace);
+            }
+        }
+        await speech.SynthesizeBotAsync(Guid.NewGuid(), "kirill", "neutral", "Я подозреваю убийцу.", [], default);
+        handler.Bodies[^1].Should().Contain("\"voice\":\"kirill\"").And.Contain("\"role\":\"strict\"");
     }
 
     [Fact]

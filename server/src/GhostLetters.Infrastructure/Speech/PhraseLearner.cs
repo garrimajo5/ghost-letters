@@ -1,4 +1,5 @@
 using GhostLetters.Domain.Game;
+using GhostLetters.Infrastructure.Bots;
 using GhostLetters.Infrastructure.Games;
 using GhostLetters.Infrastructure.Persistence;
 using GhostLetters.Infrastructure.Persistence.Entities;
@@ -59,6 +60,12 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
 
     private sealed record BotRow(Guid Id, string Nickname, string Voice, string VoiceRole, string? Gender, string About = "");
 
+    private static BotRow CharacterSpeaker(SummonedBot bot) =>
+        new(bot.Id, bot.Name, bot.Voice, bot.VoiceRole, bot.Male ? Genders.Male : Genders.Female, bot.About);
+
+    private static BotRow? SelectedSpeaker(IReadOnlyList<BotRow> bots, Guid? id) =>
+        id is { } who && SummonedBot.Find(who) is { } bot ? CharacterSpeaker(bot) : bots.FirstOrDefault(b => b.Id == id);
+
     private async Task<List<BotRow>> BotsAsync(CancellationToken ct) =>
         await (from b in db.BotProfiles.AsNoTracking()
                join u in db.Users.AsNoTracking() on b.UserId equals u.Id
@@ -72,7 +79,8 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
         var rows = await db.PhraseTemplates.AsNoTracking().OrderByDescending(p => p.CreatedAt).Take(Math.Clamp(take, 1, 500)).ToListAsync(ct);
         var authors = rows.Select(r => r.AuthorId).Distinct().ToList();
         var names = await db.Users.AsNoTracking().Where(u => authors.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Nickname, ct);
-        var speakers = (await BotsAsync(ct)).GroupBy(b => SpokenStyle.MannerOf(b.Id).ToString())
+        var speakers = (await BotsAsync(ct)).Concat(SummonedBot.All.Select(CharacterSpeaker)).DistinctBy(b => b.Id)
+            .GroupBy(b => SpokenStyle.MannerOf(b.Id).ToString())
             .ToDictionary(g => g.Key, g => g.Select(b => new PhraseSpeakerDto(b.Id, b.Nickname)).ToList());
         return new PhraseListDto(speech.Enabled,
             rows.Select(r => new PhraseDto(r.Id, r.Intent, r.Emotion, r.Manner, r.Template, names.GetValueOrDefault(r.AuthorId, "—"), r.Seen, r.Blocked, r.CreatedAt)).ToList(),
@@ -88,7 +96,7 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
         var row = await db.PhraseTemplates.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
         if (row is null) return null;
         var bots = await BotsAsync(ct);
-        var speaker = bots.FirstOrDefault(b => b.Id == botId)
+        var speaker = SelectedSpeaker(bots, botId)
                       ?? bots.Where(b => SpokenStyle.MannerOf(b.Id).ToString() == row.Manner).OrderBy(_ => Random.Shared.Next()).FirstOrDefault()
                       ?? bots.OrderBy(_ => Random.Shared.Next()).FirstOrDefault();
         var tags = await tagStore.LoadAsync(ct);
@@ -106,13 +114,14 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
         text = text.Trim();
         if (text.Length is 0 or > SpeechText.MaxLength) throw GhostLetters.Application.AppException.Validation($"Текст — до {SpeechText.MaxLength} символов.");
         var bots = await BotsAsync(ct);
-        var speaker = bots.FirstOrDefault(b => b.Id == botId) ?? bots.OrderBy(_ => Random.Shared.Next()).FirstOrDefault();
+        var speaker = SelectedSpeaker(bots, botId) ?? bots.OrderBy(_ => Random.Shared.Next()).FirstOrDefault();
         return await SpeakAsync(text, [], speaker, ct);
     }
 
     private async Task<PhrasePlayDto> SpeakAsync(string text, IReadOnlyCollection<string> named, BotRow? speaker, CancellationToken ct)
     {
-        var (voice, role) = speaker is null ? (BotVoices.All[0].Id, BotVoices.All[0].Roles.FirstOrDefault()) : BotVoices.For(speaker.Id, speaker.Voice, speaker.VoiceRole);
+        var id = speaker?.Id ?? Guid.Empty;
+        var voice = BotVoices.For(id, speaker?.Voice, speaker?.VoiceRole).Voice;
         var female = Genders.IsFemale(speaker?.Gender) ?? PersonaLines.IsFemale(speaker?.Nickname) ?? BotVoices.Find(voice)?.Male == false;
         if (female) text = SpokenStyle.Feminine(text);
         // Как в партии: OpenAI (если подключён) пересказывает для голоса — в кабинете видно оба текста.
@@ -120,8 +129,7 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
             new Speaker((speaker?.Nickname ?? "").Replace("Бот ", ""), speaker?.About ?? "", !female), ct);
         var said = spoken ?? text;
         var audio = speech.Enabled && said.Length > 0
-            ? await speech.SynthesizeAsync(SpeechProsody.Mark(said, named), voice, SpeechProsody.RoleFor(voice, role, SpeechProsody.MoodOf(said)), ct,
-                SpeechProsody.SpeedOf(speaker is null ? SpokenStyle.Manner.Calm : SpokenStyle.MannerOf(speaker.Id))) : null;
+            ? await speech.SynthesizeBotAsync(id, speaker?.Voice, speaker?.VoiceRole, said, named, ct) : null;
         return new PhrasePlayDto(text, speaker?.Nickname ?? "", audio is null ? null : Convert.ToBase64String(audio.Mp3), spoken);
     }
 

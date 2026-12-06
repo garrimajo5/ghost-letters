@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using GhostLetters.Infrastructure.Bots;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -55,6 +56,20 @@ public sealed class SpeechKit
     public int SpentToday { get { lock (gate) return day == Today ? spent : 0; } }
 
     private DateOnly Today => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+
+    public async Task<SpeechAudio?> SynthesizeBotAsync(Guid botId, string? savedVoice, string? savedRole, string words,
+        IReadOnlyCollection<string> cardNames, CancellationToken ct, SpeechMood? mood = null, bool fitToTurn = false, bool keepWhole = false)
+    {
+        var character = SummonedBot.Find(botId);
+        var (voice, role) = character is null ? BotVoices.For(botId, savedVoice, savedRole) : (character.Voice, character.VoiceRole);
+        if (character is null)
+            role = SpeechProsody.RoleFor(voice, role, mood is { } m ? SpeechProsody.MoodOf(m) : SpeechProsody.MoodOf(words));
+        var speed = SpeechProsody.SpeedOf(SpokenStyle.MannerOf(botId));
+        if (fitToTurn)
+            (words, speed) = SpeechProsody.Fit(words, speed, keepWhole, allowSpeedup: character is null);
+        var audio = await SynthesizeAsync(SpeechProsody.Mark(words, cardNames), voice, role, ct, speed);
+        return audio is null ? null : audio with { Spoken = words };
+    }
 
     /// <summary>Озвучить текст; null — озвучки нет (нет ключа, лимит, ошибка SpeechKit). Ошибки не бросает.</summary>
     /// <param name="speed">Темп (1 — обычный; SpeechKit принимает 0.1–3).</param>
