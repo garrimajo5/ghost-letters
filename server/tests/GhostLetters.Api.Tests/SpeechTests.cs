@@ -156,7 +156,7 @@ public sealed class SpeechTests
                 (hints.TryGetValue("speed", out var speed) ? speed.GetDouble() : 1).Should().Be(expectedPace);
             }
         }
-        await speech.SynthesizeBotAsync(Guid.NewGuid(), "kirill", "neutral", "Я подозреваю убийцу.", [], default);
+        await speech.SynthesizeBotAsync(Guid.Empty, "kirill", "neutral", "Подозреваю голосовавшего первым.", [], default);
         handler.Bodies[^1].Should().Contain("\"voice\":\"kirill\"").And.Contain("\"role\":\"strict\"");
     }
 
