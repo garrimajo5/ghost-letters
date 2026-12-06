@@ -182,6 +182,11 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             name = focusFacts.First(f => f.GetProperty("id").GetString() == c.Id).GetProperty("name").GetString(),
             source = c.RevealRound.HasValue ? "openedGhostClue" : c.ReportedLetter ? "claimedUnrevealedLetter" : "boardCandidate", round = c.RevealRound }).ToArray();
         var batch = references.Count(r => r.round.HasValue) > 1;
+        // Only require artwork used in the chosen explanation. A card can also be linked
+        // by its primary purpose, even when it happens to contain a marked detail.
+        var depictedParts = focusFacts.SelectMany(f => f.GetProperty("depictedParts").EnumerateArray())
+            .Select(f => f.GetProperty("part").GetString()!).Distinct()
+            .Where(part => point.Contains($"деталь «{part}»", StringComparison.Ordinal)).ToArray();
         string[] MissingCards(string marked)
         {
             if (!batch) return [];
@@ -221,6 +226,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Объясни связь так, чтобы её можно было представить: что делают с каждым предметом, где они встречаются или какая видимая черта их роднит? " +
             "Сверь каждую вещь с её названием, синонимами и основными смыслами в разметке cards. Конкретный вид предмета уточняет общую категорию. " +
             "Для объяснения возьми свойство, которое следует из этих данных. История беседы и общий тег не подтверждают особый способ применения. Если известен лишь общий смысл, оставь объяснение общим. " +
+            "Если связь идёт через деталь рисунка, назови деталь и карту, на которой она видна. В depictedParts указано, какой предмет на рисунке даёт этот смысл. Приписывай действие именно ему. " +
             "pastSpeech напоминает, какую версию ты высказывал. Факты для сегодняшней реплики бери из focusFacts и cards. " +
             "Место, способ крепления и варианты использования упоминай лишь тогда, когда это следует из описания именно этого предмета. " +
             "Название тега оставь в разметке. Если связь очень общая, укажи, в чём предметы расходятся. " +
@@ -244,9 +250,11 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
-        if (result is "missing_links" or "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact")
+        if (result is "missing_detail" or "missing_links" or "card_refs_mismatch" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact")
         {
             var correction = result switch {
+                "missing_detail" => "Верни в объяснение детали рисунка: " + string.Join(", ", depictedParts) +
+                    ". Объясни своими словами, на какой карте они видны и как наводят на цель. Сохрани остальные связи.",
                 "missing_links" => "Предыдущая реплика упустила карты: " + string.Join(", ", MissingCards(line!)) +
                     ". Собери реплику заново: одна короткая связь на каждое открытое письмо, в том числе уже названное. Назови все предметы.",
                 "off_topic" when linkedClue => "Вернись к открытым письмам черновика и коротко объясни каждую связь. Сохрани сомнения и замечания о проверках.",
@@ -268,7 +276,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : testimony.Select(t => t.Speaker).Distinct().ToArray());
             (line, result, appendReport) = await CheckAsync(reply);
         }
-        if (batch && result != "accepted")
+        if ((batch || depictedParts.Length > 0) && result != "accepted")
         {
             // When generation or review fails, the planner's evidence is safer than publishing a
             // fluent but incomplete turn. Names also survive in TTS and in the pointer.
@@ -311,6 +319,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 _ when view is not null && !SpeechCues.MatchesHints(marked!, view.Hints, linkedClue ? focusIds :
                     view.Hints.SelectMany(h => h.Cards).ToHashSet()) => "card_refs_mismatch",
                 _ when batch && MissingCards(marked!).Length > 0 => "missing_links",
+                _ when depictedParts.Any(part => !SpeechCues.NamesCard(line, part)) => "missing_detail",
                 _ when !ReferencesMatch(draft, line, report) && !ReferencesMatch(draft, marked!, report) => "card_refs_mismatch",
                 _ => "accepted"
             };
@@ -325,6 +334,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                         "Каждое отдельное открытое письмо из references (openedGhostClue) должно получить своё объяснение. Пропущенная связь даёт off_topic. Подмена письма картой поля или сравнение только двух карт поля дают unsupported_card_fact. Приписывание Призраку карты, которой нет среди его открытых писем, тоже даёт unsupported_card_fact. " +
                         "Если опора — claimedUnrevealedLetter, выступающий объясняет своё исчезнувшее письмо. Перечисление посторонних карт поля вместо проверки — off_topic. " +
                         "Сверь фактическое основание догадки с записями соответствующих предметов в cardFacts. Названия и синонимы задают вид предмета; смыслы с большим весом — его основное назначение. " +
+                        "Если draft указывает на деталь рисунка, проверь, что реплика связывает с целью именно эту деталь на соответствующей карте. Упоминание детали в другой паре или перенос её функции на весь предмет даёт unsupported_card_fact. " +
                         "Если объяснение противоречит им, переносит свойство одной карты на другую или держится на придуманном применении либо детали, verdict=unsupported_card_fact. " +
                         "Слова «если представить» и повтор собственной прошлой версии не делают такую деталь обоснованной. " +
                         "Проверь каждое названное место и каждый способ применения отдельно. Даже если общий вывод верен, лишняя альтернатива или неверное уточнение дают unsupported_card_fact. " +
@@ -378,6 +388,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var a = tags.AnnotationOf(id);
         return new { id, name = tags.NameOf(id) ?? id, aliases = a.Names?.Skip(1),
             meanings = a.Meanings.Select(m => new { m.Label, m.Weight }), details = a.Details.Select(d => new { d.Label, d.Weight }),
+            depictedParts = a.Meanings.Where(m => m.DepictedPart is not null).Select(m => new { meaning = m.Label, part = m.DepictedPart }),
             a.Colors, a.Shapes, visualTags = a.Colors is null || a.Shapes is null ? a.Tags : null };
     }), PromptJson);
 

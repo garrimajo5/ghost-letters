@@ -10,7 +10,7 @@ namespace GhostLetters.Infrastructure.Games;
 /// </summary>
 public sealed class CardTags
 {
-    public sealed record Detail(string Tag, double Weight, string Label);
+    public sealed record Detail(string Tag, double Weight, string Label, string? DepictedPart = null);
     private IReadOnlyDictionary<string, List<Detail>> _details = new Dictionary<string, List<Detail>>();
     private IReadOnlyDictionary<string, IReadOnlyList<Detail>> _meanings = new Dictionary<string, IReadOnlyList<Detail>>();
     private IReadOnlyDictionary<string, Dictionary<string, double>> _meaningWeights = new Dictionary<string, Dictionary<string, double>>();
@@ -107,6 +107,11 @@ public sealed class CardTags
     public CardAnnotation ResolveAnnotation(string card, CardAnnotation saved, CardAnnotation? previous = null)
     {
         var result = saved.Names is { Count: > 0 } ? saved : saved with { Names = NamesOf(card) };
+        // Existing editor snapshots have weights and labels but no attribution to a depicted object.
+        var known = previous?.Meanings ?? _meanings.GetValueOrDefault(card);
+        if (known?.Any(m => m.DepictedPart is not null) == true)
+            result = result with { Meanings = saved.Meanings.Select(m => m.DepictedPart is not null ? m :
+                m with { DepictedPart = known.FirstOrDefault(k => k.Tag == m.Tag)?.DepictedPart }).ToList() };
         if (result.Colors is not null || previous?.Colors is null && !_graded.Contains(card)) return result;
         // Old editor snapshots saved every field, even when only the title changed.
         // Reuse the reviewed weights for retained primary keys and preserve explicit edits.
@@ -120,13 +125,13 @@ public sealed class CardTags
         {
             Colors = palette.ToDictionary(v => v.Key, v => v.Value / sum),
             Shapes = shapes.Count > 0 || previous is not null ? shapes : basis.Shapes,
-            Meanings = saved.Meanings.Select(d => d.Weight == 1 ? basis.Meanings.FirstOrDefault(m => m.Tag == d.Tag) ?? d : d)
+            Meanings = result.Meanings.Select(d => d.Weight == 1 ? basis.Meanings.FirstOrDefault(m => m.Tag == d.Tag) ?? d : d)
                 .OrderByDescending(d => d.Weight).ToList()
         };
     }
 
     private sealed record Reviewed(Dictionary<string, double> Meanings, Dictionary<string, double> Colors,
-        Dictionary<string, double> Shapes, Dictionary<string,double>? Details);
+        Dictionary<string, double> Shapes, Dictionary<string,double>? Details, Dictionary<string, string>? DepictedParts);
 
     public CardTags WithReviewedWeights(string json)
     {
@@ -135,7 +140,8 @@ public sealed class CardTags
         {
             var a = AnnotationOf(e.Key);
             var meanings = e.Value.Meanings.OrderByDescending(m => m.Value).Select(m =>
-                new Detail(m.Key, m.Value, CatalogLabels.GetValueOrDefault(m.Key) ?? FeatureLabel(m.Key) ?? m.Key)).ToList();
+                new Detail(m.Key, m.Value, CatalogLabels.GetValueOrDefault(m.Key) ?? FeatureLabel(m.Key) ?? m.Key,
+                    e.Value.DepictedParts?.GetValueOrDefault(m.Key))).ToList();
             // Legacy accent-* details include smoke and background reflections. Only the reviewed palette describes colour.
             var details = a.Details.Where(d => Group(d.Tag) == 0 && !e.Value.Meanings.ContainsKey(d.Tag))
                 .Select(d => d with { Weight = Math.Round(d.Weight * .15, 3) }).Where(d => d.Weight > 0).ToDictionary(d => d.Tag);
@@ -393,6 +399,10 @@ public sealed class CardTags
                 // Unknown technical tags are not a concrete explanation.
                 // Prefer another shared feature with a known, human-readable name.
                 if (text is null) continue;
+                if (group == 0)
+                    foreach (var id in new[] { a, b }.Distinct())
+                        if (_meanings.GetValueOrDefault(id)?.FirstOrDefault(m => m.Tag == selected)?.DepictedPart is { } part)
+                            text += $", на карте «{NameOf(id) ?? id}» деталь «{part}»";
                 reasons.Add((weight * Math.Min(Salience(a, selected, secondaryMeanings), Salience(b, selected, secondaryMeanings)), text));
             }
         }
@@ -403,10 +413,11 @@ public sealed class CardTags
         var other = DetailsOf(b);
         foreach (var d in da)
             if (details > 0 && (other.ContainsKey(d.Tag) || vb.Contains(d.Tag)))
-                reasons.Add((.20 * details * Math.Min(other.GetValueOrDefault(d.Tag, d.Weight), d.Weight), "по деталям: " + d.Label));
+                reasons.Add((.20 * details * Math.Min(other.GetValueOrDefault(d.Tag, d.Weight), d.Weight),
+                    $"по деталям: {d.Label} на карте «{NameOf(a) ?? a}»"));
         foreach (var d in db)
             if (details > 0 && va.Contains(d.Tag))
-                reasons.Add((.20 * details * d.Weight, "по деталям: " + d.Label));
+                reasons.Add((.20 * details * d.Weight, $"по деталям: {d.Label} на карте «{NameOf(b) ?? b}»"));
         // Форма и материал — слабые подсказки: человек вспомнит их, только если общего смысла, цвета или детали не нашлось.
         if (weights.ShapeLeads && reasons.Any(r => r.Text.StartsWith("по форме", StringComparison.Ordinal)))
             reasons.RemoveAll(r => !r.Text.StartsWith("по форме", StringComparison.Ordinal));

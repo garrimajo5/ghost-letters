@@ -179,7 +179,7 @@ def main():
     errors=validate(a.root,tags,details,manual,assoc)
     reviewed = read('weights.json')
     for card, row in reviewed.items():
-        if card not in tags or set(row)-{'details'} != {'meanings','colors','shapes'}:
+        if card not in tags or set(row)-{'details','depictedParts'} != {'meanings','colors','shapes'}:
             errors.append(f'{card}: unknown card or feature group')
             continue
         colors, meanings = row['colors'], row['meanings']
@@ -187,8 +187,11 @@ def main():
             errors.append(f'{card}: invalid palette')
         if not row['shapes'] or not meanings or max(meanings.values()) != 1 or list(meanings.values()) != sorted(meanings.values(), reverse=True):
             errors.append(f'{card}: missing shape or unordered meanings')
-        if any(not math.isfinite(w) or not 0 < w <= 1 for marks in row.values() for w in marks.values()):
+        if any(not math.isfinite(w) or not 0 < w <= 1 for kind,marks in row.items() if kind != 'depictedParts' for w in marks.values()):
             errors.append(f'{card}: invalid weight')
+        for tag, part in row.get('depictedParts', {}).items():
+            if tag not in meanings or not isinstance(part, str) or not part.strip() or len(part) > 80:
+                errors.append(f'{card}: invalid depicted part for {tag}')
         if any(t in meanings or group(t) != 0 or w > .15 for t,w in row.get('details',{}).items()):
             errors.append(f'{card}: details must have distinct keys and small weights')
     report=control_report(features(tags,details,assoc,reviewed=reviewed),read('names.json')) if not errors else {'checks': [], 'top10': {}}

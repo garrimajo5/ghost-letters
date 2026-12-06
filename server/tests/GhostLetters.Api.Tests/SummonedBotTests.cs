@@ -60,26 +60,29 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         missed.Cards.Should().OnlyContain(c => c.RevealRound == null);
     }
 
-    private sealed class PartialReading(bool correctOnRetry) : HttpMessageHandler
+    private sealed class PartialReading(bool correctOnRetry, bool omitDetail) : HttpMessageHandler
     {
         public int Attempts { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
             var reviewing = body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review";
+            const string complete = "Запись связывает диктофон с кассетой. У колёсного блокиратора пара — домкрат.";
             var answer = reviewing ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new {
-                text = ++Attempts == 2 && correctOnRetry ? "Запись связывает диктофон с кассетой. У колёсного блокиратора пара — домкрат."
-                    : "Колёсный блокиратор ведёт к домкрату." });
+                text = ++Attempts == 2 && correctOnRetry ? complete + (omitDetail ? " Объясню запись катушкой на рисунке диктофона." : "")
+                    : omitDetail ? complete : "Колёсный блокиратор ведёт к домкрату." });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SinglePairCannotPassAsTheWholeSpokenRound(bool correctOnRetry)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task SpokenRoundMustCoverThePlannedPairsAndTheirDepictedParts(bool correctOnRetry, bool omitDetail)
     {
-        var model = new PartialReading(correctOnRetry);
+        var model = new PartialReading(correctOnRetry, omitDetail);
         await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
             services.AddSingleton(sp => new SpeechWriter(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["Speech:LlmApiKey"] = "test", ["Speech:FolderId"] = "test" }).Build(),
@@ -88,12 +91,18 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         using var scope = factory.Services.CreateScope();
         var session = scope.ServiceProvider.GetRequiredService<SummonedSession>();
         var tags = CardTags.Empty.WithNames("""{"clamp":["колёсный блокиратор"],"jack":["домкрат"],"rec":["диктофон"],"tape":["кассета"]}""");
-        const string draft = "Колёсный блокиратор напоминает домкрат.\nДиктофон ведёт к кассете.";
+        var draft = "Колёсный блокиратор напоминает домкрат.\nДиктофон ведёт к кассете.";
+        if (omitDetail)
+        {
+            tags = tags.WithReviewedWeights("""{"rec":{"meanings":{"record":1},"depictedParts":{"record":"катушка"},"colors":{},"shapes":{}}}""");
+            draft += " На карте «диктофон» деталь «катушка».";
+        }
         SummonedSpeech.Focus focus = new(draft, [new("clamp","колёсный блокиратор",2), new("jack","домкрат",null),
             new("rec","диктофон",2), new("tape","кассета",null)]);
         var result = await session.PreviewAsync(SummonedBot.All[4], new { }, tags, focus.Cards.Select(c => c.Id), draft, [], default, focus);
         result.Result.Outcome.Should().Be(correctOnRetry ? "accepted" : "planner_links");
         result.Words.Should().ContainEquivalentOf("диктофон").And.Contain("домкрат");
+        if (omitDetail) result.Words.Should().Contain("катушк");
         model.Attempts.Should().Be(2);
     }
 
