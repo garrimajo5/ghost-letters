@@ -95,6 +95,41 @@ public static partial class SummonedSpeech
             { Readings = selected.SelectMany(f => f.Readings).Distinct().ToArray() };
     }
 
+    // Keep the planner's reasons, missed checks and objections verbatim. Give only a
+    // resolved, directed reading a character's delivery, even if the model is unavailable.
+    public static string RenderPlan(SummonedBot bot, Focus focus, IReadOnlyDictionary<string, string> names, int round)
+    {
+        var lines = focus.Line.Split('\n');
+        var spokenPairs = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var original = lines[i];
+            lines[i] = SpeechText.CardRef().Replace(original, m =>
+            {
+                var card = focus.Cards.FirstOrDefault(c => c.Reference.Equals(m.Value, StringComparison.OrdinalIgnoreCase));
+                if (card is null || !names.TryGetValue(card.Id, out var name)) return m.Value;
+                return card.ReportedLetter && card.RevealRound is null ? $"карту «{name}»" : name;
+            });
+            var clause = lines[i].TrimStart('•', ' ');
+            foreach (var pair in focus.Readings)
+            {
+                var letter = names[pair.Letter];
+                var target = names[pair.Target];
+                string[] leads = [$"Письмо «{letter}» подсказывает «{target}»", $"{target} — на эту карту указывает {letter}",
+                    $"{target} — {letter}", $"{letter} → {target}", $"{letter} указывает на {target}"];
+                var lead = leads.FirstOrDefault(s => clause.StartsWith(s, StringComparison.OrdinalIgnoreCase) &&
+                    (s.Length == clause.Length || clause[s.Length] is ':' or '.'));
+                if (lead is null) continue;
+                var reason = clause[lead.Length..].TrimStart(':', '.', ' ');
+                var delivery = bot.EvidenceLines[(round + spokenPairs++) % bot.EvidenceLines.Count];
+                lines[i] = string.Format(delivery, $"«{letter}»", $"«{target}»") + ".";
+                if (reason.Length > 0) lines[i] += " " + char.ToUpperInvariant(reason[0]) + reason[1..];
+                break;
+            }
+        }
+        return string.Join("\n", lines);
+    }
+
     // A public attachment marked «улика» may accompany the entire ballot. Only
     // targets explicitly pointing back to its index belong to its explanation.
     public static Focus WithAttachedClue(Focus focus, IReadOnlyList<BoardRowView> board, IReadOnlyList<HintGroupView> hints,

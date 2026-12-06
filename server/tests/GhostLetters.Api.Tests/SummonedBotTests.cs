@@ -26,6 +26,32 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         return writer;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EachCharacterKeepsTheSameThreeEvidencePairsWhenSpeakingForThePlanner(bool lab)
+    {
+        BoardRowView[] board = [new(Category.Place, ["снегоступ", "статуэтка"]), new(Category.Motive, ["свитер"]),
+            new(Category.Method, ["кукурузный початок"])];
+        HintGroupView[] hints = [new(3, ["спил дерева", "манекен", "меховая муфта"])];
+        var focus = SummonedSpeech.DiscussionFocus("Итог:\n• Прежняя версия — место 1. место 2 — на эту карту указывает Подсказка р.3 №2: искусство, подставка на карте «манекен».\n" +
+            "• мотив 1 — на эту карту указывает Подсказка р.3 №3: одежда.\n• способ 1 — на эту карту указывает Подсказка р.3 №1: растения.", board, hints, 3, 1);
+        if (lab) focus = focus with { Line = "Письмо «спил дерева» подсказывает «кукурузный початок»: растения.\n" +
+            "Письмо «манекен» подсказывает «статуэтка»: искусство, подставка на карте «манекен».\nПисьмо «меховая муфта» подсказывает «свитер»: одежда." };
+        var names = focus.Cards.ToDictionary(c => c.Id, c => c.Id);
+        var replies = SummonedBot.All.Select(bot => SummonedSpeech.RenderPlan(bot, focus, names, 3)).ToArray();
+        replies.Should().OnlyHaveUniqueItems();
+        foreach (var reply in replies)
+        {
+            reply.Should().NotContain("снегоступ").And.NotContain(" → ");
+            var lines = reply.Split('\n');
+            lines.Should().HaveCount(3);
+            foreach (var pair in focus.Readings)
+                lines.Should().ContainSingle(l => l.Contains($"«{pair.Letter}»") && l.Contains($"«{pair.Target}»"));
+            lines.Should().ContainSingle(l => l.Contains("«статуэтка»") && l.Contains("подставка на карте «манекен»"));
+        }
+    }
+
     [Fact]
     public void DiscussionCarriesIndependentCurrentCluesAndThePublicObjectionIntoOneTurn()
     {
