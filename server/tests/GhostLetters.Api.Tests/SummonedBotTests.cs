@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GhostLetters.Domain.Game;
 using GhostLetters.Infrastructure.Bots;
 using GhostLetters.Infrastructure.Games;
 using GhostLetters.Infrastructure.Speech;
@@ -15,6 +16,39 @@ namespace GhostLetters.Api.Tests;
 [Collection(DbCollection.Name)]
 public sealed class SummonedBotTests(PostgresFixture postgres)
 {
+    [Fact]
+    public void DiscussionResolvesTheOpenedLetterSeparatelyFromTheProposedFieldCard()
+    {
+        var draft = "Моя версия:\n• мотив 1 — Зацепка: светить.\n• способ 2 — Подсказка р.2 №2: медицина.";
+        var focus = SummonedSpeech.DiscussionFocus(draft,
+            [new(Category.Motive, ["lamp"]), new(Category.Method, ["lantern", "stethoscope"])],
+            [new(0, ["candle"]), new(2, ["ribbon", "bandage"])], 2, 1);
+        focus.Cards.Select(c => (c.Id, c.RevealRound)).Should().Equal(("stethoscope", (int?)null), ("bandage", (int?)2));
+        var state = new GameState { Hints = [new() { Round = 2, Cards = ["ribbon", "bandage"] }] };
+        var (line, cues) = SpeechCues.Read("Бинт{подсказка 2 2} напомнил о врачах.", state, CardTags.Empty,
+            new Dictionary<Guid,string>(), [], []);
+        line.Should().Be("Бинт напомнил о врачах.");
+        cues.Should().ContainSingle().Which.Target.Should().Be("bandage");
+    }
+
+    [Fact]
+    public void F88eDiscussionKeepsRevealedLettersAndMissingChecksDistinct()
+    {
+        BoardRowView[] board = [new(Category.Place, ["orig_0194","orig_0283","orig_0443","orig_0347","orig_0654","orig_0274"]),
+            new(Category.Method, ["orig_0202","orig_0292","orig_0290","orig_0481","orig_0548","orig_0506"])];
+        HintGroupView[] hints = [new(0, ["orig_0234"]), new(1, ["orig_0128","orig_0675","orig_0387"]),
+            new(2, ["orig_0263"]), new(3, ["orig_0474","orig_0127"])];
+        var supported = SummonedSpeech.DiscussionFocus("Отправлял вот эту — исчезла.\nПроверял: мотив 2.\nПодсказка р.1 №1 → способ 4: по смыслу: ёмкость.\nПодсказка р.3 №2 → способ 4: по смыслу: ёмкость.",
+            board, hints, 3, 3, "orig_0238");
+        supported.Cards.Select(c => c.Id).Should().Equal("orig_0127", "orig_0481"); // клетка → тележка
+
+        var missed = SummonedSpeech.DiscussionFocus("Отправлял вот эту — исчезла.\nПроверял: место 6 — по смыслу: работает с электричеством.\nЦеликом думаю так: мотив 5, место 1, способ 4.",
+            board, hints, 3, 5, "orig_0170");
+        missed.Cards.Select(c => c.Id).Should().Equal("orig_0170", "orig_0274"); // обогреватель → зарядка
+        missed.Cards[0].ReportedLetter.Should().BeTrue();
+        missed.Cards.Should().OnlyContain(c => c.RevealRound == null);
+    }
+
     private sealed class Model : HttpMessageHandler
     {
         public int LabCalls { get; private set; }

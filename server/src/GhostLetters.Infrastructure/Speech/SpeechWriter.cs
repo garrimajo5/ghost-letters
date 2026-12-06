@@ -28,7 +28,7 @@ public sealed partial class SpeechWriter
     private readonly string openAiModel;
     private readonly string? openAiKey;
     private readonly string preferencePath;
-    private volatile bool useOpenAi;
+    private volatile string selectedProvider;
     private readonly int dailyCalls;
     private readonly object gate = new();
     private DateOnly day;
@@ -45,20 +45,21 @@ public sealed partial class SpeechWriter
         openAiKey = configuration["Speech:OpenAiKey"]?.Trim();
         openAiModel = configuration["Speech:OpenAiModel"] is { Length: > 0 } id ? id.Trim() : "gpt-4.1-mini";
         preferencePath = Path.Combine(configuration["Media:StoragePath"] ?? Path.Combine(AppContext.BaseDirectory, "data", "media"), "speech-provider.txt");
-        useOpenAi = File.Exists(preferencePath) && File.ReadAllText(preferencePath).Trim() == "openai";
+        selectedProvider = File.Exists(preferencePath) ? File.ReadAllText(preferencePath).Trim() : "yandex";
         dailyCalls = configuration.GetValue("Speech:LlmDailyCalls", 3000);
         http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.Timeout = TimeSpan.FromSeconds(8);
     }
 
-    public bool Enabled => useOpenAi ? OpenAiReady : YandexReady;
+    public bool Enabled => IsReady(selectedProvider);
+    private bool IsReady(string provider) => provider switch { "yandex" => YandexReady, "openai" => OpenAiReady, _ => false };
     private bool OpenAiReady => !string.IsNullOrEmpty(openAiKey);
     private bool YandexReady => !string.IsNullOrEmpty(apiKey) && !string.IsNullOrEmpty(folderId);
-    public object Providers() => new { selected = useOpenAi ? "openai" : "yandex", openAiReady = OpenAiReady, yandexReady = YandexReady, openAiModel };
+    public object Providers() => new { selected = selectedProvider, offReady = true, openAiReady = OpenAiReady, yandexReady = YandexReady, openAiModel };
 
     public void SelectProvider(string provider)
     {
-        if (!(provider == "openai" && OpenAiReady || provider == "yandex" && YandexReady))
+        if (provider != "off" && !IsReady(provider))
             throw GhostLetters.Application.AppException.Validation("Для выбранного провайдера на сервере нужен ключ.");
         lock (gate)
         {
@@ -66,7 +67,7 @@ public sealed partial class SpeechWriter
             var temp = preferencePath + "." + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, provider);
             File.Move(temp, preferencePath, true);
-            useOpenAi = provider == "openai";
+            selectedProvider = provider;
         }
     }
 
@@ -81,7 +82,7 @@ public sealed partial class SpeechWriter
     private string ModelId(bool openAi) => openAi ? openAiModel : $"gpt://{folderId}/{model}";
 
     /// <summary>Модель пересказа (для кабинета).</summary>
-    public string Model => useOpenAi ? openAiModel : model;
+    public string Model => selectedProvider switch { "openai" => openAiModel, "yandex" => model, _ => "Без ИИ" };
 
     /// <summary>Сколько пересказов принято сегодня и почему не удался последний (для кабинета).</summary>
     public int AcceptedToday { get { lock (gate) return accepted; } }
@@ -102,7 +103,8 @@ public sealed partial class SpeechWriter
     /// <summary>Пересказ реплики; null — модель недоступна или ответ не прошёл проверку.</summary>
     public async Task<string?> RephraseAsync(string spoken, IReadOnlyCollection<string> cardNames, Speaker speaker, CancellationToken ct)
     {
-        if (!Enabled || string.IsNullOrWhiteSpace(spoken)) return null;
+        var provider = selectedProvider;
+        if (!IsReady(provider) || string.IsNullOrWhiteSpace(spoken)) return null;
         lock (gate)
         {
             var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
@@ -133,7 +135,7 @@ public sealed partial class SpeechWriter
         var user = (cardNames.Count > 0 ? "Карты: " + string.Join("; ", cardNames) + "\n" : "") + "Реплика: " + spoken;
         try
         {
-            var openAi = useOpenAi;
+            var openAi = provider == "openai";
             var body = JsonSerializer.Serialize(new
             {
                 model = ModelId(openAi),
@@ -180,7 +182,8 @@ public sealed partial class SpeechWriter
     /// </summary>
     public async Task<(string? Text, string? Why)> WriteAsync(SpeechPassport passport, CancellationToken ct)
     {
-        if (!Enabled) return (null, "YandexGPT не подключён");
+        var provider = selectedProvider;
+        if (!IsReady(provider)) return (null, "Текстовая модель выключена или не настроена");
         if (string.IsNullOrWhiteSpace(passport.Draft)) return (null, "пустой черновик");
         lock (gate)
         {
@@ -205,7 +208,7 @@ public sealed partial class SpeechWriter
             .ToString();
         try
         {
-            var openAi = useOpenAi;
+            var openAi = provider == "openai";
             var body = JsonSerializer.Serialize(new
             {
                 model = ModelId(openAi),
@@ -250,7 +253,8 @@ public sealed partial class SpeechWriter
     /// </summary>
     public async Task<bool?> JudgeAsync(string phrase, IReadOnlyCollection<string> names, IReadOnlyCollection<string> features, CancellationToken ct)
     {
-        if (!Enabled) return null;
+        var provider = selectedProvider;
+        if (!IsReady(provider)) return null;
         lock (gate)
         {
             var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
@@ -264,7 +268,7 @@ public sealed partial class SpeechWriter
         var user = $"Картинка: {string.Join(", ", names)}. Признаки: {string.Join(", ", features.Take(12))}. Игрок назвал её: «{phrase}».";
         try
         {
-            var openAi = useOpenAi;
+            var openAi = provider == "openai";
             var body = JsonSerializer.Serialize(new
             {
                 model = ModelId(openAi),

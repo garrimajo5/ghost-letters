@@ -1,11 +1,64 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using GhostLetters.Domain.Game;
+using GhostLetters.Infrastructure.Speech;
 
 namespace GhostLetters.Infrastructure.Bots;
 
 public static partial class SummonedSpeech
 {
+    public sealed record ReferencedCard(string Id, string Reference, int? RevealRound, bool ReportedLetter = false);
+    public sealed record Focus(string Line, IReadOnlyList<ReferencedCard> Cards);
+
+    public static Focus DiscussionFocus(string draft, IReadOnlyList<BoardRowView> board, IReadOnlyList<HintGroupView> hints,
+        int round, int character, string? claimedLetter = null)
+    {
+        Focus Resolve(string line)
+        {
+            var cards = new List<ReferencedCard>();
+            foreach (Match m in SpeechText.CardRef().Matches(line))
+            {
+                if (m.Groups[2].Success || m.Groups[6].Success)
+                {
+                    var r = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : 0;
+                    var i = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) - 1 : 0;
+                    if (hints.FirstOrDefault(h => h.Round == r)?.Cards.ElementAtOrDefault(i) is { } hint)
+                        cards.Add(new(hint, m.Value, r));
+                }
+                else if (m.Groups[4].Success)
+                {
+                    var name = m.Groups[4].Value.ToLowerInvariant();
+                    var row = board.FirstOrDefault(b => SpeechText.CategoryWord(b.Category) == (name == "тайну" ? "тайна" : name));
+                    if (row?.Cards.ElementAtOrDefault(int.Parse(m.Groups[5].Value) - 1) is { } candidate)
+                        cards.Add(new(candidate, m.Value, null));
+                }
+                else if (claimedLetter is not null)
+                {
+                    var opened = hints.FirstOrDefault(h => h.Round == round && h.Cards.Contains(claimedLetter));
+                    cards.Add(new(claimedLetter, m.Value, opened?.Round, true));
+                }
+            }
+            return new(line, cards.DistinctBy(c => c.Id).ToArray());
+        }
+
+        if (!draft.Contains('\n')) return Resolve(draft);
+        var lines = draft.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var rows = lines.Where(l => l.StartsWith('•')).ToArray();
+        var choices = (rows.Length > 0 ? rows : lines).Select((line, i) =>
+        {
+            if (rows.Length == 0 && claimedLetter is not null && line.Contains("вот эт", StringComparison.OrdinalIgnoreCase) &&
+                i + 1 < lines.Length && lines[i + 1].StartsWith("Проверял", StringComparison.OrdinalIgnoreCase))
+                return Resolve(line + " " + lines[i + 1]);
+            return Resolve(line);
+        }).ToArray();
+        var linked = choices.Where(f => f.Cards.Any(c => c.RevealRound.HasValue)).ToArray();
+        var current = linked.Where(f => f.Cards.Any(c => c.RevealRound == round)).ToArray();
+        if (linked.Length == 0 && rows.Length == 0) return choices.FirstOrDefault() ?? new(draft, []);
+        var pool = current.Length > 0 ? current : linked.Length > 0 ? linked : choices;
+        return pool[(character + Math.Max(1, round) - 1) % pool.Length];
+    }
+
     [GeneratedRegex(@"[\p{L}\p{N}]+")]
     private static partial Regex Words();
 

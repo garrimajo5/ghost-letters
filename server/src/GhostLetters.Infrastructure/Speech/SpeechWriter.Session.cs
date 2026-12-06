@@ -14,7 +14,8 @@ public sealed partial class SpeechWriter
     // messages selected for this character and this table on the current turn.
     public async Task<SessionReply> ContinueAsync(IReadOnlyList<SessionMessage> messages, CancellationToken ct, SessionTask task = SessionTask.Speech, IReadOnlyList<string>? speakers = null)
     {
-        if (!Enabled) return new(null, "disabled");
+        var provider = selectedProvider;
+        if (!IsReady(provider)) return new(null, "disabled");
         lock (gate)
         {
             var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
@@ -22,7 +23,7 @@ public sealed partial class SpeechWriter
             if (calls >= dailyCalls) return new(null, "daily_limit");
             calls++;
         }
-        var openAi = useOpenAi;
+        var openAi = provider == "openai";
         using var request = Request(openAi);
         var reviewing = task is SessionTask.Review or SessionTask.ReviewClueOpening;
         var body = new Dictionary<string, object>
