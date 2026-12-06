@@ -9,7 +9,7 @@ namespace GhostLetters.Infrastructure.Bots;
 public static partial class SummonedSpeech
 {
     public sealed record ReferencedCard(string Id, string Reference, int? RevealRound, bool ReportedLetter = false);
-    public sealed record Focus(string Line, IReadOnlyList<ReferencedCard> Cards);
+    public sealed record Focus(string Line, IReadOnlyList<ReferencedCard> Cards, string? OwnMiss = null);
 
     public static Focus DiscussionFocus(string draft, IReadOnlyList<BoardRowView> board, IReadOnlyList<HintGroupView> hints,
         int round, int character, string? claimedLetter = null, bool finalOverview = false)
@@ -44,6 +44,19 @@ public static partial class SummonedSpeech
 
         if (!draft.Contains('\n')) return Resolve(draft);
         var lines = draft.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lines.Length == 0) return new(draft, []);
+        // A public claim and the planner's interpretation belong together even when an
+        // opened clue supplies a stronger explanation in a different row.
+        Focus? miss = null;
+        if (claimedLetter is not null && lines.Length >= 2 && lines[0].Contains("исчезла", StringComparison.Ordinal) &&
+            lines[1].StartsWith("Проверял", StringComparison.OrdinalIgnoreCase))
+        {
+            var length = lines.Length > 2 && (lines[2].StartsWith("Раз ", StringComparison.Ordinal) ||
+                lines[2].StartsWith("Исчезло", StringComparison.Ordinal) || lines[2].StartsWith("Письмо исчезло", StringComparison.Ordinal) ||
+                lines[2].Contains("выбрал лучшее", StringComparison.Ordinal)) ? 3 : 2;
+            miss = Resolve(string.Join(" ", lines.Take(length)));
+            lines = lines.Skip(length).ToArray();
+        }
         var rows = lines.Where(l => l.StartsWith('•')).ToArray();
         var choices = (rows.Length > 0 ? rows : lines).Select((line, i) =>
         {
@@ -54,6 +67,7 @@ public static partial class SummonedSpeech
         }).ToArray();
         var linked = choices.Where(f => f.Cards.Any(c => c.RevealRound.HasValue)).ToArray();
         var current = linked.Where(f => f.Cards.Any(c => c.RevealRound == round)).ToArray();
+        if (linked.Length == 0 && miss is not null) return miss with { OwnMiss = miss.Line };
         if (linked.Length == 0 && rows.Length == 0) return choices.FirstOrDefault() ?? new(draft, []);
         var pool = current.Length > 0 && !(finalOverview && rows.Length > 0) ? current : linked.Length > 0 ? linked : choices;
         var start = (character + Math.Max(1, round) - 1) % pool.Length;
@@ -63,7 +77,8 @@ public static partial class SummonedSpeech
             .Take(4).ToList();
         var challenge = lines.FirstOrDefault(l => l.Contains("Против этой карты высказались:", StringComparison.Ordinal));
         if (challenge is not null && selected.All(f => f.Line != challenge)) selected.Add(Resolve(challenge));
-        return new(string.Join("\n", selected.Select(f => f.Line)), selected.SelectMany(f => f.Cards).DistinctBy(c => c.Id).ToArray());
+        if (miss is not null) selected.Insert(0, miss);
+        return new(string.Join("\n", selected.Select(f => f.Line)), selected.SelectMany(f => f.Cards).DistinctBy(c => c.Id).ToArray(), miss?.Line);
     }
 
     [GeneratedRegex(@"[\p{L}\p{N}]+")]
@@ -91,7 +106,14 @@ public static partial class SummonedSpeech
             .Any(label => label.Length >= 2 && start.Take(label.Length).SequenceEqual(label));
     }
 
-    public static bool Mentions(string text, string name)
+    public static bool MentionsOutsideAddress(string text, string name)
+    {
+        // A vocative invites a player to listen. Claims inside the invitation still go to review.
+        var rest = Regex.Replace(text, @"(^|[.!?…]\s*)" + Regex.Escape(name) + @"\s*,", "$1", RegexOptions.IgnoreCase);
+        return Mentions(rest, name);
+    }
+
+    private static bool Mentions(string text, string name)
     {
         if (name.Length < 2) return false;
         var stem = name.Length >= 3 && "айя".Contains(char.ToLowerInvariant(name[^1])) ? name[..^1] : name;

@@ -137,9 +137,11 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         request = request with { Text = visible, Cues = cues };
         var opened = state.Hints.SelectMany(h => h.Cards).ToHashSet();
         var explainsBatch = cues.Where(c => opened.Contains(c.Target)).Select(c => c.Target).Distinct().Skip(1).Any();
+        var keepWhole = explainsBatch || summoned is not null && (visible.Contains(SummonedSpeech.ReportSeparator, StringComparison.Ordinal) ||
+            intent?.Thoughts.Any(t => t.Kind == Speech.ThoughtKind.ClaimLost) == true);
         var audio = speech.Enabled && mediaSettings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
             ? await VoiceAsync(state, request with { Text = visible.Split(SummonedSpeech.ReportSeparator, 2)[0] },
-                botId, profile?.Voice, profile?.VoiceRole, intent?.Mood, explainsBatch, ct) : null;
+                botId, profile?.Voice, profile?.VoiceRole, intent?.Mood, keepWhole, ct) : null;
         if (audio?.Spoken is { Length: > 0 } spokenWords)
         {
             var times = Speech.SpeechCues.Timings(spokenWords, audio.WordTimings);
@@ -179,12 +181,12 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
     /// Озвучивает реплику с названиями карт и возвращает произнесённый текст для подсветки.
     /// </summary>
     private async Task<Speech.SpeechAudio?> VoiceAsync(GameState state, SendChatRequest request, Guid botId, string? voice, string? role,
-        Speech.SpeechMood? mood, bool explainsBatch, CancellationToken ct)
+        Speech.SpeechMood? mood, bool keepWhole, CancellationToken ct)
     {
         var names = new List<string>();
         var text = Speech.SpeechText.For(request.Text, request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags, names);
         if (text.Length == 0) return null;
-        return await speech.SynthesizeBotAsync(botId, voice, role, text, names, ct, mood, fitToTurn: true, keepWhole: explainsBatch);
+        return await speech.SynthesizeBotAsync(botId, voice, role, text, names, ct, mood, fitToTurn: true, keepWhole: keepWhole);
     }
 
     /// <summary>Текущие настройки ведущего, включая изменения посреди партии.</summary>

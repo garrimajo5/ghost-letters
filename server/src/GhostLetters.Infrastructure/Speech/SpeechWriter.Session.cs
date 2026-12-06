@@ -33,7 +33,7 @@ public sealed partial class SpeechWriter
         if (reviewing) body["response_format"] = new { type = "json_schema", json_schema = new {
             name = "dialogue_review", strict = true, schema = new {
                 type = "object", properties = new { verdict = new { type = "string", @enum = task == SessionTask.ReviewClueOpening
-                    ? new[] { "ok", "invented_position", "unsupported_card_fact", "off_topic", "card_list_opening" } : new[] { "ok", "invented_position", "unsupported_card_fact", "off_topic" } } },
+                    ? new[] { "ok", "invented_position", "unsupported_card_fact", "off_topic", "flat_delivery", "card_list_opening" } : new[] { "ok", "invented_position", "unsupported_card_fact", "off_topic", "flat_delivery" } } },
                 required = new[] { "verdict" }, additionalProperties = false
             }
         } };
