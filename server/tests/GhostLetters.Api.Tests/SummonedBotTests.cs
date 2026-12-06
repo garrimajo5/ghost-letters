@@ -53,6 +53,19 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public void ObviousPairCanStandAloneUntilSomeoneAsksForItsReason()
+    {
+        var focus = SummonedSpeech.DiscussionFocus("Подсказка р.1 №1 → способ 1: по смыслу: растения.",
+            [new(Category.Method, ["fern"])], [new(1, ["leaf"])], 1, 0);
+        var names = new Dictionary<string, string> { ["fern"] = "папоротник", ["leaf"] = "лист" };
+        var bot = SummonedBot.All.First(b => b.Name == "Савватий");
+        var brief = SummonedSpeech.RenderPlan(bot, focus, names, 2);
+        brief.Should().Contain("«лист»").And.Contain("«папоротник»").And.NotContain("растения");
+        var reply = SummonedSpeech.RenderPlan(bot, focus, names, 2, answering: true);
+        reply.Should().Contain("растения").And.NotContainEquivalentOf("по смыслу");
+    }
+
+    [Fact]
     public void DiscussionCarriesIndependentCurrentCluesAndThePublicObjectionIntoOneTurn()
     {
         var draft = "Подсказка р.2 №1 → способ 1: автомобили.\nПодсказка р.2 №2 → место 1: звук.\n" +

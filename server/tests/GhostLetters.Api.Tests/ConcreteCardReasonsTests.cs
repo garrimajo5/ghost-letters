@@ -21,6 +21,16 @@ public sealed class ConcreteCardReasonsTests
     }
 
     [Fact]
+    public void EquallyFrequentSharedActionIsSlightlyWeakerThanASharedTheme()
+    {
+        var tags = new CardTags(new Dictionary<string, HashSet<string>>
+        { ["a"] = ["wear", "music"], ["action"] = ["wear"], ["theme"] = ["music"] });
+        var action = tags.Similarity("a", "action", (.8, .1, .1), 0);
+        var theme = tags.Similarity("a", "theme", (.8, .1, .1), 0);
+        action.Should().BeApproximately(theme * .90, .000001);
+    }
+
+    [Fact]
     public void DoesNotInventColorsOrMeanings()
     {
         var tags = new CardTags(new Dictionary<string, HashSet<string>>

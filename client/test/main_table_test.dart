@@ -793,6 +793,31 @@ void main() {
     expect(find.byKey(const Key('say-lie')), findsOneWidget, reason: 'в показе на столе — кнопка «Соврать»');
   });
 
+  testWidgets('ложь об исчезнувшем письме сразу связывается красным, повторный тап снимает связь', (tester) async {
+    final app = await _open(tester, phone, allowed: const ['EndTurn'], edit: (view) {
+      view['currentSpeaker'] = 'u2';
+      (view['me'] as Json)['letters'] = [
+        {'round': 4, 'cardId': 'orig_0200', 'revealed': false},
+      ];
+    });
+    await tester.tap(find.byKey(const Key('say-lie-start')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('claim-orig_0201')));
+    await tester.tap(find.byKey(const Key('claim-orig_0201')));
+    await tester.pump();
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const Key('board-1-3')));
+      await tester.pump();
+      expect(find.byKey(const Key('say-mark-orig_0009')), i.isEven ? findsOneWidget : findsNothing);
+    }
+    await tester.tap(find.byKey(const Key('say-send')));
+    await tester.pumpAndSettle();
+    expect(app.api.named('sendChat').last.$2[4], ['кидал', 'исключаю:0']);
+    expect(app.api.named('sendChat').last.$2[3], contains('orig_0201'));
+  });
+
   testWidgets('реплика бота печатается по буквам', (tester) async {
     final app = await _open(tester, phone);
     app.realtime.chatCtl.add(ChatMessage(
@@ -835,7 +860,7 @@ void main() {
     const line = 'Сначала домкрат, потом кассета.';
     app.realtime.chatCtl.add(ChatMessage(
         id: 'timed', channel: 'public', authorId: 'u3', kind: 'voice', text: line,
-        cardIds: const ['orig_0001','orig_0002'], cardNotes: const ['думаю, эта','думаю, эта'],
+        cardIds: const ['orig_0001','orig_0002'], cardNotes: const ['исключаю','думаю, эта'],
         cues: [(target: 'orig_0001', offset: line.indexOf('домкрат'), atMs: 800),
                (target: 'orig_0002', offset: line.indexOf('кассета'), atMs: 1500)],
         mediaId: 'clip', durationMs: 2400, createdAt: DateTime.now(), round: 4));
@@ -846,10 +871,14 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('say-mark-orig_0001')), findsOneWidget);
     expect(find.byKey(const Key('say-mark-orig_0002')), findsNothing);
+    final border1 = tester.widget<DecoratedBox>(find.byKey(const Key('speech-focus-orig_0001'))).decoration as BoxDecoration;
+    expect((border1.border! as Border).top.color, AppColors.redBright);
     expect(tester.widget<Text>(find.byKey(const Key('say-statement'))).data, contains('Сначала д'));
     voice.position!(const Duration(milliseconds: 1750));
     await tester.pump();
     expect(find.byKey(const Key('say-mark-orig_0002')), findsOneWidget);
+    final border2 = tester.widget<DecoratedBox>(find.byKey(const Key('speech-focus-orig_0002'))).decoration as BoxDecoration;
+    expect((border2.border! as Border).top.color, AppColors.believed);
     voice.ended!();
     await tester.pump(const Duration(seconds: 5));
   });

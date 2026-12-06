@@ -20,6 +20,7 @@ UNTRUSTED = {'shape-diagonal', 'shape-compact', 'shape-spiky'}
 # считается отдельно от смысла и с малым весом, разметка по картинке может быть ошибочной.
 MATERIALS = set('bone ceramic clay fabric fur glass leather metal paper plastic rubber stone straw wax wood wool gold silver steel'.split())
 MATERIAL_WEIGHT = .055
+SHARED_ACTION_WEIGHT = .90
 MATERIAL_SUBJECTS = {
     'plank': 'wood', 'brushwood': 'wood', 'wooden-crutch': 'wood',
     'gold-leaf-booklet': 'gold', 'gold-bar': 'gold', 'gold-nugget': 'gold', 'silver-bar': 'silver',
@@ -58,6 +59,7 @@ def features(tags, details, associations, secondary=.35, scale=.5, reviewed=None
         own.graded = reviewed is not None and card in reviewed
         if own.graded:
             row = reviewed[card]
+            own.subject = next(iter(row['meanings']))
             own.clear()
             own.update({t: w * (w + (1-w) * min(1, secondary * 2 * scale)) for t,w in row['meanings'].items()})
             own.material_accents = {t for t,w in row['meanings'].items() if is_material(t) and w >= .85}
@@ -68,7 +70,8 @@ def features(tags, details, associations, secondary=.35, scale=.5, reviewed=None
             own.details.update(row.get('details',{}))
         result[card] = own
     counts = Counter(t for marks in result.values() for t in marks if group(t) == 0)
-    specificity = {t: min(1, math.log((len(result) + 32) / (n + 1)) / math.log(8)) for t, n in counts.items()}
+    specificity = {t: (SHARED_ACTION_WEIGHT if t in ACTIONS else 1) *
+                   min(1, math.log((len(result) + 32) / (n + 1)) / math.log(8)) for t, n in counts.items()}
     for marks in result.values():
         marks.specificity = specificity
     return result
@@ -92,6 +95,11 @@ def similarity(x, y):
     if any(t.startswith('subject-') and w == 1 and y.get(t) == 1 for t, w in x.items()):
         meaning = max(meaning, .70)
     graded = getattr(x,'graded',False) and getattr(y,'graded',False)
+    if graded:
+        def named_object(subject, related):
+            return related.get(subject.subject, 0) * (SHARED_ACTION_WEIGHT if subject.subject in ACTIONS else 1)
+        named = max(named_object(x, y), named_object(y, x))
+        meaning = max(meaning, .76 * named * named)
     shape = max((min(w,y.get(t,0)) for t,w in x.items() if t.startswith('shape-')),default=0) if graded else match(1)
     if meaning or shape:
         subject, silhouette = .8 * meaning, .12 * shape
@@ -196,7 +204,7 @@ def main():
             errors.append(f'{card}: details must have distinct keys and small weights')
     report=control_report(features(tags,details,assoc,reviewed=reviewed),read('names.json')) if not errors else {'checks': [], 'top10': {}}
     report['structural_errors']=errors
-    report['scoring']={'method':'CardTags.Similarity(a,b)', 'attention':[.8,.15,.05], 'secondary_meanings':.35, 'association_scale':.5, 'details_attention':0, 'candidate_scope':f'all {len(tags)} cards except the query', 'tie_break':'card ID ascending; tied_rank also reported'}
+    report['scoring']={'method':'CardTags.Similarity(a,b)', 'attention':[.8,.15,.05], 'secondary_meanings':.35, 'association_scale':.5, 'details_attention':0, 'shared_action_weight':SHARED_ACTION_WEIGHT, 'candidate_scope':f'all {len(tags)} cards except the query', 'tie_break':'card ID ascending; tied_rank also reported'}
     report['stats']={'cards':len(tags),'tag_assignments':sum(map(len,tags.values())),'unique_main_tags':len(set(t for v in tags.values() for t in v)), 'group_assignments':{str(g):sum(group(t)==g for v in tags.values() for t in v) for g in range(3)}}
     report['stats']['reviewed_cards'] = len(reviewed)
     if a.report:a.report.parent.mkdir(parents=True,exist_ok=True);a.report.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

@@ -80,7 +80,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             {
                 if (request.Text is { } draft) request = request with { Text = Speech.RussianGender.Speaker(draft, !male) };
                 var viewer = request.Channel == ChatChannels.KillerTeam ? botId : (Guid?)null;
-                var (written, fromModel) = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct);
+                var (written, fromModel) = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct, answering);
                 summonedSource = fromModel ? "model" : "fallback";
                 if (written is not null) request = request with { Text = written };
             }
@@ -95,7 +95,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             var emotions = Speech.PhraseBook.EmotionsFor(manner, risk ?? .5);
             // Мысли → слова по настроению и столу; не сложилось — пересказ шаблона, как раньше.
             var composed = intent is null ? null : Speech.SpeechComposer.Compose(intent,
-                new Speech.SpeechComposer.Voice(Random.Shared, manner, male, persona, learned, emotions, earlier, genders));
+                new Speech.SpeechComposer.Voice(Random.Shared, manner, male, persona, learned, emotions, earlier, genders, answering));
             request = request with
             {
                 Text = composed ?? Speech.ChatStyle.Humanize(request.Text, Random.Shared, manner, male, risk ?? .5, learned,
@@ -116,7 +116,11 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
 
         if (request.Text is { } text && text != BotLetterTactics.WaitLine && !text.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal))
         {
-            var spoken = Speech.RussianGender.Speaker(text, !male);
+            var reportAt = text.IndexOf(SummonedSpeech.ReportSeparator, StringComparison.Ordinal);
+            var words = reportAt < 0 ? text : text[..reportAt];
+            var delivered = Speech.SpeechWords.SpokenLabels(words, summoned?.ReasonLead);
+            var spoken = Speech.RussianGender.Speaker(delivered +
+                (reportAt < 0 ? "" : text[reportAt..]), !male);
             request = request with { Text = spoken };
         }
         request = request with { CardNotes = request.CardNotes?.Select(n =>

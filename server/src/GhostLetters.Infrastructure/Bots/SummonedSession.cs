@@ -115,7 +115,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         }
     }
 
-    public async Task<(string? Text, bool FromModel)> SpeakAsync(SummonedBot bot, PlayerView view, CardTags tags, SendChatRequest request, CancellationToken ct)
+    public async Task<(string? Text, bool FromModel)> SpeakAsync(SummonedBot bot, PlayerView view, CardTags tags, SendChatRequest request, CancellationToken ct, bool answering = false)
     {
         if (string.IsNullOrWhiteSpace(request.Text)) return (null, false);
         if (!writer.Enabled)
@@ -133,7 +133,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var silentIds = view.Players.Select(p => p.Id).Except(heard).Where(id => id != bot.Id).ToList();
         var silent = await db.Users.Where(u => silentIds.Contains(u.Id)).Select(u => u.Nickname).ToListAsync(ct);
         var table = new { board = view.Board, hints = view.Hints, attached = request.CardIds };
-        var (words, result) = await WriteLineAsync(bot, profile, messages, cards, table, request, team, silent.Select(BotNames.Bare).ToArray(), testimony, ct, view);
+        var (words, result) = await WriteLineAsync(bot, profile, messages, cards, table, request, team, silent.Select(BotNames.Bare).ToArray(), testimony, ct, view, answering: answering);
         Trace(view, bot, "speech", result.Provider, result.Outcome);
         return (words, result.Outcome == "accepted");
     }
@@ -162,7 +162,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
 
     private async Task<(string? Words, (string Provider, string Outcome) Result)> WriteLineAsync(
         SummonedBot bot, SummonedProfile profile, List<SessionMessage> messages, JsonElement cardFacts, object table, SendChatRequest request, bool team, IReadOnlyList<string> silent,
-        IReadOnlyList<(string Speaker, string Words)> testimony, CancellationToken ct, PlayerView? view = null, SummonedSpeech.Focus? plannedFocus = null)
+        IReadOnlyList<(string Speaker, string Words)> testimony, CancellationToken ct, PlayerView? view = null, SummonedSpeech.Focus? plannedFocus = null, bool answering = false)
     {
         var draft = request.Text!;
         var report = draft.Contains('\n');
@@ -172,6 +172,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             finalOverview: view is not null && view.Round >= view.TotalRounds);
         if (view is not null && request.CardIds is { Count: > 0 } ids && request.CardNotes is { } notes)
             focus = SummonedSpeech.WithAttachedClue(focus, view.Board, view.Hints, ids, notes);
+        answering |= draft.Contains(", отвечаю", StringComparison.OrdinalIgnoreCase) ||
+            testimony.LastOrDefault().Words is { } question && question.Contains('?') &&
+                question.Contains(bot.Name, StringComparison.OrdinalIgnoreCase);
         var point = focus.Line;
         var recentLines = messages.Where(m => m.Role == "assistant").TakeLast(3).Select(m => m.Content.Trim()).ToArray();
         var focusIds = focus.Cards.Select(c => c.Id).ToHashSet();
@@ -230,7 +233,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             (team ? "Сейчас разговор с союзниками. " : "Сейчас слово перед всем столом. ") +
             $"Твоя манера за столом: {bot.Dossier.Speech} " +
             "Даже если убрать имя, по тому, как ты держишься с людьми, тебя должны узнать. Донеси игровой ход одним маленьким выступлением. Черновик и подписи к картам передают смысл хода. Найди свои первые слова, отличные от недавних начал за столом (recentOpenings). " +
-            "Одна точная деталь прояснит связь; словарные определения и повтор того же вывода утомят слушателя. " +
+            (answering ? "Тебя спросили. Дай конкретное основание выбора своими словами. " :
+                "Если пара кажется очевидной, иногда просто покажи письмо и назови свой выбор. Можно оставить основание для вопроса из зала. ") +
+            "Не произноси заголовки разметки вроде «по смыслу». Когда поясняешь, выбери образ, жест или интонацию своего персонажа. " +
             "Сверь догадку с названием, синонимами и разметкой карт. " +
             "Для объяснения возьми свойство, которое следует из этих данных. История беседы и общий тег не подтверждают особый способ применения. Если известен лишь общий смысл, оставь объяснение общим. " +
             "Метки смысла описывают рисунок. Слово из разметки нельзя выдавать за надпись на самой карте. Если деталь указана у одного предмета, назови только его владельцем детали. " +
@@ -246,10 +251,10 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             (silent.Count == 0 || testimony.Count == 0 ? "" : "Можно обратиться к игроку без приписывания ему слов, намерений или поведения. Пока ничего не говорили: " + string.Join(", ", silent) + ". Их поведение сейчас не обсуждай. ") +
             (focus.OwnMiss is null ? "" : "В ownMiss твоя публичная проверка. Вслух скажи, что отправил, на какую карту проверял, что письмо исчезло и как это меняет твою версию. Если другое письмо перевесило, сохрани эту оговорку. ") +
             (report ? "Говори кратко, оставь место и для проверки, и для своего характера. Кратко свяжи каждое различное открытое письмо из draft с его целью. На каждую связь хватит короткой фразы. Если две проверки противоречат этой версии, объясни сомнение в проверках. " : "") +
-            (requireLinks ? "В readings указаны направленные связи по id: letter — открытое письмо Призрака, target — догадка на поле. Объясняй именно эти пары. " : "") +
+            (requireLinks ? "В readings указаны направленные связи по id: letter — открытое письмо Призрака, target — догадка на поле. Сохрани каждую пару и её направление. " : "") +
             "Прикреплённые версии разных рядов — варианты ответа. Одна карта поля не служит письмом для другой. Когда опоры нет, можно просто назвать свой выбор. " +
             (batch ? "В этот ход ты связываешь несколько писем. Для каждого назови письмо и его цель в одной короткой фразе. Покрой весь перечень roundReadings или draft, оставь место последней паре. " :
-             linkedClue ? "Назови открытое письмо из references (openedGhostClue) и объясни, какой предмет поля оно тебе напоминает. Карта поля (boardCandidate) — твоя версия. " : "") +
+             linkedClue ? "Назови открытое письмо из references (openedGhostClue) и скажи, какую карту поля выбираешь. Карта поля (boardCandidate) — твоя версия. " : "") +
             (focus.Cards.Any(c => c.ReportedLetter && !c.RevealRound.HasValue) ? "Объясни своё заявление об исчезнувшем письме (claimedUnrevealedLetter) и свою проверку, не перечисляя всю версию поля. " : "") +
             (view is not null ? "После каждого названия карты или игрока поставь соответствующую метку: эта{мотив 1}, имя{игрок 3}, письмо{подсказка 2 1} (первое открытое письмо раунда 2). Зацепка имеет раунд 0. Номер игрока равен seat + 1. Используй лишь точную позицию. " : "") +
             "Не раскрывай секреты роли. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
@@ -303,7 +308,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             // fluent but incomplete turn. Names also survive in TTS and in the pointer.
             var names = references.ToDictionary(c => c.Id, c => c.name!);
             var round = view?.Round ?? references.Select(c => c.round ?? 0).DefaultIfEmpty().Max();
-            var fallback = SummonedSpeech.RenderPlan(bot, focus, names, round);
+            var fallback = SummonedSpeech.RenderPlan(bot, focus, names, round, answering);
             line = fallback;
             result = "planner_links";
             appendReport = report && fallback != draft;
@@ -354,13 +359,15 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                         "Простое обращение, шутка или приглашение к игроку допустимы. Если ему приписали поведение или подозревают его за версию до его первого слова, verdict=invented_position. " +
                         "Это относится и к риторическому вопросу с выдуманной предпосылкой. Обычный открытый вопрос, приглашение возразить и собственные догадки допустимы. " +
                         "Черновик принадлежит самому выступающему и не доказывает, что другой игрок что-либо говорил. " +
-                        "Каждое отдельное открытое письмо из references (openedGhostClue) должно получить своё объяснение. Пропущенная связь даёт off_topic. Подмена письма картой поля или сравнение только двух карт поля дают unsupported_card_fact. Приписывание Призраку карты, которой нет среди его открытых писем, тоже даёт unsupported_card_fact. " +
+                        "Каждое отдельное открытое письмо из references (openedGhostClue) должно прозвучать вместе с выбранной целью. Пропущенная связь даёт off_topic. Подмена письма картой поля или сравнение только двух карт поля дают unsupported_card_fact. Приписывание Призраку карты, которой нет среди его открытых писем, тоже даёт unsupported_card_fact. " +
                         "Проверь направление каждой пары readings по id. Если автор поменял letter и target местами, связал между собой две карты поля как письмо и цель или подменил одну из целей, verdict=unsupported_card_fact, даже когда перечислил все правильные названия. Сравнить прежний и новый голос как варианты выбора допустимо. " +
                         "Когда заполнено ownMiss, проверь, что выступающий вслух связал своё письмо с проверенной целью, сообщил об исчезновении и верно передал вывод о цели. Если что-то из этого пропущено или искажено, verdict=off_topic, даже если открытые письма объяснены. " +
                         "Если опора — claimedUnrevealedLetter, выступающий объясняет своё исчезнувшее письмо. Перечисление посторонних карт поля вместо проверки — off_topic. " +
                         "Если реплика выдаёт метку смысла за надпись на рисунке или переносит деталь на вторую карту без подтверждения cardFacts, verdict=unsupported_card_fact. " +
                         "Сверь фактическое основание догадки с записями соответствующих предметов в cardFacts. Названия и синонимы задают вид предмета; смыслы с большим весом — его основное назначение. " +
                         "Если draft указывает на деталь рисунка, проверь, что реплика связывает с целью именно эту деталь на соответствующей карте. Упоминание детали в другой паре или перенос её функции на весь предмет даёт unsupported_card_fact. " +
+                        (answering ? "Прямой ответ на вопрос о связи должен назвать основание выбора. " :
+                            "Очевидную пару можно показать без объяснения. Афоризм или короткая притча годятся, если понятно, где письмо и где версия. ") +
                         "Если объяснение противоречит им, переносит свойство одной карты на другую или держится на придуманном применении либо детали, verdict=unsupported_card_fact. " +
                         "Слова «если представить» и повтор собственной прошлой версии не делают такую деталь обоснованной. " +
                         "Проверь каждое названное место и каждый способ применения отдельно. Даже если общий вывод верен, лишняя альтернатива или неверное уточнение дают unsupported_card_fact. " +

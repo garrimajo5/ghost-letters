@@ -97,7 +97,7 @@ public static partial class SummonedSpeech
 
     // Keep the planner's reasons, missed checks and objections verbatim. Give only a
     // resolved, directed reading a character's delivery, even if the model is unavailable.
-    public static string RenderPlan(SummonedBot bot, Focus focus, IReadOnlyDictionary<string, string> names, int round)
+    public static string RenderPlan(SummonedBot bot, Focus focus, IReadOnlyDictionary<string, string> names, int round, bool answering = false)
     {
         var lines = focus.Line.Split('\n');
         var spokenPairs = 0;
@@ -123,11 +123,14 @@ public static partial class SummonedSpeech
                 var reason = clause[lead.Length..].TrimStart(':', '.', ' ');
                 var delivery = bot.EvidenceLines[(round + spokenPairs++) % bot.EvidenceLines.Count];
                 lines[i] = string.Format(delivery, $"«{letter}»", $"«{target}»") + ".";
-                if (reason.Length > 0) lines[i] += " " + char.ToUpperInvariant(reason[0]) + reason[1..];
+                // An unsolicited, simple thematic match can speak for itself. Preserve
+                // qualifications, artwork, negative checks and every requested reason.
+                if (reason.Length > 0 && (answering || !SpeechWords.IsSimpleMeaning(reason) || (round + bot.Number + spokenPairs) % 2 == 0))
+                    lines[i] += " " + char.ToUpperInvariant(reason[0]) + reason[1..];
                 break;
             }
         }
-        return string.Join("\n", lines);
+        return SpeechWords.SpokenLabels(string.Join("\n", lines), bot.ReasonLead);
     }
 
     // A public attachment marked «улика» may accompany the entire ballot. Only

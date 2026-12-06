@@ -72,7 +72,14 @@ class _MainTableState extends State<_MainTable> {
       _say.reset();
       _typing.reset();
     }
-    _say.vanished = {for (final l in v.me?.letters ?? const <MyLetter>[]) if (l.revealed == false) l.cardId};
+    _say.vanished = {
+      for (final l in v.me?.letters ?? const <MyLetter>[]) ...[
+        if (l.revealed == false) l.cardId,
+        if (l.revealed != null)
+          if (screen.marks[l.cardId]?.claim case final String claim)
+            if (!v.hints.any((h) => h.cards.contains(claim))) claim,
+      ],
+    };
     final size = MediaQuery.sizeOf(context);
     final landscape = size.width > size.height;
     final night = v.phase == 'Night' && (v.can('ChooseTruth') || v.can('TeamSuggest'));
@@ -682,8 +689,8 @@ class _TableArea extends StatelessWidget {
                     child: out,
                   );
                 }
-                return typing?.focus == id ? DecoratedBox(position: DecorationPosition.foreground,
-                    decoration: BoxDecoration(border: Border.all(color: AppColors.amber, width: 3), borderRadius: BorderRadius.circular(9)), child: out) : out;
+                return typing?.focus == id ? DecoratedBox(key: Key('speech-focus-$id'), position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(border: Border.all(color: color ?? AppColors.ice, width: 3), borderRadius: BorderRadius.circular(9)), child: out) : out;
               },
             ),
             );
@@ -838,7 +845,7 @@ class _HintStep extends StatelessWidget {
                                 ),
                           if (context.findAncestorStateOfType<_MainTableState>()?._typing.focus == c)
                             Positioned.fill(child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(
-                              border: Border.all(color: AppColors.amber, width: 3), borderRadius: BorderRadius.circular(7))))),
+                              border: Border.all(color: links?.call(c).colors.firstOrNull ?? AppColors.ice, width: 3), borderRadius: BorderRadius.circular(7))))),
                           if (screen.marks[c]?.claimedBy case final who?)
                             Positioned(
                               right: -3,
@@ -1545,6 +1552,9 @@ class _Say extends ChangeNotifier {
     }
     sources[i] = to;
     _hints.remove(from);
+    if (vanished.contains(to)) {
+      marks.updateAll((_, mark) => mark.$2 == i ? (false, i) : mark);
+    }
     notifyListeners();
   }
 
@@ -1556,26 +1566,11 @@ class _Say extends ChangeNotifier {
 
   void cycle(String id) {
     final m = marks[id];
-    // Подсказка Призрака только указывает: нажатие — зелёная, ещё раз — снять.
-    if (hint) {
-      if (m == null) {
-        if (total < maxCards) marks[id] = (true, current);
-      } else {
-        marks.remove(id);
-      }
-      notifyListeners();
-      return;
-    }
-    // Своё исчезнувшее письмо проверяло «мимо»: нажатие сразу красное, ещё раз — зелёная, ещё — снять.
-    final negativeFirst = source != null && vanished.contains(source);
-    if (m == null) {
-      if (total < maxCards) marks[id] = (!negativeFirst, current);
-    } else if (negativeFirst && !m.$1) {
-      marks[id] = (true, m.$2);
-    } else if (negativeFirst) {
-      marks.remove(id);
-    } else if (m.$1) {
-      marks[id] = (false, m.$2);
+    final negative = !hint && vanished.contains(source);
+    if (m == null || m.$2 != current) {
+      if (m != null || total < maxCards) marks[id] = (!negative, current);
+    } else if (m.$1 && !hint && !negative) {
+      marks[id] = (false, current);
     } else {
       marks.remove(id);
     }
@@ -1697,7 +1692,10 @@ class _SayStrip extends StatelessWidget {
   /// «Соврать о письме»: выбрать, какую карту называть своим письмом, и сразу начать показ на столе.
   Future<void> _lie(BuildContext context, MyLetter letter) async {
     if (!say.active) say.start();
+    final before = screen.marks[letter.cardId]?.claim ?? letter.cardId;
     await LetterSheet.show(context, screen, letter);
+    final after = screen.marks[letter.cardId]?.claim ?? letter.cardId;
+    if (say.active && after != before) say.pick(after, hint: false);
   }
 
   Future<void> _send(BuildContext context) async {
@@ -1722,7 +1720,12 @@ class _SayStrip extends StatelessWidget {
         final before = screen.marks[letter.cardId]?.claim ?? letter.cardId;
         await LetterSheet.show(context, screen, letter);
         final after = screen.marks[letter.cardId]?.claim ?? letter.cardId;
-        say.replace(before, after);
+        if (!say.active || after == before) return;
+        if (say.isSource(before)) {
+          say.replace(before, after);
+        } else {
+          say.pick(after, hint: false);
+        }
       }
       children.addAll([
         for (final id in say.sources)
@@ -1775,7 +1778,7 @@ class _SayStrip extends StatelessWidget {
                 : say.hint
                     ? 'Улика → карты поля: нажатие — указывает сюда, ещё раз — снять. Ещё улика — своим цветом'
                     : say.vanished.contains(say.source)
-                        ? 'Моё письмо исчезло → карты поля: нажатие — «не эта» (красная)'
+                        ? 'Моё письмо исчезло → карты поля: нажатие — «не эта», ещё раз — снять'
                         : 'Кидал эту → карты поля: раз — указывает, два — не эта',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,

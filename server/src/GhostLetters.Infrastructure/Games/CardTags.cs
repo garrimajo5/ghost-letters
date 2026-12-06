@@ -20,6 +20,21 @@ public sealed class CardTags
 
     private readonly IReadOnlyDictionary<string, HashSet<string>> _tags;
 
+    // Shared verbs are slightly weaker evidence than the same subject or theme.
+    // These are the action tags in the reviewed card vocabulary (retag_cards.py).
+    private const double SharedActionWeight = .90;
+    private static readonly HashSet<string> Actions = [
+        "aim", "apply", "attach", "balance", "blow", "build", "burn", "carry", "carve", "catch", "clean", "climb",
+        "cook", "cool", "count", "crawl", "cut", "decorate", "dig", "display", "draw", "drill", "drink", "eat",
+        "enter", "explore", "float", "fly", "follow", "grind", "grow", "heal", "hear", "heat", "hit",
+        "hold-in-hand", "ignite", "illuminate", "infect", "inhale", "iron-clothes", "jump", "kiss", "knit",
+        "lie-on", "lift", "light", "lock", "look-at", "look-through", "make", "make-music", "measure", "melt",
+        "move", "multiply", "open-close", "orbit", "pay", "place-on", "play", "pour", "print", "protect", "pull",
+        "push", "read", "record", "reflect", "rescue", "rest", "ride", "ring", "rock", "roll", "rotate", "run",
+        "scratch", "sew", "shoot", "sing", "sit-on", "slide", "smell", "speak", "spin", "spray", "stab", "store",
+        "swim", "swing", "think", "throw", "tie", "touch", "twist", "use", "walk", "wash", "wear", "write"
+    ];
+
     private readonly Dictionary<string, double> _specificity;
 
     public CardTags(IReadOnlyDictionary<string, HashSet<string>> tags)
@@ -29,7 +44,8 @@ public sealed class CardTags
         // than a shared subject or purpose; rare annotations retain their original weight.
         _specificity = _tags.Values.SelectMany(ts => ts).Where(t => Group(t) == 0)
             .GroupBy(t => t).ToDictionary(g => g.Key,
-                g => Math.Min(1, Math.Log((tags.Count + 32.0) / (g.Count() + 1)) / Math.Log(8)));
+                g => (Actions.Contains(g.Key) ? SharedActionWeight : 1) *
+                    Math.Min(1, Math.Log((tags.Count + 32.0) / (g.Count() + 1)) / Math.Log(8)));
     }
 
     /// <summary>
@@ -735,7 +751,7 @@ public sealed class CardTags
         {
             double NamedObject(string subject, string related) =>
                 _meanings[subject].FirstOrDefault() is { Weight: 1 } main && Of(related).Contains(main.Tag)
-                    ? Salience(related, main.Tag, secondary) : 0;
+                    ? (Actions.Contains(main.Tag) ? SharedActionWeight : 1) * Salience(related, main.Tag, secondary) : 0;
             var named = Math.Max(NamedObject(a, b), NamedObject(b, a));
             meaning = Math.Max(meaning, .76 * named * named);
         }
