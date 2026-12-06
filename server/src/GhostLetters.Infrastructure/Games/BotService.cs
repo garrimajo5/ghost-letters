@@ -174,7 +174,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
     }
 
     /// <summary>
-    /// Озвучка реплики голосом бота: названия карт вместо ссылок, пересказ YandexGPT (если подключён), ударение на карте,
+    /// Озвучка реплики голосом бота: названия карт вместо ссылок, пересказ OpenAI (если подключён), ударение на карте,
     /// амплуа по настроению (замысла реплики, если он есть), темп по манере. Не вышло — null, реплика уйдёт текстом.
     /// </summary>
     private async Task<Speech.SpeechAudio?> VoiceAsync(GameState state, SendChatRequest request, string voice, string? role,

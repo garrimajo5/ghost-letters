@@ -45,7 +45,6 @@ services:
       Speech__OpenAiKey: ${OPENAI_API_KEY:-}
       Speech__OpenAiModel: ${OPENAI_TEXT_MODEL:-gpt-4.1-mini}
       Speech__FolderId: ${YANDEX_FOLDER_ID:-}
-      Speech__LlmModel: ${YANDEX_LLM_MODEL:-}
       LiveKit__ApiKey: ${LIVEKIT_API_KEY:-}
       LiveKit__ApiSecret: ${LIVEKIT_API_SECRET:-}
       LiveKit__PublicUrl: wss://livekit.${DOMAIN}

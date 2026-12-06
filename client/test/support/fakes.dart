@@ -27,8 +27,8 @@ class FakeApi extends Api {
   FakeApi(super.ref);
 
   Json capabilities = {'text': true, 'voice': true};
-  Json aiSettings = {'selected': 'yandex', 'voiceAllowed': true, 'openAiReady': true, 'yandexReady': true,
-      'openAiModel': 'gpt-4.1-mini', 'yandexModel': 'yandexgpt/latest'};
+  Json aiSettings = {'selected': 'openai', 'voiceAllowed': true, 'openAiReady': true,
+      'openAiModel': 'gpt-4.1-mini'};
   @override
   Future<Json> botCapabilities() async => capabilities;
   @override

@@ -1449,7 +1449,7 @@ class LearnedPhrases {
   final String? writeProblem;
   final bool voiceEnabled;
 
-  /// Пересказ для голоса через YandexGPT подключён на сервере.
+  /// Пересказ для голоса через OpenAI подключён на сервере.
   final bool rephrase;
   final String? rephraseModel;
   final int rephrasedToday;
@@ -1471,7 +1471,7 @@ class PlayedPhrase {
       );
   final String text;
 
-  /// Пересказ YandexGPT, которым фраза прозвучала; null — прозвучал сам текст.
+  /// Пересказ OpenAI, которым фраза прозвучала; null — прозвучал сам текст.
   final String? spoken;
   final String speaker;
   final Uint8List? audio;
