@@ -59,18 +59,22 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             new(Category.Method, ["orig_0202","orig_0292","orig_0290","orig_0481","orig_0548","orig_0506"])];
         HintGroupView[] hints = [new(0, ["orig_0234"]), new(1, ["orig_0128","orig_0675","orig_0387"]),
             new(2, ["orig_0263"]), new(3, ["orig_0474","orig_0127"])];
-        var supported = SummonedSpeech.DiscussionFocus("Отправлял вот эту — исчезла.\nПроверял: мотив 2.\nПодсказка р.1 №1 → способ 4: по смыслу: ёмкость.\nПодсказка р.3 №2 → способ 4: по смыслу: ёмкость.",
+        var supported = SummonedSpeech.DiscussionFocus("Отправлял вот эту — исчезла.\nПроверял: место 6.\nПодсказка р.1 №1 → способ 4: по смыслу: ёмкость.\nПодсказка р.3 №2 → способ 4: по смыслу: ёмкость.",
             board, hints, 3, 3, "orig_0238");
-        supported.Cards.Select(c => c.Id).Should().Equal("orig_0127", "orig_0481"); // клетка → тележка
+        supported.Cards.Select(c => c.Id).Should().BeEquivalentTo("orig_0127", "orig_0481", "orig_0238", "orig_0274");
+        supported.OwnMiss.Should().Contain("исчезла").And.Contain("место 6");
 
         var missed = SummonedSpeech.DiscussionFocus("Отправлял вот эту — исчезла.\nПроверял: место 6 — по смыслу: работает с электричеством.\nЦеликом думаю так: мотив 5, место 1, способ 4.",
             board, hints, 3, 5, "orig_0170");
         missed.Cards.Select(c => c.Id).Should().Equal("orig_0170", "orig_0274"); // обогреватель → зарядка
         missed.Cards[0].ReportedLetter.Should().BeTrue();
+        var pending = SummonedSpeech.DiscussionFocus("Отправил вот эту, ждём Призрака.\nПроверял: место 6.\nПодсказка р.3 №2 → способ 4.",
+            board, hints, 3, 5, "orig_0170");
+        pending.OwnMiss.Should().BeNull();
         missed.Cards.Should().OnlyContain(c => c.RevealRound == null);
     }
 
-    private sealed class PartialReading(bool correctOnRetry, bool omitDetail) : HttpMessageHandler
+    private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false) : HttpMessageHandler
     {
         public int Attempts { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -78,9 +82,14 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
             var reviewing = body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review";
             const string complete = "Запись связывает диктофон с кассетой. У колёсного блокиратора пара — домкрат.";
-            var answer = reviewing ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new {
-                text = ++Attempts == 2 && correctOnRetry ? complete + (omitDetail ? " Объясню запись катушкой на рисунке диктофона." : "")
-                    : omitDetail ? complete : "Колёсный блокиратор ведёт к домкрату." });
+            var text = omitDetail ? complete : "Колёсный блокиратор ведёт к домкрату.";
+            if (!reviewing && ++Attempts == 2 && correctOnRetry)
+            {
+                text = complete;
+                if (missed) text += " Мой диктофон исчез, и теперь я меньше верю в кассету.";
+                if (omitDetail) text += " Объясню запись катушкой на рисунке диктофона.";
+            }
+            var answer = reviewing ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new { text });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
     }
@@ -111,6 +120,29 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         result.Result.Outcome.Should().Be(correctOnRetry ? "accepted" : "planner_links");
         result.Words.Should().ContainEquivalentOf("диктофон").And.Contain("домкрат");
         if (omitDetail) result.Words.Should().Contain("катушк");
+        model.Attempts.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MissedCheckAndOpenedClueBothReachSpokenText(bool correctOnRetry)
+    {
+        var model = new PartialReading(correctOnRetry, false, missed: true);
+        await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
+            services.AddSingleton(sp => TestWriter(sp, model))));
+        await TestPlayer.LoginAsync(factory, "Участник");
+        using var scope = factory.Services.CreateScope();
+        var tags = CardTags.Empty.WithNames("""{"clamp":["колёсный блокиратор"],"jack":["домкрат"],"rec":["диктофон"],"tape":["кассета"]}""");
+        const string draft = "Отправлял вот эту — исчезла.\nПроверял: место 1.\nИсчезло — значит, скорее не они. Но одной проверки мало.\nПодсказка р.2 №1 → способ 1.";
+        var focus = SummonedSpeech.DiscussionFocus(draft, [new(Category.Place, ["tape"]), new(Category.Method, ["jack"])],
+            [new(2, ["clamp"])], 2, 2, "rec");
+        var session = scope.ServiceProvider.GetRequiredService<SummonedSession>();
+        var result = await session.PreviewAsync(SummonedBot.All[1], new { }, tags, focus.Cards.Select(c => c.Id), draft, [], default, focus);
+        var spoken = result.Words!.Split(SummonedSpeech.ReportSeparator)[0];
+        result.Result.Outcome.Should().Be(correctOnRetry ? "accepted" : "planner_links");
+        spoken.Should().ContainEquivalentOf("кассет").And.ContainEquivalentOf("диктофон").And.ContainEquivalentOf("домкрат").And.ContainEquivalentOf("блокиратор");
+        spoken.Should().ContainEquivalentOf("исчез");
         model.Attempts.Should().Be(2);
     }
 
@@ -280,8 +312,9 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         SummonedSpeech.ForDisplay(Guid.NewGuid(), archived).Should().Be(archived);
         SummonedSpeech.FromModel(envelope).Should().Be("«Так и сказал?»");
         SummonedSpeech.FromModel("{\"round\":3").Should().BeNull();
-        SummonedSpeech.Mentions("Выводы Рэна пока сомнительны.", "Рэн").Should().BeTrue();
-        SummonedSpeech.Mentions("Посмотрела с изумлением.", "Лида").Should().BeFalse();
+        SummonedSpeech.MentionsOutsideAddress("Рэн, держу пари на эту карту.", "Рэн").Should().BeFalse();
+        SummonedSpeech.MentionsOutsideAddress("Выводы Рэна пока сомнительны.", "Рэн").Should().BeTrue();
+        SummonedSpeech.MentionsOutsideAddress("Посмотрела с изумлением.", "Лида").Should().BeFalse();
         RussianGender.Speaker("Учёл и свои исчезнувшие письма.", true).Should().StartWith("Учла");
     }
 
