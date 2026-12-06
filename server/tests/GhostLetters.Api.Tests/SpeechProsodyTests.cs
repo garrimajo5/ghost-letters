@@ -43,6 +43,14 @@ public sealed class SpeechProsodyTests
     }
 
     [Fact]
+    public void MultiClueReadingDoesNotCutOffTheLastExplanationInAudio()
+    {
+        var line = string.Join(" ", Enumerable.Repeat("У каждой подсказки своё место в моей версии.", 8));
+        SpeechProsody.Fit(line, 1).Text.Length.Should().BeLessThan(line.Length);
+        SpeechProsody.Fit(line, 1, keepWhole: true).Text.Should().Be(line);
+    }
+
+    [Fact]
     public void CardName_GetsLogicalStress_OncePerSentence()
     {
         SpeechProsody.Mark("Думаю, мотив — птичья клетка. А место — кошка, и кошка точно.", ["птичья клетка", "кошка"])
