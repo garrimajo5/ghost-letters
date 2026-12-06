@@ -99,6 +99,15 @@ public sealed class SpokenStyleTests
             handler.Host.Should().Be("api.openai.com");
             handler.Auth.Should().Be("Bearer test-openai");
             handler.Project.Should().BeNull();
+            writer.SelectProvider("off");
+            writer.Enabled.Should().BeFalse();
+            var restarted = Writer();
+            restarted.Enabled.Should().BeFalse();
+            handler.Host = null;
+            (await restarted.ContinueAsync([], CancellationToken.None)).Outcome.Should().Be("disabled");
+            (await restarted.RephraseAsync("Ставлю на кошку.", ["кошка"], new Speaker("Рэн", "", true), CancellationToken.None)).Should().BeNull();
+            (await restarted.JudgeAsync("кошка", [], [], CancellationToken.None)).Should().BeNull();
+            handler.Host.Should().BeNull();
             writer.SelectProvider("yandex");
             Writer().Model.Should().Be("yandexgpt/latest");
         }

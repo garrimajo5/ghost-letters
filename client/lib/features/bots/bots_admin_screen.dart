@@ -85,9 +85,10 @@ class BotsAdminScreen extends ConsumerWidget {
           if (settings == null || !context.mounted) return;
           final provider = await showDialog<String>(context: context, builder: (c) => SimpleDialog(
             title: const Text('Модель реплик'), children: [
-              for (final (id, label, ready) in [('yandex', 'Яндекс', 'yandexReady'), ('openai', 'OpenAI · ${settings['openAiModel']}', 'openAiReady')])
+              for (final (id, label, ready) in [if (settings['offReady'] == true) ('off', 'Без ИИ', 'offReady'), ('yandex', 'Яндекс', 'yandexReady'), ('openai', 'OpenAI · ${settings['openAiModel']}', 'openAiReady')])
                 ListTile(title: Text(label), enabled: settings[ready] == true,
-                  subtitle: settings[ready] == true ? null : const Text('Нужен ключ на сервере'),
+                  subtitle: id == 'off' ? const Text('Все боты используют игровые фразы. Озвучка настраивается отдельно.')
+                      : settings[ready] == true ? null : const Text('Нужен ключ на сервере'),
                   trailing: settings['selected'] == id ? const Icon(Icons.check) : null,
                   onTap: () => Navigator.pop(c, id)),
             ],
