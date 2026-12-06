@@ -126,7 +126,7 @@ public static class BotEndpoints
             })
             .WithName("AdminPlayPhrase");
 
-        // Проба: любой текст голосом бота, с пересказом YandexGPT, — чтобы послушать интонации без партии.
+        // Проба: любой текст голосом бота, с пересказом OpenAI, — чтобы послушать интонации без партии.
         admin.MapPost("/phrases/try", async (TryPhraseRequest request, HttpContext http, BotAdminService bots,
                 Infrastructure.Speech.PhraseLearner phrases, CancellationToken ct) =>
             {

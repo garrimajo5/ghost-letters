@@ -11,24 +11,19 @@ namespace GhostLetters.Infrastructure.Speech;
 public sealed record Speaker(string Name, string About, bool Male);
 
 /// <summary>
-/// Живые формулировки для озвучки через YandexGPT (OpenAI-совместимый API AI Studio). Нужны Speech:FolderId и ключ
-/// с ролью ai.languageModels.user (Speech:LlmApiKey, иначе Speech:ApiKey). Модель лишь пересказывает уже решённое
-/// ботом: в ответе должны остаться все названия карт, иначе берётся пересказ по правилам (<see cref="SpokenStyle"/>).
+/// Генерация текста для ботов через OpenAI. При выключенной модели игра использует обычные формулировки.
 /// </summary>
 public sealed partial class SpeechWriter
 {
-    public const string Endpoint = "https://ai.api.cloud.yandex.net/v1/chat/completions";
+    private const string Endpoint = "https://api.openai.com/v1/chat/completions";
 
     private readonly HttpClient http;
     private readonly ILogger<SpeechWriter> logger;
     private readonly TimeProvider time;
-    private readonly string? apiKey;
-    private readonly string? folderId;
     private readonly string? openAiKey;
     private readonly string preferencePath;
-    public sealed record Preferences(string Provider, bool VoiceAllowed, string YandexModel, string OpenAiModel);
+    public sealed record Preferences(string Provider, bool VoiceAllowed, string OpenAiModel);
     private volatile Preferences preferences;
-    private string selectedProvider => preferences.Provider;
     public bool VoiceAllowed => preferences.VoiceAllowed;
     private readonly int dailyCalls;
     private readonly object gate = new();
@@ -39,27 +34,22 @@ public sealed partial class SpeechWriter
     {
         this.logger = logger;
         this.time = time;
-        apiKey = (configuration["Speech:LlmApiKey"] is { Length: > 0 } own ? own : configuration["Speech:ApiKey"])?.Trim();
-        folderId = configuration["Speech:FolderId"]?.Trim();
-        // Полная YandexGPT: облегчённая пересказывает плоско. Можно сменить переменной YANDEX_LLM_MODEL.
-        var model = configuration["Speech:LlmModel"] is { Length: > 0 } m ? m.Trim() : "yandexgpt/latest";
         openAiKey = configuration["Speech:OpenAiKey"]?.Trim();
         var openAiModel = configuration["Speech:OpenAiModel"] is { Length: > 0 } id ? id.Trim() : "gpt-4.1-mini";
         preferencePath = Path.Combine(configuration["Media:StoragePath"] ?? Path.Combine(AppContext.BaseDirectory, "data", "media"), "speech-provider.txt");
-        var stored = File.Exists(preferencePath) ? File.ReadAllText(preferencePath).Trim() : "yandex";
+        var stored = File.Exists(preferencePath) ? File.ReadAllText(preferencePath).Trim() : "off";
         preferences = stored.StartsWith('{') ? JsonSerializer.Deserialize<Preferences>(stored)!
-            : new Preferences(stored, true, model, openAiModel);
+            : new Preferences(stored, true, openAiModel);
+        if (preferences.Provider != "openai") preferences = preferences with { Provider = "off" };
         dailyCalls = configuration.GetValue("Speech:LlmDailyCalls", 3000);
         http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.Timeout = TimeSpan.FromSeconds(8);
     }
 
-    public bool Enabled => IsReady(selectedProvider);
-    private bool IsReady(string provider) => provider switch { "yandex" => YandexReady, "openai" => OpenAiReady, _ => false };
+    public bool Enabled => preferences.Provider == "openai" && OpenAiReady;
     private bool OpenAiReady => !string.IsNullOrEmpty(openAiKey);
-    private bool YandexReady => !string.IsNullOrEmpty(apiKey) && !string.IsNullOrEmpty(folderId);
-    public object Providers() => new { selected = selectedProvider, offReady = true, openAiReady = OpenAiReady,
-        yandexReady = YandexReady, openAiModel = preferences.OpenAiModel, yandexModel = preferences.YandexModel, voiceAllowed = VoiceAllowed };
+    public object Providers() => new { selected = preferences.Provider, offReady = true, openAiReady = OpenAiReady,
+        openAiModel = preferences.OpenAiModel, voiceAllowed = VoiceAllowed };
 
     public void SelectProvider(string provider)
     {
@@ -68,10 +58,12 @@ public sealed partial class SpeechWriter
 
     public void Save(Preferences value)
     {
-        if (value.Provider != "off" && !IsReady(value.Provider) && value.Provider != selectedProvider)
+        if (value.Provider is not ("openai" or "off"))
+            throw GhostLetters.Application.AppException.Validation("Для генерации текста выберите OpenAI или режим без ИИ.");
+        if (value.Provider == "openai" && !OpenAiReady && preferences.Provider != "openai")
             throw GhostLetters.Application.AppException.Validation("Для выбранного провайдера на сервере нужен ключ.");
         static bool ValidId(string? id) => id is { Length: > 0 and <= 128 } && Regex.IsMatch(id, @"^[A-Za-z0-9][A-Za-z0-9._:/-]*$");
-        if (!ValidId(value.OpenAiModel) || !ValidId(value.YandexModel))
+        if (!ValidId(value.OpenAiModel))
             throw GhostLetters.Application.AppException.Validation("Проверьте идентификатор модели.");
         lock (gate)
         {
@@ -83,18 +75,15 @@ public sealed partial class SpeechWriter
         }
     }
 
-    private HttpRequestMessage Request(bool openAi)
+    private HttpRequestMessage Request()
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, openAi ? "https://api.openai.com/v1/chat/completions" : Endpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue(openAi ? "Bearer" : "Api-Key", openAi ? openAiKey : apiKey);
-        if (!openAi) request.Headers.Add("OpenAI-Project", folderId);
+        var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", openAiKey);
         return request;
     }
 
-    private string ModelId(bool openAi) => openAi ? preferences.OpenAiModel : $"gpt://{folderId}/{preferences.YandexModel}";
-
     /// <summary>Модель пересказа (для кабинета).</summary>
-    public string Model => selectedProvider switch { "openai" => preferences.OpenAiModel, "yandex" => preferences.YandexModel, _ => "Без ИИ" };
+    public string Model => preferences.Provider == "openai" ? preferences.OpenAiModel : "Без ИИ";
 
     /// <summary>Сколько пересказов принято сегодня и почему не удался последний (для кабинета).</summary>
     public int AcceptedToday { get { lock (gate) return accepted; } }
@@ -115,8 +104,7 @@ public sealed partial class SpeechWriter
     /// <summary>Пересказ реплики; null — модель недоступна или ответ не прошёл проверку.</summary>
     public async Task<string?> RephraseAsync(string spoken, IReadOnlyCollection<string> cardNames, Speaker speaker, CancellationToken ct)
     {
-        var provider = selectedProvider;
-        if (!IsReady(provider) || string.IsNullOrWhiteSpace(spoken)) return null;
+        if (!Enabled || string.IsNullOrWhiteSpace(spoken)) return null;
         lock (gate)
         {
             var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
@@ -147,15 +135,14 @@ public sealed partial class SpeechWriter
         var user = (cardNames.Count > 0 ? "Карты: " + string.Join("; ", cardNames) + "\n" : "") + "Реплика: " + spoken;
         try
         {
-            var openAi = provider == "openai";
             var body = JsonSerializer.Serialize(new
             {
-                model = ModelId(openAi),
+                model = preferences.OpenAiModel,
                 messages = new[] { new { role = "system", content = system }, new { role = "user", content = user } },
                 temperature = 0.7,
                 max_tokens = 300,
             });
-            using var request = Request(openAi);
+            using var request = Request();
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, ct);
             var payload = await response.Content.ReadAsStringAsync(ct);
@@ -194,8 +181,7 @@ public sealed partial class SpeechWriter
     /// </summary>
     public async Task<(string? Text, string? Why)> WriteAsync(SpeechPassport passport, CancellationToken ct)
     {
-        var provider = selectedProvider;
-        if (!IsReady(provider)) return (null, "Текстовая модель выключена или не настроена");
+        if (!Enabled) return (null, "Текстовая модель выключена или не настроена");
         if (string.IsNullOrWhiteSpace(passport.Draft)) return (null, "пустой черновик");
         lock (gate)
         {
@@ -220,15 +206,14 @@ public sealed partial class SpeechWriter
             .ToString();
         try
         {
-            var openAi = provider == "openai";
             var body = JsonSerializer.Serialize(new
             {
-                model = ModelId(openAi),
+                model = preferences.OpenAiModel,
                 messages = new[] { new { role = "system", content = system }, new { role = "user", content = passport.Prompt() } },
                 temperature = 0.8,
                 max_tokens = 350,
             });
-            using var request = Request(openAi);
+            using var request = Request();
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, ct);
             var payload = await response.Content.ReadAsStringAsync(ct);
@@ -265,8 +250,7 @@ public sealed partial class SpeechWriter
     /// </summary>
     public async Task<bool?> JudgeAsync(string phrase, IReadOnlyCollection<string> names, IReadOnlyCollection<string> features, CancellationToken ct)
     {
-        var provider = selectedProvider;
-        if (!IsReady(provider)) return null;
+        if (!Enabled) return null;
         lock (gate)
         {
             var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
@@ -280,15 +264,14 @@ public sealed partial class SpeechWriter
         var user = $"Картинка: {string.Join(", ", names)}. Признаки: {string.Join(", ", features.Take(12))}. Игрок назвал её: «{phrase}».";
         try
         {
-            var openAi = provider == "openai";
             var body = JsonSerializer.Serialize(new
             {
-                model = ModelId(openAi),
+                model = preferences.OpenAiModel,
                 messages = new[] { new { role = "system", content = system }, new { role = "user", content = user } },
                 temperature = 0.0,
                 max_tokens = 5,
             });
-            using var request = Request(openAi);
+            using var request = Request();
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode) return null;

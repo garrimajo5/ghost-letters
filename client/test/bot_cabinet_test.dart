@@ -36,8 +36,9 @@ void main() {
     await tester.ensureVisible(find.text('Настройки'));
     await tester.tap(find.text('Настройки'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Яндекс'));
+    await tester.tap(find.text('OpenAI'));
     await tester.pumpAndSettle();
+    expect(find.text('Яндекс'), findsNothing);
     await tester.tap(find.text('Без ИИ').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Разрешить озвучку ботов'));

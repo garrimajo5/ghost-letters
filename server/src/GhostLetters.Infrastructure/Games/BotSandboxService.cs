@@ -75,7 +75,7 @@ public sealed class BotSandboxService(GhostLettersDbContext db, BotAdminService 
     /// </summary>
     private async Task<IReadOnlyList<SandboxMessage>> WithAiAsync(SandboxReport report, CancellationToken ct)
     {
-        if (!writer.Enabled) return report.Messages.Select(m => m.Intent is null ? m : m with { Ai = "не принято: YandexGPT не подключён" }).ToList();
+        if (!writer.Enabled) return report.Messages.Select(m => m.Intent is null ? m : m with { Ai = "не принято: генерация текста выключена или OpenAI не настроен" }).ToList();
         var names = report.Seats.ToDictionary(s => s.Id, s => BotNames.Bare(s.Name));
         var genders = report.Seats.Where(s => Speech.PersonaLines.IsFemale(s.Name) is not null)
             .ToDictionary(s => BotNames.Bare(s.Name), s => Speech.PersonaLines.IsFemale(s.Name)!.Value);

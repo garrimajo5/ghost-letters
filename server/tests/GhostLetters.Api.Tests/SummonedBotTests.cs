@@ -16,6 +16,16 @@ namespace GhostLetters.Api.Tests;
 [Collection(DbCollection.Name)]
 public sealed class SummonedBotTests(PostgresFixture postgres)
 {
+    private static SpeechWriter TestWriter(IServiceProvider services, HttpMessageHandler model)
+    {
+        var config = services.GetRequiredService<IConfiguration>();
+        config["Speech:OpenAiKey"] = "test";
+        var writer = new SpeechWriter(config, services.GetRequiredService<ILogger<SpeechWriter>>(),
+            services.GetRequiredService<TimeProvider>(), model);
+        writer.SelectProvider("openai");
+        return writer;
+    }
+
     [Fact]
     public void DiscussionCarriesIndependentCurrentCluesAndThePublicObjectionIntoOneTurn()
     {
@@ -84,9 +94,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     {
         var model = new PartialReading(correctOnRetry, omitDetail);
         await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
-            services.AddSingleton(sp => new SpeechWriter(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["Speech:LlmApiKey"] = "test", ["Speech:FolderId"] = "test" }).Build(),
-                sp.GetRequiredService<ILogger<SpeechWriter>>(), sp.GetRequiredService<TimeProvider>(), model))));
+            services.AddSingleton(sp => TestWriter(sp, model))));
         await TestPlayer.LoginAsync(factory, "Участник");
         using var scope = factory.Services.CreateScope();
         var session = scope.ServiceProvider.GetRequiredService<SummonedSession>();
@@ -285,9 +293,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             services.AddSingleton(CardTags.Empty.WithAnnotations(new Dictionary<string, CardAnnotation> {
                 ["apple"] = new([], [new("fruit", 1, "фрукт")], [], ["яблоко", "яблочко"]),
                 ["pear"] = new([], [new("fruit", 1, "фрукт")], [], ["груша"]),
-            })).AddSingleton(sp => new SpeechWriter(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["Speech:LlmApiKey"] = "test", ["Speech:FolderId"] = "test" }).Build(),
-                sp.GetRequiredService<ILogger<SpeechWriter>>(), sp.GetRequiredService<TimeProvider>(), model))));
+            })).AddSingleton(sp => TestWriter(sp, model))));
         var admin = await TestPlayer.LoginAsync(factory, "Хозяйка стола");
         var guest = await TestPlayer.LoginAsync(factory, "Гость стола");
         factory.Services.GetRequiredService<IConfiguration>()["Admin:UserIds"] = admin.Id.ToString();

@@ -70,14 +70,21 @@ public sealed class LobbyTests(PostgresFixture postgres) : IAsyncLifetime
         using var factory = new DbApiFactory(postgres, b =>
         {
             b.UseSetting("Speech:ApiKey", "test");
-            b.UseSetting("Speech:FolderId", "test");
+            b.UseSetting("Speech:OpenAiKey", "test");
         });
         var host = await TestPlayer.LoginAsync(factory, "Хост");
         var admin = await TestPlayer.LoginAsync(factory, "Админ");
         factory.Services.GetRequiredService<IConfiguration>()["Admin:UserIds"] = admin.Id.ToString();
+        var settingsUrl = "/api/v1/admin/bots/ai-settings";
+        var oldChoice = new { provider = "yandex", voiceAllowed = true, openAiModel = "gpt-4.1-mini", yandexModel = "yandexgpt/latest" };
+        await admin.PutAsync(settingsUrl, oldChoice, HttpStatusCode.BadRequest);
+        await admin.PutAsync("/api/v1/admin/bots/speech-provider/yandex", new { }, HttpStatusCode.BadRequest);
+        var available = await admin.PutAsync("/api/v1/admin/bots/speech-provider/openai", new { });
+        available.TryGetProperty("yandexReady", out _).Should().BeFalse();
+        available.TryGetProperty("yandexModel", out _).Should().BeFalse();
         var lobby = await host.PostAsync("/api/v1/lobbies", new { settings = new LobbySettings { AiSpeech = true } });
         lobby.GetProperty("settings").GetProperty("aiSpeech").GetBoolean().Should().BeTrue();
-        var settings = new { provider = "off", voiceAllowed = false, openAiModel = "gpt-4.1-mini", yandexModel = "yandexgpt/latest" };
+        var settings = new { provider = "off", voiceAllowed = false, openAiModel = "gpt-4.1-mini" };
         await host.PutAsync("/api/v1/admin/bots/ai-settings", settings, HttpStatusCode.Forbidden);
         await admin.PutAsync("/api/v1/admin/bots/ai-settings", settings);
         var capped = (await host.PutAsync($"/api/v1/lobbies/{lobby.Id("id")}/settings", new LobbySettings { AiSpeech = true, BotVoice = true })).GetProperty("settings");

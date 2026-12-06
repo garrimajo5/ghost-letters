@@ -100,7 +100,7 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
         return await SpeakAsync(text, card is not null && row.Template.Contains("{card}", StringComparison.Ordinal) ? new[] { card } : Array.Empty<string>(), speaker, ct);
     }
 
-    /// <summary>Проба голоса в кабинете: любой текст голосом бота — так, как он прозвучал бы в партии (с пересказом YandexGPT).</summary>
+    /// <summary>Проба голоса в кабинете: любой текст голосом бота — так, как он прозвучал бы в партии (с пересказом OpenAI).</summary>
     public async Task<PhrasePlayDto> TryAsync(string text, Guid? botId, CancellationToken ct)
     {
         text = text.Trim();
@@ -115,7 +115,7 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
         var (voice, role) = speaker is null ? (BotVoices.All[0].Id, BotVoices.All[0].Roles.FirstOrDefault()) : BotVoices.For(speaker.Id, speaker.Voice, speaker.VoiceRole);
         var female = Genders.IsFemale(speaker?.Gender) ?? PersonaLines.IsFemale(speaker?.Nickname) ?? BotVoices.Find(voice)?.Male == false;
         if (female) text = SpokenStyle.Feminine(text);
-        // Как в партии: YandexGPT (если подключён) пересказывает для голоса — в кабинете видно оба текста.
+        // Как в партии: OpenAI (если подключён) пересказывает для голоса — в кабинете видно оба текста.
         var spoken = text.Length == 0 ? null : await writer.RephraseAsync(text, named,
             new Speaker((speaker?.Nickname ?? "").Replace("Бот ", ""), speaker?.About ?? "", !female), ct);
         var said = spoken ?? text;
@@ -136,7 +136,7 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
     }
 }
 
-/// <param name="Rephrase">Пересказ для голоса через YandexGPT подключён (FolderId и ключ есть).</param>
+/// <param name="Rephrase">Пересказ для голоса через OpenAI подключён.</param>
 /// <param name="WrittenToday">Боты 2.0: сколько реплик модель написала сегодня (принятых проверкой).</param>
 /// <param name="WriteProblem">Почему не прошла последняя реплика Ботов 2.0; null — прошла или не было.</param>
 /// <param name="RephraseProblem">Почему не удался последний пересказ (ошибка API или ответ не прошёл проверку); null — последний удался.</param>
@@ -147,7 +147,7 @@ public sealed record PhraseListDto(bool VoiceEnabled, IReadOnlyList<PhraseDto> P
 public sealed record PhraseSpeakerDto(Guid Id, string Nickname);
 
 /// <summary>Сказанная фраза: текст, кто сказал и MP3 (base64; null — озвучка выключена или не удалась).</summary>
-/// <param name="Spoken">Пересказ YandexGPT, которым фраза прозвучала; null — прозвучал сам текст.</param>
+/// <param name="Spoken">Пересказ OpenAI, которым фраза прозвучала; null — прозвучал сам текст.</param>
 public sealed record PhrasePlayDto(string Text, string Speaker, string? Audio, string? Spoken = null);
 
 public sealed record PhraseDto(Guid Id, string Intent, string Emotion, string Manner, string Template, string Author, int Seen, bool Blocked, DateTimeOffset CreatedAt);

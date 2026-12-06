@@ -54,32 +54,6 @@ public sealed class SpokenStyleTests
     }
 
     [Fact]
-    public async Task Writer_CallsYandexGpt_AndFallsBackOnBadAnswer()
-    {
-        var handler = new FakeGpt("Моё письмо, кошка, пропало — значит, ухо под вопросом.");
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Speech:ApiKey"] = "key", ["Speech:FolderId"] = "b1g",
-        }).Build();
-        var writer = new SpeechWriter(config, NullLogger<SpeechWriter>.Instance, TimeProvider.System, handler);
-        writer.Enabled.Should().BeTrue();
-        var speaker = new Speaker("Марпл", "Помнит всех и всё.", Male: false);
-        (await writer.RephraseAsync("Отправлял вот эту — кошка — исчезла. Проверял: ухо.", ["кошка", "ухо"], speaker, CancellationToken.None))
-            .Should().Be("Моё письмо, кошка, пропало — значит, ухо под вопросом.");
-        System.Text.RegularExpressions.Regex.Unescape(handler.Body!).Should().Contain("gpt://b1g/yandexgpt/latest").And.Contain("Марпл");
-        handler.Project.Should().Be("b1g");
-
-        handler.Answer = "Что-то совсем другое.";
-        (await writer.RephraseAsync("Отправлял вот эту — кошка — исчезла.", ["кошка"], speaker, CancellationToken.None)).Should().BeNull();
-        writer.AcceptedToday.Should().Be(1);
-        writer.LastProblem.Should().Contain("не прошёл проверку", "в кабинете видно, почему пересказ не взят");
-
-        var off = new SpeechWriter(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Speech:ApiKey"] = "key" }).Build(),
-            NullLogger<SpeechWriter>.Instance, TimeProvider.System, handler);
-        off.Enabled.Should().BeFalse("без каталога YandexGPT не вызывается");
-    }
-
-    [Fact]
     public async Task AdminSelectionRoutesRequestsAfterRestart()
     {
         var folder = Directory.CreateTempSubdirectory();
@@ -92,13 +66,29 @@ public sealed class SpokenStyleTests
             }).Build();
             var handler = new FakeGpt("Ставлю на кошку.");
             SpeechWriter Writer() => new(config, NullLogger<SpeechWriter>.Instance, TimeProvider.System, handler);
-            Writer().SelectProvider("openai");
+            Writer().Enabled.Should().BeFalse();
+            var path = Path.Combine(folder.FullName, "speech-provider.txt");
+            File.WriteAllText(path, "yandex");
+            Writer().Enabled.Should().BeFalse();
+            File.WriteAllText(path, """{"Provider":"yandex","VoiceAllowed":false,"YandexModel":"yandexgpt/latest","OpenAiModel":"gpt-4.1-mini"}""");
+            var legacy = Writer();
+            legacy.Enabled.Should().BeFalse();
+            legacy.VoiceAllowed.Should().BeFalse();
+            (await legacy.ContinueAsync([], CancellationToken.None)).Outcome.Should().Be("disabled");
+            handler.Host.Should().BeNull();
+            legacy.SelectProvider("openai");
             var writer = Writer();
             writer.Model.Should().Be("gpt-4.1-mini");
-            await writer.RephraseAsync("Ставлю на кошку.", ["кошка"], new Speaker("Рэн", "", true), CancellationToken.None);
+            (await writer.RephraseAsync("Ставлю на кошку.", ["кошка"], new Speaker("Рэн", "", true), CancellationToken.None))
+                .Should().Be("Ставлю на кошку.");
+            System.Text.RegularExpressions.Regex.Unescape(handler.Body!).Should().Contain("gpt-4.1-mini").And.Contain("Рэн");
             handler.Host.Should().Be("api.openai.com");
             handler.Auth.Should().Be("Bearer test-openai");
             handler.Project.Should().BeNull();
+            handler.Answer = "Что-то совсем другое.";
+            (await writer.RephraseAsync("Отправлял вот эту — кошка — исчезла.", ["кошка"], new Speaker("Рэн", "", true), default)).Should().BeNull();
+            writer.AcceptedToday.Should().Be(1);
+            writer.LastProblem.Should().Contain("не прошёл проверку");
             writer.SelectProvider("off");
             writer.Enabled.Should().BeFalse();
             var restarted = Writer();
@@ -108,8 +98,10 @@ public sealed class SpokenStyleTests
             (await restarted.RephraseAsync("Ставлю на кошку.", ["кошка"], new Speaker("Рэн", "", true), CancellationToken.None)).Should().BeNull();
             (await restarted.JudgeAsync("кошка", [], [], CancellationToken.None)).Should().BeNull();
             handler.Host.Should().BeNull();
-            writer.Save(new("yandex", false, "yandexgpt-lite/latest", "gpt-4.1-mini"));
-            Writer().Model.Should().Be("yandexgpt-lite/latest");
+            writer.Save(new("openai", false, "gpt-4.1"));
+            Writer().Model.Should().Be("gpt-4.1");
+            config["Speech:OpenAiKey"] = "";
+            Writer().Enabled.Should().BeFalse("ключ озвучки доступен только SpeechKit");
             Writer().VoiceAllowed.Should().BeFalse();
         }
         finally { folder.Delete(true); }

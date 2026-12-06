@@ -30,17 +30,14 @@ class _Editor extends ConsumerStatefulWidget {
 }
 
 class _EditorState extends ConsumerState<_Editor> {
-  late String provider = widget.settings['selected'] as String;
+  late String provider = widget.settings['selected'] == 'openai' ? 'openai' : 'off';
   late bool voice = widget.settings['voiceAllowed'] as bool? ?? true;
-  late final yandex = TextEditingController(
-      text: widget.settings['yandexModel'] as String? ?? 'yandexgpt/latest');
   late final openai = TextEditingController(
       text: widget.settings['openAiModel'] as String? ?? 'gpt-4.1-mini');
   bool saving = false;
 
   @override
   void dispose() {
-    yandex.dispose();
     openai.dispose();
     super.dispose();
   }
@@ -53,7 +50,6 @@ class _EditorState extends ConsumerState<_Editor> {
               'provider': provider,
               'voiceAllowed': voice,
               'openAiModel': openai.text.trim(),
-              'yandexModel': yandex.text.trim(),
             }));
     if (!mounted) return;
     setState(() => saving = false);
@@ -75,27 +71,21 @@ class _EditorState extends ConsumerState<_Editor> {
             value: provider,
             items: [
               const DropdownMenuItem(value: 'off', child: Text('Без ИИ')),
-              for (final (id, name, ready) in [
-                ('yandex', 'Яндекс', 'yandexReady'),
-                ('openai', 'OpenAI', 'openAiReady')
-              ])
-                DropdownMenuItem(
-                    value: id,
-                    enabled: widget.settings[ready] == true,
-                    child: Text(widget.settings[ready] == true
-                        ? name
-                        : '$name · нужен ключ')),
+              DropdownMenuItem(
+                  value: 'openai',
+                  enabled: widget.settings['openAiReady'] == true,
+                  child: Text(widget.settings['openAiReady'] == true
+                      ? 'OpenAI'
+                      : 'OpenAI · нужен ключ')),
             ],
             onChanged: saving ? null : (v) => setState(() => provider = v!)),
         if (provider != 'off')
           TextField(
               key: ValueKey(provider),
-              controller: provider == 'yandex' ? yandex : openai,
-              decoration: InputDecoration(
+              controller: openai,
+              decoration: const InputDecoration(
                   labelText: 'Идентификатор модели',
-                  hintText: provider == 'yandex'
-                      ? 'yandexgpt/latest'
-                      : 'gpt-4.1-mini')),
+                  hintText: 'gpt-4.1-mini')),
         SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Разрешить озвучку ботов'),
