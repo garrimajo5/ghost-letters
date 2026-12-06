@@ -218,6 +218,11 @@ class FakeApi extends Api {
         ],
       ));
 
+  final voicePreview = Completer<Uint8List>();
+  @override
+  Future<Uint8List> voiceSample(String voice, String role, {String? text, String? summonedId}) =>
+      _record('voiceSample', [voice, role, summonedId], () => voicePreview.future);
+
   List<LearnedPhrase> phrases = [
     const LearnedPhrase(id: 'ph1', intent: 'version', emotion: 'excited', manner: 'Lively', template: 'Ну короче, {card} — это оно!',
         author: 'Шерлок', seen: 3, blocked: false),
@@ -257,9 +262,10 @@ class FakeApi extends Api {
   @override
   Future<List<SummonedProfile>> summonedProfiles() async => profileList;
   @override
-  Future<SummonedProfile> saveSummonedProfile(String id, {required String lore, required String character, required String prompt}) async {
+  Future<SummonedProfile> saveSummonedProfile(String id, {required String lore, required String character, required String prompt, String? voice, String? voiceRole}) async {
     final old = profileList.singleWhere((p) => p.id == id);
-    final changed = SummonedProfile(id: id, name: old.name, lore: lore, character: character, prompt: prompt, systemPrompt: '$lore $character $prompt');
+    final changed = SummonedProfile(id: id, name: old.name, lore: lore, character: character, prompt: prompt, dossier: old.dossier,
+        voice: voice ?? old.voice, voiceRole: voiceRole ?? old.voiceRole, systemPrompt: '$lore $character $prompt');
     profileList = [for (final p in profileList) p.id == id ? changed : p];
     return changed;
   }

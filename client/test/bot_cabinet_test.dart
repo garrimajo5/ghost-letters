@@ -58,7 +58,7 @@ void main() {
 
   testWidgets('продвинутые: лор, характер и промпт сохраняются отдельно от обычных ботов', (tester) async {
     final app = await _start(tester, admin: true);
-    app.api.profileList = [SummonedProfile.fromJson({'id': 's1', 'name': 'Ивра', 'lore': 'Помнит хор.',
+    app.api.profileList = [SummonedProfile.fromJson({'id': 's1', 'name': 'Ивра', 'voice': 'julia', 'voiceRole': 'neutral', 'lore': 'Помнит хор.',
       'character': 'Сдержанная.', 'prompt': 'Говори тихо.', 'systemPrompt': 'Ты Ивра. Помнит хор. Сдержанная. Говори тихо.',
       'dossier': [
         {'label': 'Имя', 'text': 'Ивра'},
@@ -77,6 +77,20 @@ void main() {
     await tester.tap(find.text('Ивра'));
     await tester.pumpAndSettle();
     expect(tester.widgetList<Image>(find.byType(Image)).any((i) => i.semanticLabel == 'Портрет Ивра'), isTrue);
+    await tester.tap(find.byKey(const Key('bot-voice')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Кирилл · мужской').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bot-voice-role-kirill')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('строго').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bot-voice-listen')));
+    await tester.pump();
+    expect(app.api.named('voiceSample').single.$2, ['kirill', 'strict', 's1']);
+    expect(app.api.profileList.single.voice, 'julia');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -350));
+    await tester.pumpAndSettle();
     expect(find.widgetWithText(TextFormField, 'Краткая биография'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'Характер и поведение'), findsOneWidget);
     expect(find.text('Ждёт отзвука.'), findsOneWidget);
@@ -86,7 +100,12 @@ void main() {
     await tester.tap(find.text('Сохранить'));
     await tester.pumpAndSettle();
     expect(app.api.profileList.single.prompt, 'Помни победителей.');
+    expect(app.api.profileList.single.voice, 'kirill');
+    expect(app.api.profileList.single.voiceRole, 'strict');
     expect(find.text('Ивра'), findsOneWidget);
+    await tester.tap(find.text('Ивра'));
+    await tester.pumpAndSettle();
+    expect(find.text('строго'), findsOneWidget);
   });
 
   testWidgets('админ: готовые характеры, новый бот со спектрами', (tester) async {

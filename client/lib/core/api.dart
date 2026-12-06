@@ -316,8 +316,9 @@ class Api {
   Future<List<SummonedProfile>> summonedProfiles() async =>
       ((await get('/admin/bots/summoned')) as List).map((e) => SummonedProfile.fromJson(e as Json)).toList();
 
-  Future<SummonedProfile> saveSummonedProfile(String id, {required String lore, required String character, required String prompt}) async =>
-      SummonedProfile.fromJson(await put('/admin/bots/summoned/$id', {'lore': lore, 'character': character, 'prompt': prompt}) as Json);
+  Future<SummonedProfile> saveSummonedProfile(String id, {required String lore, required String character, required String prompt, String? voice, String? voiceRole}) async =>
+      SummonedProfile.fromJson(await put('/admin/bots/summoned/$id', {'lore': lore, 'character': character, 'prompt': prompt,
+        if (voice != null) 'voice': voice, if (voice != null) 'voiceRole': voiceRole}) as Json);
 
   Future<BotInfo> saveBot({String? id, required String nickname, required String color, required String about, required BotSpectra spectra, required bool enabled,
       String voice = '', String voiceRole = '', String gender = ''}) async {
@@ -349,9 +350,9 @@ class Api {
   }
 
   /// Проба голоса (MP3).
-  Future<Uint8List> voiceSample(String voice, String role, {String? text}) async => Uint8List.fromList((await _call(() => _dio.post<List<int>>(
+  Future<Uint8List> voiceSample(String voice, String role, {String? text, String? summonedId}) async => Uint8List.fromList((await _call(() => _dio.post<List<int>>(
       '/admin/bots/voice-sample',
-      data: {'voice': voice, 'role': role, 'text': text},
+      data: {'voice': voice, 'role': role, 'text': text, if (summonedId != null) 'summonedId': summonedId},
       options: Options(responseType: ResponseType.bytes)))) as List<int>);
 
   /// Фото бота (только админ): уже обрезанное под круг.

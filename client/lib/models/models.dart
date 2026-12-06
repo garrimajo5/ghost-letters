@@ -1046,14 +1046,14 @@ class BotRelationship {
 
 class SummonedProfile {
   const SummonedProfile({required this.id, required this.name, required this.lore, required this.character,
-    required this.prompt, required this.systemPrompt, this.dossier = const []});
+    required this.prompt, required this.systemPrompt, this.voice = '', this.voiceRole = '', this.dossier = const []});
 
   factory SummonedProfile.fromJson(Json j) => SummonedProfile(id: j['id'] as String, name: j['name'] as String,
       lore: j['lore'] as String, character: j['character'] as String, prompt: j['prompt'] as String,
-      systemPrompt: j['systemPrompt'] as String,
+      systemPrompt: j['systemPrompt'] as String, voice: j['voice'] as String? ?? '', voiceRole: j['voiceRole'] as String? ?? '',
       dossier: (j['dossier'] as List? ?? const []).map((s) => DossierSection.fromJson(s as Json)).toList());
 
-  final String id, name, lore, character, prompt, systemPrompt;
+  final String id, name, lore, character, prompt, systemPrompt, voice, voiceRole;
   final List<DossierSection> dossier;
 }
 

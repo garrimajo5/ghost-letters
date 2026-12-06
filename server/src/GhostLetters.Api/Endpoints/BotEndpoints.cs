@@ -103,9 +103,12 @@ public static class BotEndpoints
                 var option = Infrastructure.Speech.BotVoices.Find(request.Voice);
                 if (option is null) return Results.BadRequest(new { message = "Нет такого голоса." });
                 var role = request.Role is { Length: > 0 } r && option.Roles.Contains(r) ? r : option.Roles.FirstOrDefault();
-                var text = string.IsNullOrWhiteSpace(request.Text) ? "Ставлю на мотив — клетка. Подсказка второго раунда указывает на неё." : request.Text.Trim();
+                var character = request.SummonedId is { } id ? SummonedBot.Find(id) : null;
+                if (request.SummonedId.HasValue && character is null) return Results.NotFound();
+                var text = string.IsNullOrWhiteSpace(request.Text) ? character?.VoiceExample ?? "Ставлю на мотив — клетка. Подсказка второго раунда указывает на неё." : request.Text.Trim();
                 if (text.Length > 200) text = text[..200];
-                var audio = await speech.SynthesizeAsync(text, option.Id, role, ct);
+                var audio = character is null ? await speech.SynthesizeAsync(text, option.Id, role, ct)
+                    : await speech.SynthesizeBotAsync(character.Id, option.Id, role, text, [], ct);
                 return audio is null ? Results.Problem("Озвучка не удалась — см. журнал сервера.", statusCode: 502) : Results.File(audio.Mp3, "audio/mpeg");
             })
             .WithName("AdminBotVoiceSample");
@@ -152,7 +155,7 @@ public static class BotEndpoints
 }
 
 /// <summary>Проба голоса: голос, амплуа и (необязательно) текст до 200 символов.</summary>
-public sealed record VoiceSampleRequest(string Voice, string? Role, string? Text);
+public sealed record VoiceSampleRequest(string Voice, string? Role, string? Text, Guid? SummonedId = null);
 
 /// <summary>Запретить (true) или вернуть (false) выученную фразу.</summary>
 public sealed record BlockPhraseRequest(bool Blocked);

@@ -9,11 +9,15 @@ public sealed record SummonedBot(int Number, string Portrait, string Name, strin
     public bool LeadsWithObservation { get; init; }
     public bool Male => Speech.BotVoices.Find(Voice)!.Male;
     public BotCardDto Card => new(Id, Nickname, "#555372", Id, About, Advanced: true);
+    public (string Voice, string? Role) ResolveVoice(string? savedVoice, string? savedRole) =>
+        string.IsNullOrEmpty(savedVoice) ? (Voice, VoiceRole) : Speech.BotVoices.For(Id, savedVoice, savedRole);
+
     public SummonedProfile Profile(Persistence.Entities.SummonedPersona? edits)
     {
         var biography = edits?.Lore ?? Lore;
         var character = edits?.Character ?? Dossier.Disposition;
-        return new(Id, Name, Male, biography, character, edits?.Prompt ?? Manner, Dossier.Sections(this, biography, character));
+        var (voice, role) = ResolveVoice(edits?.Voice, edits?.VoiceRole);
+        return new(Id, Name, Male, biography, character, edits?.Prompt ?? Manner, Dossier.Sections(this, biography, character), voice, role);
     }
 
     public static readonly IReadOnlyList<SummonedBot> All = [

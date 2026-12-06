@@ -63,8 +63,15 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
     private static BotRow CharacterSpeaker(SummonedBot bot) =>
         new(bot.Id, bot.Name, bot.Voice, bot.VoiceRole, bot.Male ? Genders.Male : Genders.Female, bot.About);
 
-    private static BotRow? SelectedSpeaker(IReadOnlyList<BotRow> bots, Guid? id) =>
-        id is { } who && SummonedBot.Find(who) is { } bot ? CharacterSpeaker(bot) : bots.FirstOrDefault(b => b.Id == id);
+    private async Task<BotRow?> SelectedSpeakerAsync(IReadOnlyList<BotRow> bots, Guid? id, CancellationToken ct)
+    {
+        if (id is not { } who || SummonedBot.Find(who) is not { } bot)
+            return bots.FirstOrDefault(b => b.Id == id);
+        var saved = await db.SummonedPersonas.AsNoTracking().Where(p => p.Id == who)
+            .Select(p => new { p.Voice, p.VoiceRole }).SingleOrDefaultAsync(ct);
+        var (voice, role) = bot.ResolveVoice(saved?.Voice, saved?.VoiceRole);
+        return CharacterSpeaker(bot) with { Voice = voice, VoiceRole = role ?? "" };
+    }
 
     private async Task<List<BotRow>> BotsAsync(CancellationToken ct) =>
         await (from b in db.BotProfiles.AsNoTracking()
@@ -96,7 +103,7 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
         var row = await db.PhraseTemplates.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
         if (row is null) return null;
         var bots = await BotsAsync(ct);
-        var speaker = SelectedSpeaker(bots, botId)
+        var speaker = await SelectedSpeakerAsync(bots, botId, ct)
                       ?? bots.Where(b => SpokenStyle.MannerOf(b.Id).ToString() == row.Manner).OrderBy(_ => Random.Shared.Next()).FirstOrDefault()
                       ?? bots.OrderBy(_ => Random.Shared.Next()).FirstOrDefault();
         var tags = await tagStore.LoadAsync(ct);
@@ -114,7 +121,7 @@ public sealed class PhraseLearner(GhostLettersDbContext db, CardTagStore tagStor
         text = text.Trim();
         if (text.Length is 0 or > SpeechText.MaxLength) throw GhostLetters.Application.AppException.Validation($"Текст — до {SpeechText.MaxLength} символов.");
         var bots = await BotsAsync(ct);
-        var speaker = SelectedSpeaker(bots, botId) ?? bots.OrderBy(_ => Random.Shared.Next()).FirstOrDefault();
+        var speaker = await SelectedSpeakerAsync(bots, botId, ct) ?? bots.OrderBy(_ => Random.Shared.Next()).FirstOrDefault();
         return await SpeakAsync(text, [], speaker, ct);
     }
 

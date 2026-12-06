@@ -5,6 +5,7 @@ import '../../core/api.dart';
 import '../../core/config.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import 'bot_voice_picker.dart';
 
 final _profiles = FutureProvider.autoDispose<List<SummonedProfile>>((ref) => ref.watch(apiProvider).summonedProfiles());
 
@@ -55,6 +56,8 @@ class _EditorState extends ConsumerState<_Editor> {
   late final _lore = TextEditingController(text: widget.profile.lore);
   late final _character = TextEditingController(text: widget.profile.character);
   late final _prompt = TextEditingController(text: widget.profile.prompt);
+  late String _voice = widget.profile.voice;
+  late String _voiceRole = widget.profile.voiceRole;
   final _form = GlobalKey<FormState>();
   bool _busy = false;
 
@@ -70,7 +73,8 @@ class _EditorState extends ConsumerState<_Editor> {
     if (_busy || !_form.currentState!.validate()) return;
     setState(() => _busy = true);
     final saved = await runAction(context, () => ref.read(apiProvider).saveSummonedProfile(widget.profile.id,
-        lore: _lore.text.trim(), character: _character.text.trim(), prompt: _prompt.text.trim()));
+        lore: _lore.text.trim(), character: _character.text.trim(), prompt: _prompt.text.trim(),
+        voice: _voice.isEmpty ? null : _voice, voiceRole: _voiceRole));
     if (!mounted) return;
     if (saved != null) {
       Navigator.pop(context, true);
@@ -88,9 +92,14 @@ class _EditorState extends ConsumerState<_Editor> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.profile.name)),
+    appBar: AppBar(title: Text(widget.profile.name), actions: [
+      TextButton(onPressed: _busy ? null : _save, child: const Text('Сохранить')),
+    ]),
     body: Form(key: _form, child: ListView(padding: pageInsets(context), children: [
       Center(child: SizedBox(width: 210, height: 258, child: _Portrait(profile: widget.profile))),
+      const SizedBox(height: 18),
+      IgnorePointer(ignoring: _busy, child: BotVoicePicker(voice: _voice, role: _voiceRole, summonedId: widget.profile.id,
+        onChanged: (voice, role) => setState(() { _voice = voice; _voiceRole = role; }))),
       const SizedBox(height: 18),
       for (final section in widget.profile.dossier)
         switch (section.editField) {
@@ -111,8 +120,6 @@ class _EditorState extends ConsumerState<_Editor> {
       ExpansionTile(title: const Text('Полный сохранённый промпт'), children: [
         Padding(padding: const EdgeInsets.all(12), child: SelectableText(widget.profile.systemPrompt)),
       ]),
-      const SizedBox(height: 12),
-      FilledButton(onPressed: _busy ? null : _save, child: const Text('Сохранить')),
     ])),
   );
 }

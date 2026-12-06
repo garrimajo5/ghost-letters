@@ -61,7 +61,7 @@ public sealed class SpeechKit
         IReadOnlyCollection<string> cardNames, CancellationToken ct, SpeechMood? mood = null, bool fitToTurn = false, bool keepWhole = false)
     {
         var character = SummonedBot.Find(botId);
-        var (voice, role) = character is null ? BotVoices.For(botId, savedVoice, savedRole) : (character.Voice, character.VoiceRole);
+        var (voice, role) = character is null ? BotVoices.For(botId, savedVoice, savedRole) : character.ResolveVoice(savedVoice, savedRole);
         if (character is null)
             role = SpeechProsody.RoleFor(voice, role, mood is { } m ? SpeechProsody.MoodOf(m) : SpeechProsody.MoodOf(words));
         var speed = SpeechProsody.SpeedOf(SpokenStyle.MannerOf(botId));
