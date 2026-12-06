@@ -107,6 +107,15 @@ public static partial class BotPlayer
                 return target is not null && NameOf(target.Id) is { } framed ? Accused($" Подозреваю, что {framed} из чёрных.", framed, .6) : "";
             }
 
+            var challenge = ChallengedClue();
+            if (challenge is not null)
+            {
+                var authors = string.Join(", ", challenge.Value.Authors.Select(id => BotNames.Bare(NameOf(id) ?? "игрок")));
+                var reason = $"{OutshoneHint(challenge.Value.Round, challenge.Value.Hint)} указывает на «{tags.NameOf(challenge.Value.Card) ?? CardName(challenge.Value.Card)}» ({CardName(challenge.Value.Card)}). " +
+                    $"Против этой карты высказались: {authors}. Подозреваю, что так могли уводить от улики.";
+                return Accused("\n" + reason, authors, .6, reason);
+            }
+
             if (BotTuning.Current is { RoleModel: true, RoleModelSpeech: true })
             {
                 // Модель игроков: говорю, когда уверен, что игрок чёрный, и называю главную причину.
@@ -306,6 +315,21 @@ public static partial class BotPlayer
                 .Where(h => HintWeight(h.Id, card) > (Classic ? .01 : RevealFallback)).OrderByDescending(h => HintWeight(h.Id, card)).Take(2).ToList();
             if (exclude) linked.Clear();
             var links = linked.Select(h => $"{BotDiscussion.HintRef(h.Round, h.Number)} → {Where(target, column)}: {Connection(h.Id, card)}.").ToList();
+            if (!Classic && !exclude && !KillerTeam && Theory() is { } theory)
+            {
+                // Voice the current batch in the context of the whole solution. Unexplained
+                // letters stay uncertain; a link is spoken only for a card this bot would choose.
+                foreach (var e in theory.Explanations.Where(e => e.Round == view.Round && e.Card is not null &&
+                             linked.All(h => h.Id != e.Hint)))
+                {
+                    var (r, c) = Position(e.Card!);
+                    if (r < 0 || BestColumn(r, null) != c) continue;
+                    var hintRef = OutshoneHint(e.Round, e.Hint);
+                    var reason = Connection(e.Hint, e.Card!);
+                    links.Add($"{hintRef} → {Where(r, c)}: {reason}.");
+                    thoughts.Add(new Thought(ThoughtKind.Link, Where(r, c), Why: reason, Hint: hintRef));
+                }
+            }
             thoughts.AddRange(linked.Select(h => new Thought(ThoughtKind.Link, Where(target, column), Why: Connection(h.Id, card), Hint: BotDiscussion.HintRef(h.Round, h.Number))));
             if (links.Count > 0) opinion += "\n" + string.Join("\n", links);
             else if (!exclude)

@@ -17,6 +17,17 @@ namespace GhostLetters.Api.Tests;
 public sealed class SummonedBotTests(PostgresFixture postgres)
 {
     [Fact]
+    public void DiscussionCarriesIndependentCurrentCluesAndThePublicObjectionIntoOneTurn()
+    {
+        var draft = "Подсказка р.2 №1 → способ 1: автомобили.\nПодсказка р.2 №2 → место 1: звук.\n" +
+            "За способ 1 говорит Подсказка р.2 №1. Против этой карты высказались: Вея, Вельсар.";
+        var focus = SummonedSpeech.DiscussionFocus(draft, [new(Category.Method, ["jack"]), new(Category.Place, ["tape"])],
+            [new(2, ["clamp", "recorder"])], 2, 3);
+        focus.Cards.Select(c => c.Id).Should().BeEquivalentTo("jack","tape","clamp","recorder");
+        focus.Line.Should().Contain("Вея, Вельсар");
+    }
+
+    [Fact]
     public void DiscussionResolvesTheOpenedLetterSeparatelyFromTheProposedFieldCard()
     {
         var draft = "Моя версия:\n• мотив 1 — Зацепка: светить.\n• способ 2 — Подсказка р.2 №2: медицина.";

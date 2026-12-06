@@ -2053,7 +2053,7 @@ class _Typing extends ChangeNotifier {
   int shown = 0;
   final revealed = <int>{};
   final _mentionAt = <int, int>{};
-  final _textCues = <({int start, String target})>[];
+  final _textCues = <({int start, String target, int? time})>[];
   String? focus;
   bool _withAudio = false;
   /// Начало названия карты → его конец (в буквах): картинку печать вставляет сразу, целиком.
@@ -2061,7 +2061,7 @@ class _Typing extends ChangeNotifier {
   final _queue = <ChatMessage>[];
   final _seen = <String>{};
   Timer? _timer;
-  int _cue = 0, _hold = 0, _pause = 0;
+  int _hold = 0, _pause = 0;
   /// До каких пор звучит голос текущей реплики: следующая не начинается и не обрывает его на полуслове.
   DateTime? _voiceUntil;
 
@@ -2149,7 +2149,7 @@ class _Typing extends ChangeNotifier {
     for (final cue in m.cues) {
       if (cue.offset < 0 || cue.offset >= body.length) continue;
       final start = (prefixOf(screen, m) + body.substring(0, cue.offset)).characters.length;
-      _textCues.add((start: start, target: cue.target));
+      _textCues.add((start: start, target: cue.target, time: cue.atMs));
       final i = m.cardIds.indexOf(cue.target);
       if (i >= 0) _mentionAt.putIfAbsent(i, () => start);
     }
@@ -2180,7 +2180,6 @@ class _Typing extends ChangeNotifier {
       return;
     }
     shown = prefixOf(screen, m).characters.length.clamp(0, _letters.length);
-    _cue = 0;
     _hold = 0;
     // Пауза «печатает…» — от длины реплики: 0,6–2 с.
     _pause = (15 + _letters.length ~/ 12).clamp(15, 50);
@@ -2207,25 +2206,40 @@ class _Typing extends ChangeNotifier {
     _timer?.cancel();
     _voiceWaiting = null;
     _pause = 0;
-    final letters = (_letters.length - shown).clamp(1, 100000);
-    final step = Duration(milliseconds: ((m.durationMs ?? 0) / letters).round().clamp(20, 120));
-    _voiceUntil = DateTime.now().add(Duration(milliseconds: (m.durationMs ?? 0) + 300));
-    _withAudio = m.cues.any((c) => c.atMs != null);
+    final duration = m.durationMs ?? 0;
+    final start = shown;
     final voice = screen.ref.read(voiceProvider);
-    unawaited(voice.play(m.mediaId!, onPosition: (pos) {
+    _withAudio = duration > 0;
+    // Allow time to fetch the clip. Playback position drives both the words and
+    // the pointer, even when playback begins late.
+    _voiceUntil = DateTime.now().add(Duration(milliseconds: duration + 5000));
+    void released() {
+      if (_disposed || current != m) return;
+      _withAudio = false;
+      _voiceUntil = null;
+    }
+    unawaited(voice.play(m.mediaId!, onComplete: released, onPosition: (pos) {
       if (_disposed || current != m || !_withAudio) return;
-      final cue = m.cues.where((c) => c.atMs != null && c.atMs! <= pos.inMilliseconds).lastOrNull;
-      if (cue == null || focus == cue.target) return;
-      focus = cue.target;
-      final index = m.cardIds.indexOf(cue.target);
-      if (index >= 0) revealed.add(index);
-      _notify();
-    }).then((_) {
-      if (!_disposed && current == m) _voiceUntil = DateTime.now().add(Duration(milliseconds: m.durationMs ?? 0));
-    }).catchError((Object _) {
-      if (!_disposed && current == m) _withAudio = false;
-    }));
-    _timer = Timer.periodic(step, (_) => _step());
+      final elapsed = pos.inMilliseconds;
+      final past = _textCues.where((c) => c.time != null && c.time! <= elapsed).toList();
+      final next = _textCues.where((c) => c.time != null && c.time! > elapsed).firstOrNull;
+      final last = past.lastOrNull;
+      final from = last == null ? start : (last.start + 1).clamp(start, _letters.length);
+      final until = next?.start ?? _textCues.where((c) => c.time == null && c.start > from).firstOrNull?.start ?? _letters.length;
+      final span = (next?.time ?? duration) - (last?.time ?? 0);
+      final fraction = span <= 0 ? 1.0 : ((elapsed - (last?.time ?? 0)) / span).clamp(0.0, 1.0);
+      final cursor = (from + (until - from) * fraction).floor().clamp(shown, _letters.length);
+      shown = (_jumps[cursor] ?? cursor).clamp(shown, _letters.length);
+      final before = revealed.length;
+      for (final cue in past) {
+        final index = m.cardIds.indexOf(cue.target);
+        if (index >= 0) revealed.add(index);
+      }
+      final changed = focus != last?.target || before != revealed.length;
+      focus = last?.target;
+      changed ? _notify() : _tick();
+    }).catchError((Object _) { released(); }));
+    _timer = Timer.periodic(tick, (_) => _step());
     _notify();
   }
 
@@ -2253,6 +2267,10 @@ class _Typing extends ChangeNotifier {
       }
       return;
     }
+    if (_withAudio) {
+      if (_voiceUntil != null && DateTime.now().isBefore(_voiceUntil!)) return;
+      _withAudio = false;
+    }
     if (shown < _letters.length) {
       shown = _jumps[shown] ?? shown + 1;
       if (shown % 5 == 0 && _letters[shown - 1].trim().isNotEmpty) screen.ref.read(soundProvider).play(Sfx.typing);
@@ -2266,14 +2284,10 @@ class _Typing extends ChangeNotifier {
       revealed.length != before || focus != oldFocus ? _notify() : _tick();
       return;
     }
-    // Текст допечатан: оставшиеся карты — по одной, как будто игрок показывает их пальцем.
-    final rest = List.generate(m.cardIds.length, (i) => i).where((i) => !revealed.contains(i)).toList();
-    if (rest.isNotEmpty) {
-      if (_cue++ % 15 == 0) {
-        revealed.add(rest.first);
-        _notify();
-      }
-      return;
+    // Attachments without a spoken mention belong to the finished report.
+    if (revealed.length < m.cardIds.length) {
+      revealed.addAll(List.generate(m.cardIds.length, (i) => i));
+      _notify();
     }
     // Пауза на чтение, затем следующая реплика.
     final voice = _voiceUntil;

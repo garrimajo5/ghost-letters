@@ -12,6 +12,49 @@ public static partial class SpeechCues
     [GeneratedRegex(@"\{(?:(мотив|место|способ|тайна|игрок) ([1-9][0-9]?)|подсказка (\d{1,2}) ([1-9][0-9]?))\}", RegexOptions.IgnoreCase)]
     private static partial Regex Code();
 
+    [GeneratedRegex(@"[\p{L}\p{N}]+")]
+    private static partial Regex Words();
+
+    // Normalization can expand a number into several spoken words. Align actual
+    // words in order; an unmatched token must not shift all subsequent card cues.
+    public static Dictionary<int, int> Timings(string spoken, IReadOnlyList<SpeechWord> audio)
+    {
+        static string Normal(string word) => word.ToLowerInvariant().Replace('ё', 'е');
+        var tokens = Words().Matches(spoken).ToArray();
+        var result = new Dictionary<int, int>();
+        var next = 0;
+        foreach (var word in audio)
+        {
+            var match = Array.FindIndex(tokens, next, Math.Min(5, tokens.Length - next),
+                t => Normal(t.Value) == Normal(word.Word.Trim()));
+            if (match < 0) continue;
+            result[tokens[match].Index] = word.StartMs;
+            next = match + 1;
+        }
+        return result;
+    }
+
+    private static string NamePattern(string name)
+    {
+        string Inflect(Match m)
+        {
+            var word = m.Value.ToLowerInvariant();
+            if (word.Length < 3 || !word.All(c => c is >= 'а' and <= 'я' or 'ё')) return Regex.Escape(m.Value);
+            var (stem, endings) = word switch
+            {
+                _ when word.EndsWith("ый") || word.EndsWith("ой") => (word[..^2], "(?:ый|ой|ого|ому|ым|ом)"),
+                _ when word.EndsWith("ая") => (word[..^2], "(?:ая|ую|ой|ою)"),
+                _ when word.EndsWith('а') => (word[..^1], "(?:а|у|е|ы|и|ой|ою)"),
+                _ when word.EndsWith('я') => (word[..^1], "(?:я|ю|е|и|ей)"),
+                _ when word.EndsWith('ь') => (word[..^1], "(?:ь|и|ью|я|ю|ем|е)"),
+                _ when !"еиоуыэю".Contains(word[^1]) => (word, "(?:а|у|е|ом|ы|и)?"),
+                _ => (word, ""),
+            };
+            return Regex.Escape(stem).Replace("ё", "[её]") + endings;
+        }
+        return Words().Replace(Regex.Escape(name.ToLowerInvariant()), Inflect);
+    }
+
     public static string Plain(string text) => Code().Replace(text, "");
 
     internal static bool MatchesHints(string text, IReadOnlyList<HintGroupView> hints, IReadOnlySet<string> allowed) =>
@@ -59,9 +102,9 @@ public static partial class SpeechCues
             Find(Regex.Escape(name), id.ToString(), true);
         var visible = state.Board.SelectMany(r => r.Cards).Concat(state.Hints.SelectMany(h => h.Cards)).Concat(attached).Distinct();
         foreach (var group in visible.SelectMany(id => tags.NamesOf(id).Select(name => (id, name)))
-                     .Where(x => x.name.Length >= 3).GroupBy(x => x.name, StringComparer.OrdinalIgnoreCase)
-                     .Where(g => g.Select(x => x.id).Distinct().Count() == 1).OrderByDescending(g => g.Key.Length))
-            Find(Regex.Escape(group.Key), group.First().id);
+                     .Where(x => x.name.Length >= 3).GroupBy(x => NamePattern(x.name), StringComparer.OrdinalIgnoreCase)
+                     .Where(g => g.Select(x => x.id).Distinct().Count() == 1).OrderByDescending(g => g.Max(x => x.name.Length)))
+            Find(group.Key, group.First().id);
         return (text, cues.Where(c => c.Offset < words.Length).OrderBy(c => c.Offset).ToList());
     }
 }

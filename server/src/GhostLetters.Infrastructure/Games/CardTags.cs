@@ -572,6 +572,7 @@ public sealed class CardTags
         ["shape-container"] = "ёмкость с внутренним пространством",
         ["shape-cross"] = "крестообразная форма",
         ["shape-cylinder"] = "цилиндр",
+        ["shape-disc"] = "круглый плоский диск",
         ["shape-flat"] = "плоская пластина",
         ["shape-handle-plus-head"] = "рукоять и расширенная рабочая часть",
         ["shape-heart"] = "форма сердца",
@@ -716,6 +717,16 @@ public sealed class CardTags
         {
             overlap = Math.Max(overlap, .70);
             meaning = Math.Max(meaning, .70);
+        }
+        // A named object can also be the usual object of another card's action
+        // (a tin and its opener). Broad contextual tags do not establish this relation.
+        if (_graded.Contains(a) && _graded.Contains(b))
+        {
+            double NamedObject(string subject, string related) =>
+                _meanings[subject].FirstOrDefault() is { Weight: 1 } main && Of(related).Contains(main.Tag)
+                    ? Salience(related, main.Tag, secondary) : 0;
+            var named = Math.Max(NamedObject(a, b), NamedObject(b, a));
+            meaning = Math.Max(meaning, .76 * named * named);
         }
         var material = AccentMaterials(a).Intersect(AccentMaterials(b)).Any() ? 1 : 0;
         var sum = Math.Max(0, attention.Meaning) + Math.Max(0, attention.Shape) + Math.Max(0, attention.Color);

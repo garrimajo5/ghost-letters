@@ -226,19 +226,45 @@ public static partial class BotPlayer
         /// Сколько раз игрок отверг карту («проверял — исчезла» или «исключаю»), на которую затем ясно указала
         /// подсказка Призрака: она — лучшее совпадение подсказки. Так выдают себя чёрные, отметающие истину.
         /// </summary>
+        private IEnumerable<ChatOpinion> PublicCuts() =>
+            mind!.Opinions.Where(o => o.Public && o.Author != me.Id && !view.Players.Any(p => p.Id == o.Author && p.IsGhost))
+                .Where(o => !o.IsCheck || o.SourceCard is { } source &&
+                    ReportedMisses().Any(m => m.Author == o.Author && m.Card == source && (o.Round is null || m.Round == o.Round)))
+                .GroupBy(o => (o.Author, o.CardId))
+                .Select(g => g.OrderBy(o => o.Round).Last())
+                .Where(o => o.Strength < 0 || o.IsCheck);
+
+        // Independent, observable evidence: an exclusive public clue and a small set
+        // of players still rejecting its target. A later endorsement retracts a cut.
+        private (string Card, string Hint, int Round, Guid[] Authors)? ChallengedClue()
+        {
+            foreach (var group in PublicCuts().GroupBy(o => o.CardId).OrderByDescending(g => g.Count()))
+            {
+                var authors = group.Select(o => o.Author).Distinct().ToArray();
+                if (authors.Length > BlackCount() || Position(group.Key).Row < 0) continue;
+                var best = view.Hints.SelectMany(h => h.Cards.Select(id => (id, h.Round,
+                    lead: Sim(id, group.Key) - TopOtherThan(id, group.Key))))
+                    .OrderByDescending(h => h.lead).FirstOrDefault();
+                if (group.All(o => !o.IsCheck || o.Round >= best.Round) && best.lead > .10 && HintWeight(best.id, group.Key) > .25)
+                    return (group.Key, best.id, best.Round, authors);
+            }
+            return null;
+        }
+
         private double LiedChecks(Guid id)
         {
             if (Classic || mind is null) return 0;
             if (_lies.TryGetValue(id, out var cached)) return cached;
-            var shown = view.Hints.SelectMany(h => h.Cards).ToList();
             var sum = 0.0;
-            foreach (var o in mind.Opinions.Where(o => o.Author == id))
+            foreach (var o in PublicCuts().Where(o => o.Author == id))
             {
-                var rejected = !o.IsCheck && o.Strength < 0 ||
-                    (!BotTuning.Current.ClaimLogicBlack && o.IsCheck && o.SourceCard is { } src && !shown.Contains(src) && !view.Board.Any(r => r.Cards.Contains(src)));
-                if (!rejected) continue;
+                // An actually plausible missed letter already contributes in ClaimLogic.
+                // Its author's stated target still matters when the letter scarcely supports it.
+                if (BotTuning.Current.ClaimLogicBlack && o.IsCheck && (o.Round is null || o.SourceCard is { } src &&
+                    VanishWeight(src, o.CardId) >= BotTuning.Current.VanishBar)) continue;
                 // Подсказка указывает именно на эту карту: она — единственное явное лучшее совпадение, а не одна из равных.
-                var matches = shown.Where(h => h != o.SourceCard && Rank(h, o.CardId) == 0)
+                var matches = view.Hints.Where(h => !o.IsCheck || h.Round <= o.Round).SelectMany(h => h.Cards)
+                    .Where(h => h != o.SourceCard && Rank(h, o.CardId) == 0)
                     .Select(h => (Weight: HintWeight(h, o.CardId), Lead: Sim(h, o.CardId) - TopOtherThan(h, o.CardId)))
                     .Where(x => x.Lead > .1).Select(x => x.Weight).OrderDescending().ToArray();
                 var support = matches.Sum();
@@ -721,16 +747,21 @@ public static partial class BotPlayer
         public double Evidence(string card)
         {
             if (_evidence.TryGetValue(card, out var score)) return score;
-            var value = BaseEvidence(card) - NegativeWeight * OthersVanished(card);
+            var value = BaseEvidence(card);
+            var reportedPenalty = NegativeWeight * OthersVanished(card);
             // Пока считается модель игроков, логика ещё не готова — не запоминаем промежуточное.
-            if (LogicOn && (_computingBlack || _inLogic)) return value;
+            if (LogicOn && (_computingBlack || _inLogic)) return value - reportedPenalty;
             // Логика заявлений — поправкой к прежнему учёту чужих писем: кто из говоривших мог быть честным.
             // (Как замена прежнему учёту она проигрывала в сериях: 41→35 % побед за 6 игроков.)
             if (LogicOn && BotTuning.Current.ClaimLogicWeight > 0 && Logic() is { } logic)
             {
+                // These are the same reports the role model has just evaluated. When the
+                // clue-only posterior already singles out this card, defer to its trust-weighted update.
+                reportedPenalty *= 1 - logic.Prior.GetValueOrDefault(card);
                 var shift = Math.Log(Math.Max(1e-4, logic.Truth.GetValueOrDefault(card)) / Math.Max(1e-4, logic.Prior.GetValueOrDefault(card, 1)));
                 value += BotTuning.Current.ClaimLogicWeight * Math.Clamp(shift, -6, 3) / Beta;
             }
+            value -= reportedPenalty;
             // Пока строится общая теория, нужны улики без неё — не запоминаем.
             if (_inTheory) return value;
             // Общая теория: все подсказки вместе, каждая должна объясняться истиной хоть одного ряда (BotPlayer.Theory).

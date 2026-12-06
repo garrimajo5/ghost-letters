@@ -12,6 +12,7 @@ import 'package:ghost_letters/core/card_catalog.dart';
 import 'package:ghost_letters/core/realtime.dart';
 import 'package:ghost_letters/core/session.dart';
 import 'package:ghost_letters/core/sound.dart';
+import 'package:ghost_letters/core/voice.dart';
 import 'package:ghost_letters/features/game/game_screen.dart';
 import 'package:ghost_letters/features/profile/avatar_crop.dart';
 import 'package:ghost_letters/models/models.dart';
@@ -440,7 +441,7 @@ class TestApp {
   FakeRealtime get realtime => container.read(realtimeProvider) as FakeRealtime;
 
   /// [classicTable] — прежний стол (старые тесты завязаны на его раскладку); новый стол — false.
-  static Future<TestApp> create({User? user, bool classicTable = true, bool seance = false, bool bigBoard = false}) async {
+  static Future<TestApp> create({User? user, bool classicTable = true, bool seance = false, bool bigBoard = false, Voice Function(Api)? voice}) async {
     SharedPreferences.setMockInitialValues({
       if (classicTable) GameScreenState.classicKey: true,
       if (seance) GameScreenState.seanceKey: true,
@@ -454,6 +455,7 @@ class TestApp {
       prefsProvider.overrideWithValue(prefs),
       soundOutputProvider.overrideWith((ref) => FakeSoundOutput()),
       apiProvider.overrideWith(FakeApi.new),
+      if (voice != null) voiceProvider.overrideWith((ref) => voice(ref.read(apiProvider))),
       realtimeProvider.overrideWith(FakeRealtime.new),
       cardCatalogProvider.overrideWith((ref) async => testCatalog),
       avatarCropperProvider.overrideWithValue((context, bytes) async => bytes),

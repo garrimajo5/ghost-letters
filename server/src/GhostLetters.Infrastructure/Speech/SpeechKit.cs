@@ -8,7 +8,11 @@ using Microsoft.Extensions.Logging;
 namespace GhostLetters.Infrastructure.Speech;
 
 /// <summary>Озвученная реплика: MP3 и его длительность.</summary>
-public sealed record SpeechAudio(byte[] Mp3, int DurationMs, string? Spoken = null);
+public sealed record SpeechWord(string Word, int StartMs);
+public sealed record SpeechAudio(byte[] Mp3, int DurationMs, string? Spoken = null)
+{
+    public IReadOnlyList<SpeechWord> WordTimings { get; init; } = [];
+}
 
 /// <summary>
 /// Синтез речи Yandex SpeechKit (REST API v3, MP3). Ключ — Speech:ApiKey (API-ключ сервисного аккаунта с ролью
@@ -78,21 +82,26 @@ public sealed class SpeechKit
             using var audio = new MemoryStream();
             // Целиком, одним запросом: склеенные куски звучат рублено — у каждого своя интонация и паузы на стыке.
             // Длиннее 250 символов SpeechKit v3 синтезирует только в unsafeMode; не вышло — по кускам, как раньше.
-            var whole = await RequestAsync(text, voice, role, ct, unsafeMode: text.Length > SpeechText.ChunkLimit, speed: speed);
+            var timings = new List<SpeechWord>();
+            var whole = await RequestAsync(text, voice, role, ct, timings, 0, unsafeMode: text.Length > SpeechText.ChunkLimit, speed: speed);
             if (whole is { Length: > 0 }) audio.Write(whole);
             else if (text.Length <= SpeechText.ChunkLimit) return null;
             else
+            {
+                var chunkStart = 0;
                 foreach (var chunk in SpeechText.Chunks(text))
                 {
-                    var bytes = await RequestAsync(chunk, voice, role, ct, speed: speed);
+                    var bytes = await RequestAsync(chunk, voice, role, ct, timings, chunkStart, speed: speed);
                     if (bytes is null) return null;
                     audio.Write(bytes);
+                    chunkStart += Mp3.DurationMs(bytes);
                 }
+            }
 
             var mp3 = audio.ToArray();
             var duration = Mp3.DurationMs(mp3);
             if (duration <= 0) return null;
-            var result = new SpeechAudio(mp3, duration);
+            var result = new SpeechAudio(mp3, duration) { WordTimings = timings };
             if (cache.Count > 500) cache.Clear();
             cache[key] = result;
             return result;
@@ -152,7 +161,7 @@ public sealed class SpeechKit
         }
     }
 
-    private async Task<byte[]?> RequestAsync(string text, string voice, string? role, CancellationToken ct, bool unsafeMode = false, double speed = 1)
+    private async Task<byte[]?> RequestAsync(string text, string voice, string? role, CancellationToken ct, List<SpeechWord> timings, int chunkStart, bool unsafeMode = false, double speed = 1)
     {
         var hints = new List<object> { new { voice } };
         if (role is not null) hints.Add(new { role });
@@ -181,11 +190,11 @@ public sealed class SpeechKit
             return null;
         }
 
-        return ReadAudio(payload);
+        return ReadAudio(payload, timings, chunkStart);
     }
 
     /// <summary>Ответ — поток JSON-объектов {"result":{"audioChunk":{"data":"base64"}}}; склеиваем куски аудио.</summary>
-    public static byte[] ReadAudio(byte[] payload)
+    public static byte[] ReadAudio(byte[] payload, List<SpeechWord>? timings = null, int chunkStart = 0)
     {
         using var audio = new MemoryStream();
         foreach (var json in TopLevelObjects(payload))
@@ -193,6 +202,11 @@ public sealed class SpeechKit
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (root.TryGetProperty("result", out var result)) root = result;
+            if (timings is not null && root.TryGetProperty("wordTimings", out var words) && words.ValueKind == JsonValueKind.Array)
+                foreach (var w in words.EnumerateArray())
+                    if (w.TryGetProperty("word", out var word) && word.ValueKind == JsonValueKind.String &&
+                        w.TryGetProperty("startMs", out var ms) && int.TryParse(ms.ToString(), out var at) && at >= 0)
+                        timings.Add(new(word.GetString()!, chunkStart + at));
             if (root.TryGetProperty("audioChunk", out var chunk) && chunk.TryGetProperty("data", out var data))
                 audio.Write(data.GetBytesFromBase64());
         }

@@ -196,12 +196,27 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
             reason = support?.Why, probability = Math.Round(focus.Belief, 2), suspects = thought.Suspects };
         var draft = (support is null ? $"Я пока только предполагаю: {table.chosen}." :
             $"Письмо «{table.openedLetter}» подсказывает «{table.chosen}»: {table.reason}.") + "\n" + string.Join(", ", version);
+        var current = request.Hints.Where(h => h.Cards.Count > 0).MaxBy(h => h.Round);
+        var links = thought.Explanations.Where(e => e.Round == current?.Round && e.Card is not null &&
+            thought.Rows.Any(r => r.Cards[r.Vote].Card == e.Card)).ToList();
+        string[] visible = support is null ? [focus.Card] : [focus.Card, support.Hint];
+        SummonedSpeech.Focus? plannedFocus = null;
+        if (links.Count > 1)
+        {
+            var reading = tags.AtBoard(Board(request.Board), bot.Traits);
+            draft = string.Join("\n", links.Select(e => $"Письмо «{lab.Names[e.Hint]}» подсказывает «{lab.Names[e.Card!]}»: {reading.Explain(e.Hint, e.Card!)}."));
+            var refs = links.SelectMany(e => new SummonedSpeech.ReferencedCard[] {
+                new(e.Hint, lab.Names[e.Hint], e.Round), new(e.Card!, lab.Names[e.Card!], null)
+            }).DistinctBy(c => c.Id).ToArray();
+            plannedFocus = new(draft, refs);
+            visible = refs.Select(c => c.Id).ToArray();
+        }
         var discussion = request.Discussion ?? [];
         if (discussion.Count > 16 || discussion.Any(s => s is null || string.IsNullOrWhiteSpace(s.From) || s.From.Length > 80 ||
                 string.IsNullOrWhiteSpace(s.Text) || s.Text.Length > 600))
             throw AppException.Validation("Для пробы можно передать до 16 реплик по 600 символов с именами авторов.");
         var (words, result) = await session.PreviewAsync(bot, table, tags,
-            support is null ? [focus.Card] : [focus.Card, support.Hint], draft, discussion, ct);
+            visible, draft, discussion, ct, plannedFocus);
         return new(bot.Name, version, words?.Split(SummonedSpeech.ReportSeparator, 2)[0], result.Provider, result.Outcome);
     }
 

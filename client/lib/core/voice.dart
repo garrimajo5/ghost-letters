@@ -86,7 +86,7 @@ class Voice {
     }
   }
 
-  Future<void> play(String mediaId, {void Function(Duration)? onPosition}) async {
+  Future<void> play(String mediaId, {void Function(Duration)? onPosition, void Function()? onComplete}) async {
     final generation = ++_playGeneration;
     late Source source;
     try {
@@ -109,11 +109,13 @@ class Voice {
       if (generation == _playGeneration) {
         _sound?.playingVoice(false);
         _playing.add(null);
+        onComplete?.call();
       }
     }, onError: (Object error, StackTrace stack) {
       if (generation == _playGeneration) {
         _sound?.playingVoice(false);
         _playing.add(null);
+        onComplete?.call();
       }
     });
     try {
