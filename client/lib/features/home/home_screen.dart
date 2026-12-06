@@ -123,18 +123,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       context.push('/rules');
                     } else if (v == 'history') {
                       context.push('/history');
-                    } else if (v == 'sandbox') {
-                      context.push('/admin/sandbox');
+                    } else if (v == 'admin') {
+                      context.push('/admin');
                     } else if (v == 'lab') {
                       context.push('/admin/lab');
                     } else if (v == 'review') {
                       context.push('/lab/replay');
-                    } else if (v == 'bots') {
-                      context.push('/admin/bots');
-                    } else if (v == 'phrases') {
-                      context.push('/admin/phrases');
-                    } else if (v == 'cards') {
-                      context.push('/admin/cards');
                     } else if (v == 'leaderboard') {
                       context.push('/leaderboard');
                     } else if (v == 'profile') {
@@ -159,12 +153,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   },
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'presets', child: Text('Мои пресеты настроек')),
-                    if (isAdmin) const PopupMenuItem(value: 'sandbox', child: Text('Песочница ботов')),
-                    if (rights?.lab == true) const PopupMenuItem(value: 'lab', child: Text('Лаборатория мыслей')),
-                    const PopupMenuItem(value: 'review', child: Text('Разбор партии по коду')),
-                    if (isAdmin) const PopupMenuItem(value: 'bots', child: Text('Боты (кабинет)')),
-                    if (isAdmin) const PopupMenuItem(value: 'phrases', child: Text('Фразы ботов (кабинет)')),
-                    if (isAdmin) const PopupMenuItem(value: 'cards', child: Text('Карточки (кабинет)')),
+                    if (isAdmin) const PopupMenuItem(value: 'admin', child: Text('Кабинет администратора')),
+                    if (!isAdmin && rights?.lab == true) const PopupMenuItem(value: 'lab', child: Text('Лаборатория мыслей')),
+                    if (!isAdmin) const PopupMenuItem(value: 'review', child: Text('Разбор партии по коду')),
                     const PopupMenuItem(value: 'history', child: Text('История партий')),
                     const PopupMenuItem(value: 'leaderboard', child: Text('Рейтинг игроков')),
                     const PopupMenuItem(value: 'rules', child: Text('Правила')),

@@ -28,9 +28,8 @@ public sealed class LobbyService(
 
     public async Task<LobbyDto> CreateAsync(Guid userId, CreateLobbyRequest request, CancellationToken ct)
     {
-        var settings = request.Settings ?? new LobbySettings();
+        var settings = AllowedMedia(request.Settings ?? new LobbySettings());
         settings.Validate();
-        if (settings.AiSpeech) RequireAiAdmin(userId);
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct) ?? throw AppException.NotFound("Игрок не найден.");
         var title = string.IsNullOrWhiteSpace(request.Title) ? $"Стол {user.Nickname}" : request.Title.Trim();
         if (title.Length > MaxTitleLength)
@@ -299,7 +298,7 @@ public sealed class LobbyService(
     {
         var lobby = await RequireHostAsync(lobbyId, hostId, ct);
         settings.Validate();
-        if (settings.AiSpeech != GameJson.Deserialize<LobbySettings>(lobby.Settings).AiSpeech) RequireAiAdmin(hostId);
+        settings = AllowedMedia(settings);
 
         if (lobby.Status == LobbyStatuses.InGame && lobby.CurrentGameId is { } gameId)
         {
@@ -311,7 +310,7 @@ public sealed class LobbyService(
                 Tempo = current.Tempo, TurnHours = current.TurnHours, Timers = current.Timers, Rounds = current.Rounds,
                 Discussion = current.Discussion,
                 RulesPreset = current.RulesPreset,
-                AiSpeech = current.AiSpeech,
+                AiSpeech = current.AiSpeech, BotVoice = current.BotVoice,
             };
             if (GameJson.Serialize(rulesOnly) != GameJson.Serialize(current))
             {
@@ -341,12 +340,11 @@ public sealed class LobbyService(
         return await PublishAsync(lobbyId, ct);
     }
 
-    /// <summary>Боты 2.0 (реплики пишет ИИ) включает и выключает только администратор.</summary>
-    private void RequireAiAdmin(Guid userId)
+    private LobbySettings AllowedMedia(LobbySettings settings) => settings with
     {
-        if (!services.GetRequiredService<Bots.BotAdminService>().IsAdmin(userId))
-            throw AppException.Forbidden("Боты 2.0 включает только администратор.");
-    }
+        AiSpeech = settings.AiSpeech && services.GetRequiredService<Speech.SpeechWriter>().Enabled,
+        BotVoice = settings.BotVoice && services.GetRequiredService<Speech.SpeechKit>().Enabled,
+    };
 
     /// <summary>Старт: только хост, все игроки готовы, состав ролей и колода подходят.</summary>
     public async Task<StartGameResponse> StartAsync(Guid lobbyId, Guid hostId, CancellationToken ct)

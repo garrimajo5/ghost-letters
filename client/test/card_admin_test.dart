@@ -28,7 +28,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.more_horiz).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Карточки (кабинет)'));
+      await tester.tap(find.text('Кабинет администратора'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Карточки'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Карточки'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const Key('admin-card-card-1')));
@@ -94,7 +98,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Карточки (кабинет)'));
+    await tester.tap(find.text('Кабинет администратора'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Карточки'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Карточки'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('card-select-card-1')));
@@ -131,6 +139,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    expect(find.text('Карточки (кабинет)'), findsNothing);
+    expect(find.text('Кабинет администратора'), findsNothing);
   });
 }

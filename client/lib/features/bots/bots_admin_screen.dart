@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'bot_relationships.dart';
 import 'summoned_admin_tab.dart';
+import 'learned_phrases.dart';
+import 'bot_ai_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api.dart';
@@ -73,38 +75,15 @@ BotSpectra withSpectrum(BotSpectra s, String key, double v) => switch (key) {
 
 /// Кабинет ботов: общий набор характеров (только для админа).
 class BotsAdminScreen extends ConsumerWidget {
-  const BotsAdminScreen({super.key});
+  const BotsAdminScreen({super.key, this.initial = 0});
+  final int initial;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return DefaultTabController(length: 2, child: Scaffold(
-      appBar: AppBar(title: const Text('БОТЫ'), actions: [
-        IconButton(icon: const Icon(Icons.settings_voice_outlined), tooltip: 'Модель реплик', onPressed: () async {
-          final api = ref.read(apiProvider);
-          final settings = await runAction(context, () async => (await api.get('/admin/bots/speech-provider')) as Json);
-          if (settings == null || !context.mounted) return;
-          final provider = await showDialog<String>(context: context, builder: (c) => SimpleDialog(
-            title: const Text('Модель реплик'), children: [
-              for (final (id, label, ready) in [if (settings['offReady'] == true) ('off', 'Без ИИ', 'offReady'), ('yandex', 'Яндекс', 'yandexReady'), ('openai', 'OpenAI · ${settings['openAiModel']}', 'openAiReady')])
-                ListTile(title: Text(label), enabled: settings[ready] == true,
-                  subtitle: id == 'off' ? const Text('Все боты используют игровые фразы. Озвучка настраивается отдельно.')
-                      : settings[ready] == true ? null : const Text('Нужен ключ на сервере'),
-                  trailing: settings['selected'] == id ? const Icon(Icons.check) : null,
-                  onTap: () => Navigator.pop(c, id)),
-            ],
-          ));
-          if (provider != null && context.mounted) {
-            await runAction(context, () => api.put('/admin/bots/speech-provider/$provider', {}));
-          }
-        }),
-        IconButton(
-          key: const Key('bot-phrases'),
-          tooltip: 'Фразы, выученные у людей',
-          icon: const Icon(Icons.record_voice_over_outlined),
-          onPressed: () => context.push('/admin/phrases'),
-        ),
-      ], bottom: const TabBar(tabs: [Tab(text: 'Обычные'), Tab(text: 'Призванные')])),
-      body: const TabBarView(children: [_OrdinaryTab(), SummonedAdminTab()]),
+    return DefaultTabController(length: 4, initialIndex: initial, child: Scaffold(
+      appBar: AppBar(toolbarHeight: 0, automaticallyImplyLeading: false, bottom: const TabBar(isScrollable: true, tabAlignment: TabAlignment.start,
+        tabs: [Tab(text: 'Обычные'), Tab(text: 'Призванные'), Tab(text: 'Фразы'), Tab(text: 'Настройки')])),
+      body: const TabBarView(children: [_OrdinaryTab(), SummonedAdminTab(), LearnedPhrasesScreen(), BotAiSettings()]),
     ));
   }
 }

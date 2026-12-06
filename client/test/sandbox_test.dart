@@ -53,7 +53,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.more_horiz).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Песочница ботов'));
+      await tester.tap(find.text('Кабинет администратора'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Песочница'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Песочница'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('sandbox-seed')), '123');
       await tester.ensureVisible(find.byKey(const Key('sandbox-run')));
@@ -97,9 +101,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Песочница ботов'));
+    await tester.tap(find.text('Кабинет администратора'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Песочница'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Песочница'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('sandbox-batch')));
+    await tester.scrollUntilVisible(find.byKey(const Key('sandbox-batch')), 240, scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('sandbox-batch')));
     await tester.pumpAndSettle();
@@ -127,10 +135,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Песочница ботов'));
+    await tester.tap(find.text('Кабинет администратора'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Песочница'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Песочница'));
     await tester.pumpAndSettle();
     final start = find.byKey(const Key('sandbox-trace'));
-    await tester.ensureVisible(start);
+    await tester.scrollUntilVisible(start, 240, scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
     await tester.tap(start);
     await tester.pumpAndSettle();
     expect(app.api.named('sandboxTrace').single.$2, ['full-game', 1000]);
@@ -147,6 +159,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    expect(find.text('Песочница ботов'), findsNothing);
+    expect(find.text('Кабинет администратора'), findsNothing);
   });
 }

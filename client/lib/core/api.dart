@@ -306,6 +306,10 @@ class Api {
     return AdminCardSet(j['code'] as String, j['title'] as String);
   }
 
+  Future<Json> botAiSettings() async => await get('/admin/bots/speech-provider') as Json;
+  Future<Json> saveBotAiSettings(Json settings) async => await put('/admin/bots/ai-settings', settings) as Json;
+  Future<Json> botCapabilities() async => await get('/bots/capabilities') as Json;
+
   Future<List<BotInfo>> adminBots() async =>
       ((await get('/admin/bots')) as List).map((e) => BotInfo.fromJson(Map<String, dynamic>.from(e as Map))).toList();
 

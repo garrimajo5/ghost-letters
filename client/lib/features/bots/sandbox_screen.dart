@@ -77,7 +77,8 @@ String sandboxCommand(Map c, String Function(Object?) name) => [
     ].join(' · ');
 
 class SandboxScreen extends ConsumerStatefulWidget {
-  const SandboxScreen({super.key});
+  const SandboxScreen({super.key, this.onLab});
+  final VoidCallback? onLab;
   @override
   ConsumerState<SandboxScreen> createState() => _SandboxScreenState();
 }
@@ -164,7 +165,7 @@ class _SandboxScreenState extends ConsumerState<SandboxScreen> {
         IconButton(
             key: const Key('sandbox-lab'),
             tooltip: 'Лаборатория мыслей: свои подсказки — что думают боты',
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BotLabScreen())),
+            onPressed: widget.onLab ?? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BotLabScreen())),
             icon: const Icon(Icons.psychology_outlined)),
         IconButton(
             tooltip: 'Обновить прогоны',
@@ -204,7 +205,7 @@ class _SandboxScreenState extends ConsumerState<SandboxScreen> {
             key: const Key('sandbox-ai'),
             contentPadding: EdgeInsets.zero,
             title: const Text('Боты 2.0: фразы ИИ'),
-            subtitle: const Text('Первые 12 реплик ещё раз словами ИИ-модели (YandexGPT) — рядом с шаблоном. Только для одиночного запуска.'),
+            subtitle: const Text('Первые 12 реплик ещё раз словами выбранной модели — рядом с шаблоном. Только для одиночного запуска.'),
             value: _ai,
             onChanged: _busy ? null : (v) => setState(() => _ai = v)),
         const SizedBox(height: 12),
