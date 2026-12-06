@@ -67,13 +67,14 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             learned = await phrases.ForAsync(manner, ct);
         }
 
+        var mediaSettings = await LobbyMediaAsync(state.Id, ct);
         string? summonedSource = null;
         // В чат — как написал бы человек: короче, своими словами, в манере бота и его роде; карты остаются ссылками.
         if (summoned is not null)
         {
             summonedSource = "game_line";
             // These exact lines also acknowledge game events (waiting and debrief).
-            if (request.Text != BotLetterTactics.WaitLine && request.Text?.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal) != true)
+            if (mediaSettings.AiSpeech && writer.Enabled && request.Text != BotLetterTactics.WaitLine && request.Text?.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal) != true)
             {
                 if (request.Text is { } draft) request = request with { Text = Speech.RussianGender.Speaker(draft, !male) };
                 var viewer = request.Channel == ChatChannels.KillerTeam ? botId : (Guid?)null;
@@ -100,7 +101,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             };
 
             // Боты 2.0 (включает админ): ту же мысль пишет ИИ-модель — по замыслу, характеру, адресату и тому, что звучало за столом.
-            if (writer.Enabled && await AiSpeechAsync(state.Id, ct))
+            if (writer.Enabled && mediaSettings.AiSpeech)
             {
                 var passport = await PassportAsync(state, botId, request.Text!, intent, persona, manner,
                     new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male), genders, earlier, ct);
@@ -132,7 +133,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             cues.RemoveAll(c => c.Offset >= visible.Length);
         }
         request = request with { Text = visible, Cues = cues };
-        var audio = speech.Enabled && state.Settings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
+        var audio = speech.Enabled && mediaSettings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
             ? await VoiceAsync(state, request with { Text = visible.Split(SummonedSpeech.ReportSeparator, 2)[0] },
                 voice, role, manner, intent?.Mood, ct) : null;
         if (audio?.Spoken is { Length: > 0 } spokenWords)
@@ -184,11 +185,11 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         return audio is null ? null : audio with { Spoken = spoken };
     }
 
-    /// <summary>Включены ли в партии Боты 2.0 (настройка лобби, её меняет только админ — и во время партии).</summary>
-    private async Task<bool> AiSpeechAsync(Guid gameId, CancellationToken ct)
+    /// <summary>Текущие настройки ведущего, включая изменения посреди партии.</summary>
+    internal async Task<LobbySettings> LobbyMediaAsync(Guid gameId, CancellationToken ct)
     {
         var json = await db.Games.AsNoTracking().Where(g => g.Id == gameId).Select(g => g.Settings).FirstOrDefaultAsync(ct);
-        return json is not null && GameJson.Deserialize<LobbySettings>(json).AiSpeech;
+        return json is null ? new LobbySettings() : GameJson.Deserialize<LobbySettings>(json);
     }
 
     /// <summary>
@@ -610,7 +611,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
 
         try
         {
-            var decision = SummonedBot.Find(botId) is { } summoned
+            var decision = SummonedBot.Find(botId) is { } summoned && writer.Enabled && (await LobbyMediaAsync(state.Id, ct)).AiSpeech
                 ? await sessions.ChooseAsync(summoned, view, tags, command, ct)
                 : new SummonedSession.Decision(command);
             await games.ExecuteAsync(state.Id, botId, Request(decision.Command, state.Version), ct, decision.Memory);

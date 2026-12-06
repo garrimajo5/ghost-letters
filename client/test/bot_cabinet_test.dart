@@ -27,13 +27,32 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('администратор отключает генерацию и озвучку в настройках ботов', (tester) async {
+    final app = await _start(tester, admin: true);
+    await tester.tap(find.byIcon(Icons.more_horiz).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Кабинет администратора'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Настройки'));
+    await tester.tap(find.text('Настройки'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Яндекс'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Без ИИ').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Разрешить озвучку ботов'));
+    await tester.tap(find.text('Сохранить настройки'));
+    await tester.pumpAndSettle();
+    expect(app.api.aiSettings['selected'], 'off');
+    expect(app.api.aiSettings['voiceAllowed'], false);
+  });
+
   testWidgets('не админ: пункта «Боты» в меню нет', (tester) async {
     await _start(tester, admin: false);
 
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    expect(find.text('Боты (кабинет)'), findsNothing);
-    expect(find.text('Фразы ботов (кабинет)'), findsNothing);
+    expect(find.text('Кабинет администратора'), findsNothing);
   });
 
   testWidgets('продвинутые: лор, характер и промпт сохраняются отдельно от обычных ботов', (tester) async {
@@ -49,7 +68,7 @@ void main() {
     })];
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Боты (кабинет)'));
+    await tester.tap(find.text('Кабинет администратора'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Призванные'));
     await tester.pumpAndSettle();
@@ -74,7 +93,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Боты (кабинет)'));
+    await tester.tap(find.text('Кабинет администратора'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('bot-presets')));
@@ -230,9 +249,16 @@ void main() {
 
   testWidgets('кабинет фраз: только админ; фразу можно сразу проиграть голосом бота той же манеры и запретить', (tester) async {
     final guest = await _start(tester, admin: true);
+    tester.view.physicalSize = const Size(1280, 1200);
+    tester.view.devicePixelRatio = 1;
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.more_horiz).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Фразы ботов (кабинет)'));
+    await tester.tap(find.text('Кабинет администратора'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Фразы'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Фразы'));
     await tester.pumpAndSettle();
     expect(find.text('Ну короче, {card} — это оно!'), findsOneWidget);
     expect(find.text('Кажется, {player} темнит'), findsOneWidget);
@@ -272,7 +298,7 @@ void main() {
     expect(find.text('В чате было бы: «Мотив два — оно.»'), findsOneWidget);
 
     // Статус пересказа — под заголовком; нажатие — что сделать, если выключен.
-    expect(find.text('YandexGPT: выключен'), findsOneWidget);
+    expect(find.text('Генерация выключена'), findsOneWidget);
     await tester.tap(find.byKey(const Key('rephrase-status')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('rephrase-details')), findsOneWidget);

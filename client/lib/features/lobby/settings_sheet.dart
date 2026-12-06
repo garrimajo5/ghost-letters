@@ -6,13 +6,11 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../game/game_state.dart';
 import 'presets_sheet.dart';
+import '../bots/bot_ai_settings.dart';
 
 /// Редактор настроек лобби. Во время партии меняются только раунды, режим обсуждения, темп и таймеры.
 class SettingsSheet extends ConsumerStatefulWidget {
-  const SettingsSheet({super.key, required this.initial, required this.inGame, this.players, this.personal = false, this.admin = false});
-
-  /// Администратор видит переключатель «Боты 2.0» (реплики ботов пишет ИИ).
-  final bool admin;
+  const SettingsSheet({super.key, required this.initial, required this.inGame, this.players, this.personal = false});
 
   final LobbySettings initial;
   final bool inGame;
@@ -22,12 +20,12 @@ class SettingsSheet extends ConsumerStatefulWidget {
   final int? players;
 
   static Future<LobbySettings?> show(BuildContext context, LobbySettings initial,
-          {bool inGame = false, int? players, bool personal = false, bool admin = false}) =>
+          {bool inGame = false, int? players, bool personal = false}) =>
       showModalBottomSheet<LobbySettings>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => SettingsSheet(initial: initial, inGame: inGame, players: players, personal: personal, admin: admin),
+        builder: (_) => SettingsSheet(initial: initial, inGame: inGame, players: players, personal: personal),
       );
 
   @override
@@ -75,6 +73,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final caps = ref.watch(botCapabilitiesProvider).asData?.value;
+    final allowVoice = caps?['voice'] == true;
+    final allowText = caps?['text'] == true;
     final roles = s.roles;
     final catalog = ref.watch(cardCatalogProvider).valueOrNull;
     return DraggableScrollableSheet(
@@ -117,17 +118,16 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           SwitchListTile(
             key: const Key('bot-voice'),
             title: const Text('Боты говорят голосом'),
-            subtitle: const Text('Реплики ботов озвучиваются их голосами; текст с картами остаётся в чате. Выключить звук у себя — в меню «Звук и музыка».'),
-            value: s.botVoice,
-            onChanged: _rulesLocked ? null : (v) => setState(() => s = s.copyWith(botVoice: v)),
+            subtitle: Text(allowVoice ? 'Озвучивать реплики в этой партии.' : 'Озвучка недоступна в настройках сервера.'),
+            value: allowVoice && s.botVoice,
+            onChanged: !allowVoice ? null : (v) => setState(() => s = s.copyWith(botVoice: v)),
           ),
-          if (widget.admin && !widget.personal)
             SwitchListTile(
               key: const Key('ai-speech'),
-              title: const Text('Боты 2.0: фразы пишет ИИ'),
-              subtitle: const Text('Реплики ботов пишет ИИ-модель по их замыслу, характеру и разговору за столом; не прошла проверку — бот говорит как обычно. Только для администратора, можно и во время партии.'),
-              value: s.aiSpeech,
-              onChanged: (v) => setState(() => s = s.copyWith(aiSpeech: v)),
+              title: const Text('ИИ пишет реплики ботов'),
+              subtitle: Text(allowText ? 'Для обычных ботов и Призванных в этой партии.' : 'Генерация недоступна в настройках сервера.'),
+              value: allowText && s.aiSpeech,
+              onChanged: !allowText ? null : (v) => setState(() => s = s.copyWith(aiSpeech: v)),
             ),
           SwitchListTile(
             title: const Text('Ряд «Тайна»'),

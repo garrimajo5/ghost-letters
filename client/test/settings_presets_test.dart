@@ -1,3 +1,4 @@
+import 'package:ghost_letters/features/bots/bot_ai_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -147,9 +148,13 @@ void main() {
 
   testWidgets('во время партии применять пресеты нельзя', (tester) async {
     await tester.pumpWidget(ProviderScope(
-      overrides: [cardCatalogProvider.overrideWith((ref) async => TestApp.testCatalog)],
+      overrides: [cardCatalogProvider.overrideWith((ref) async => TestApp.testCatalog),
+        botCapabilitiesProvider.overrideWith((ref) async => {'text': false, 'voice': false})],
       child: const MaterialApp(home: Scaffold(body: SettingsSheet(initial: LobbySettings(), inGame: true))),
     ));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('bot-voice'))).onChanged, isNull);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('ai-speech'))).onChanged, isNull);
     expect(find.byKey(const Key('settings-presets')), findsNothing);
   });
 }

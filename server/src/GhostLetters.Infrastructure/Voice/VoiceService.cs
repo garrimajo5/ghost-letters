@@ -149,7 +149,7 @@ public sealed class VoiceService(GhostLettersDbContext db, GameService games, Vo
 
         var tags = await tagStore.LoadAsync(ct);
         var verdict = CardNaming.Check(pending.Phrase, request.CardId, onTable, tags);
-        if (verdict == CardNaming.Verdict.Unverified)
+        if (verdict == CardNaming.Verdict.Unverified && writer.Enabled && (await bots.LobbyMediaAsync(gameId, ct)).AiSpeech)
         {
             var annotation = tags.AnnotationOf(request.CardId);
             var features = annotation.Meanings.Select(m => m.Label).Concat(annotation.Details.Select(d => d.Label)).ToList();

@@ -337,7 +337,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         var random = await guest.PostAsync($"/api/v1/lobbies/{guestLobby.Id("id")}/bots", null);
         random.GetProperty("members").EnumerateArray().Should().NotContain(m => SummonedBot.Find(m.Id("userId")) != null);
 
-        var lobby = await admin.PostAsync("/api/v1/lobbies", new { settings = new LobbySettings { Rounds = 1, GhostUserId = admin.Id } });
+        var lobby = await admin.PostAsync("/api/v1/lobbies", new { settings = new LobbySettings { AiSpeech = true, Rounds = 1, GhostUserId = admin.Id } });
         var lobbyId = lobby.Id("id");
         foreach (var id in new[] { lida, mircalla })
             await admin.PostAsync($"/api/v1/lobbies/{lobbyId}/bots?botId={id}", null);

@@ -10,7 +10,8 @@ import 'sandbox_screen.dart' show sandboxAction;
 /// Лаборатория мыслей ботов: раздача (случайная или своя), подсказки по раундам — и что думает каждый характер.
 /// Без партии, речи и озвучки: после каждой правки сервер заново читает стол теми же функциями, что за столом.
 class BotLabScreen extends ConsumerStatefulWidget {
-  const BotLabScreen({super.key});
+  const BotLabScreen({super.key, this.onReview});
+  final ValueChanged<String>? onReview;
   @override
   ConsumerState<BotLabScreen> createState() => _BotLabScreenState();
 }
@@ -327,7 +328,10 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: const Text('ЛАБОРАТОРИЯ МЫСЛЕЙ'), actions: [
         IconButton(tooltip: 'Разбор партии по коду', icon: const Icon(Icons.forum_outlined),
-            onPressed: () => context.push(Uri(path: '/lab/replay', queryParameters: {'game': _gameId.text.trim()}).toString())),
+            onPressed: () {
+              final code = _gameId.text.trim();
+              if (widget.onReview != null) { widget.onReview!(code); } else { context.push(Uri(path: '/lab/replay', queryParameters: {'game': code}).toString()); }
+            }),
       ]),
       body: ListView(padding: pageInsets(context, max: 1100, bottom: 32), children: [
         const Text(

@@ -30,8 +30,11 @@ public sealed class SpeechKit
     private DateOnly day;
     private int spent;
 
-    public SpeechKit(IConfiguration configuration, ILogger<SpeechKit> logger, TimeProvider time, HttpMessageHandler? handler = null)
+    private readonly SpeechWriter? botSettings;
+
+    public SpeechKit(IConfiguration configuration, ILogger<SpeechKit> logger, TimeProvider time, HttpMessageHandler? handler = null, SpeechWriter? botSettings = null)
     {
+        this.botSettings = botSettings;
         this.logger = logger;
         this.time = time;
         apiKey = configuration["Speech:ApiKey"]?.Trim();
@@ -41,7 +44,8 @@ public sealed class SpeechKit
         http.Timeout = TimeSpan.FromSeconds(15);
     }
 
-    public bool Enabled => !string.IsNullOrEmpty(apiKey);
+    public bool Configured => !string.IsNullOrEmpty(apiKey);
+    public bool Enabled => Configured && botSettings?.VoiceAllowed != false;
 
     /// <summary>Сколько символов озвучено сегодня (UTC).</summary>
     public int SpentToday { get { lock (gate) return day == Today ? spent : 0; } }
@@ -109,7 +113,7 @@ public sealed class SpeechKit
     /// </summary>
     public async Task<string?> RecognizeAsync(byte[] audio, int sampleRate, CancellationToken ct)
     {
-        if (!Enabled) return null;
+        if (!Configured) return null;
         var pcm = Wav.Pcm(audio, out var rate) ?? audio;
         if (rate > 0) sampleRate = rate;
         if (pcm.Length < sampleRate / 5 || pcm.Length > 1_000_000) return null;

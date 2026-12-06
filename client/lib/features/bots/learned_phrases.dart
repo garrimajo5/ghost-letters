@@ -58,19 +58,18 @@ class _LearnedPhrasesScreenState extends ConsumerState<LearnedPhrasesScreen> {
     }
   }
 
-  /// Включён ли пересказ для голоса через YandexGPT — под заголовком (не сдвигает список); нажатие — подробности.
+  /// Включён ли пересказ для голоса через модель реплик — под заголовком (не сдвигает список); нажатие — подробности.
   Widget _rephraseStatus(BuildContext context, LearnedPhrases? book) {
     if (book == null) return const Text('ФРАЗЫ БОТОВ');
     final on = book.rephrase;
     final problem = book.rephraseProblem;
-    final short = !on ? 'YandexGPT: выключен' : problem == null ? 'YandexGPT: включён · ${book.rephrasedToday} сегодня' : 'YandexGPT: ошибка';
+    final model = book.rephraseModel ?? 'Модель реплик';
+    final short = !on ? 'Генерация выключена' : problem == null ? '$model · ${book.rephrasedToday} сегодня' : '$model · ошибка';
     final full = !on
-        ? 'Пересказ YandexGPT выключен: сервер не получил каталог (переменная репозитория YANDEX_FOLDER_ID) или ключ. '
-            'Добавьте переменную во вкладке Variables (не Secrets и не Environments) и перевыложите сервер: Actions → Deploy server → Run workflow.'
-        : 'Пересказ YandexGPT включён (${book.rephraseModel ?? 'модель по умолчанию'}), сегодня принято: ${book.rephrasedToday}.'
-            '${problem == null ? '' : '\n\nПоследний не удался: $problem'}'
-            '\n\nБоты 2.0 (реплики пишет ИИ): сегодня написано ${book.writtenToday}.'
-            '${book.writeProblem == null ? '' : '\nПоследняя не прошла: ${book.writeProblem}'}';
+        ? 'Провайдер и модель выбираются на вкладке «Боты → Настройки».'
+        : 'Модель $model. За сегодня принято пересказов: ${book.rephrasedToday}, написано реплик: ${book.writtenToday}.'
+            '${problem == null ? '' : '\nПоследняя ошибка пересказа: $problem'}'
+            '${book.writeProblem == null ? '' : '\nПоследняя ошибка генерации: ${book.writeProblem}'}';
     final color = on ? (problem == null ? AppColors.believed : AppColors.amber) : AppColors.redBright;
     return InkWell(
       key: const Key('rephrase-status'),

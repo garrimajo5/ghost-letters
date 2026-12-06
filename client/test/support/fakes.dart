@@ -25,6 +25,19 @@ typedef Call = (String, List<Object?>);
 class FakeApi extends Api {
   FakeApi(super.ref);
 
+  Json capabilities = {'text': true, 'voice': true};
+  Json aiSettings = {'selected': 'yandex', 'voiceAllowed': true, 'openAiReady': true, 'yandexReady': true,
+      'openAiModel': 'gpt-4.1-mini', 'yandexModel': 'yandexgpt/latest'};
+  @override
+  Future<Json> botCapabilities() async => capabilities;
+  @override
+  Future<Json> botAiSettings() async => aiSettings;
+  @override
+  Future<Json> saveBotAiSettings(Json settings) async => _record('saveBotAiSettings', [settings], () {
+    aiSettings = {...aiSettings, ...settings, 'selected': settings['provider']};
+    return aiSettings;
+  });
+
   List<Json> sandboxList = [];
   Json sandboxResult = {};
   Json sandboxTraceResult = {};

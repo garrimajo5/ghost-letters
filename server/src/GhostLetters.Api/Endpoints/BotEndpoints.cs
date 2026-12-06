@@ -16,6 +16,14 @@ public static class BotEndpoints
 
         var admin = api.MapGroup("/admin").WithTags("Admin").RequireAuthorization();
 
+        api.MapGet("/bots/capabilities", (Infrastructure.Speech.SpeechWriter writer, Infrastructure.Speech.SpeechKit speech) =>
+            new { text = writer.Enabled, voice = speech.Enabled }).RequireAuthorization();
+        admin.MapPut("/bots/ai-settings", (Infrastructure.Speech.SpeechWriter.Preferences settings, HttpContext http, BotAdminService bots, Infrastructure.Speech.SpeechWriter writer) =>
+        {
+            bots.RequireAdmin(http.User.UserId());
+            writer.Save(settings);
+            return writer.Providers();
+        });
         admin.MapGet("/bots/speech-provider", (HttpContext http, BotAdminService bots, Infrastructure.Speech.SpeechWriter writer) =>
         {
             bots.RequireAdmin(http.User.UserId());

@@ -24,11 +24,12 @@ public sealed partial class SpeechWriter
     private readonly TimeProvider time;
     private readonly string? apiKey;
     private readonly string? folderId;
-    private readonly string model;
-    private readonly string openAiModel;
     private readonly string? openAiKey;
     private readonly string preferencePath;
-    private volatile string selectedProvider;
+    public sealed record Preferences(string Provider, bool VoiceAllowed, string YandexModel, string OpenAiModel);
+    private volatile Preferences preferences;
+    private string selectedProvider => preferences.Provider;
+    public bool VoiceAllowed => preferences.VoiceAllowed;
     private readonly int dailyCalls;
     private readonly object gate = new();
     private DateOnly day;
@@ -41,11 +42,13 @@ public sealed partial class SpeechWriter
         apiKey = (configuration["Speech:LlmApiKey"] is { Length: > 0 } own ? own : configuration["Speech:ApiKey"])?.Trim();
         folderId = configuration["Speech:FolderId"]?.Trim();
         // Полная YandexGPT: облегчённая пересказывает плоско. Можно сменить переменной YANDEX_LLM_MODEL.
-        model = configuration["Speech:LlmModel"] is { Length: > 0 } m ? m.Trim() : "yandexgpt/latest";
+        var model = configuration["Speech:LlmModel"] is { Length: > 0 } m ? m.Trim() : "yandexgpt/latest";
         openAiKey = configuration["Speech:OpenAiKey"]?.Trim();
-        openAiModel = configuration["Speech:OpenAiModel"] is { Length: > 0 } id ? id.Trim() : "gpt-4.1-mini";
+        var openAiModel = configuration["Speech:OpenAiModel"] is { Length: > 0 } id ? id.Trim() : "gpt-4.1-mini";
         preferencePath = Path.Combine(configuration["Media:StoragePath"] ?? Path.Combine(AppContext.BaseDirectory, "data", "media"), "speech-provider.txt");
-        selectedProvider = File.Exists(preferencePath) ? File.ReadAllText(preferencePath).Trim() : "yandex";
+        var stored = File.Exists(preferencePath) ? File.ReadAllText(preferencePath).Trim() : "yandex";
+        preferences = stored.StartsWith('{') ? JsonSerializer.Deserialize<Preferences>(stored)!
+            : new Preferences(stored, true, model, openAiModel);
         dailyCalls = configuration.GetValue("Speech:LlmDailyCalls", 3000);
         http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.Timeout = TimeSpan.FromSeconds(8);
@@ -55,19 +58,28 @@ public sealed partial class SpeechWriter
     private bool IsReady(string provider) => provider switch { "yandex" => YandexReady, "openai" => OpenAiReady, _ => false };
     private bool OpenAiReady => !string.IsNullOrEmpty(openAiKey);
     private bool YandexReady => !string.IsNullOrEmpty(apiKey) && !string.IsNullOrEmpty(folderId);
-    public object Providers() => new { selected = selectedProvider, offReady = true, openAiReady = OpenAiReady, yandexReady = YandexReady, openAiModel };
+    public object Providers() => new { selected = selectedProvider, offReady = true, openAiReady = OpenAiReady,
+        yandexReady = YandexReady, openAiModel = preferences.OpenAiModel, yandexModel = preferences.YandexModel, voiceAllowed = VoiceAllowed };
 
     public void SelectProvider(string provider)
     {
-        if (provider != "off" && !IsReady(provider))
+        lock (gate) Save(preferences with { Provider = provider });
+    }
+
+    public void Save(Preferences value)
+    {
+        if (value.Provider != "off" && !IsReady(value.Provider) && value.Provider != selectedProvider)
             throw GhostLetters.Application.AppException.Validation("Для выбранного провайдера на сервере нужен ключ.");
+        static bool ValidId(string? id) => id is { Length: > 0 and <= 128 } && Regex.IsMatch(id, @"^[A-Za-z0-9][A-Za-z0-9._:/-]*$");
+        if (!ValidId(value.OpenAiModel) || !ValidId(value.YandexModel))
+            throw GhostLetters.Application.AppException.Validation("Проверьте идентификатор модели.");
         lock (gate)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(preferencePath))!);
             var temp = preferencePath + "." + Guid.NewGuid().ToString("N");
-            File.WriteAllText(temp, provider);
+            File.WriteAllText(temp, JsonSerializer.Serialize(value));
             File.Move(temp, preferencePath, true);
-            selectedProvider = provider;
+            preferences = value;
         }
     }
 
@@ -79,10 +91,10 @@ public sealed partial class SpeechWriter
         return request;
     }
 
-    private string ModelId(bool openAi) => openAi ? openAiModel : $"gpt://{folderId}/{model}";
+    private string ModelId(bool openAi) => openAi ? preferences.OpenAiModel : $"gpt://{folderId}/{preferences.YandexModel}";
 
     /// <summary>Модель пересказа (для кабинета).</summary>
-    public string Model => selectedProvider switch { "openai" => openAiModel, "yandex" => model, _ => "Без ИИ" };
+    public string Model => selectedProvider switch { "openai" => preferences.OpenAiModel, "yandex" => preferences.YandexModel, _ => "Без ИИ" };
 
     /// <summary>Сколько пересказов принято сегодня и почему не удался последний (для кабинета).</summary>
     public int AcceptedToday { get { lock (gate) return accepted; } }

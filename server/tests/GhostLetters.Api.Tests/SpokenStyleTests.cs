@@ -108,8 +108,9 @@ public sealed class SpokenStyleTests
             (await restarted.RephraseAsync("Ставлю на кошку.", ["кошка"], new Speaker("Рэн", "", true), CancellationToken.None)).Should().BeNull();
             (await restarted.JudgeAsync("кошка", [], [], CancellationToken.None)).Should().BeNull();
             handler.Host.Should().BeNull();
-            writer.SelectProvider("yandex");
-            Writer().Model.Should().Be("yandexgpt/latest");
+            writer.Save(new("yandex", false, "yandexgpt-lite/latest", "gpt-4.1-mini"));
+            Writer().Model.Should().Be("yandexgpt-lite/latest");
+            Writer().VoiceAllowed.Should().BeFalse();
         }
         finally { folder.Delete(true); }
     }
