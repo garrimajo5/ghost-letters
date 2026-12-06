@@ -233,6 +233,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Одна точная деталь прояснит связь; словарные определения и повтор того же вывода утомят слушателя. " +
             "Сверь догадку с названием, синонимами и разметкой карт. " +
             "Для объяснения возьми свойство, которое следует из этих данных. История беседы и общий тег не подтверждают особый способ применения. Если известен лишь общий смысл, оставь объяснение общим. " +
+            "Метки смысла описывают рисунок. Слово из разметки нельзя выдавать за надпись на самой карте. Если деталь указана у одного предмета, назови только его владельцем детали. " +
             "Если связь идёт через деталь рисунка, назови деталь и карту, на которой она видна. В depictedParts указано, какой предмет на рисунке даёт этот смысл. Приписывай действие именно ему. " +
             "pastSpeech напоминает, какую версию ты высказывал. Факты для сегодняшней реплики бери из focusFacts и cards. " +
             "Название тега оставь в разметке. Если связь очень общая, укажи, в чём предметы расходятся. " +
@@ -300,11 +301,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         {
             // When generation or review fails, the planner's evidence is safer than publishing a
             // fluent but incomplete turn. Names also survive in TTS and in the pointer.
-            var fallback = SpeechText.CardRef().Replace(point, m =>
-            {
-                var card = references.FirstOrDefault(r => r.Reference.Equals(m.Value, StringComparison.OrdinalIgnoreCase));
-                return card?.source == "claimedUnrevealedLetter" ? $"карту «{card.name}»" : card?.name ?? m.Value;
-            });
+            var names = references.ToDictionary(c => c.Id, c => c.name!);
+            var round = view?.Round ?? references.Select(c => c.round ?? 0).DefaultIfEmpty().Max();
+            var fallback = SummonedSpeech.RenderPlan(bot, focus, names, round);
             line = fallback;
             result = "planner_links";
             appendReport = report && fallback != draft;
@@ -359,6 +358,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                         "Проверь направление каждой пары readings по id. Если автор поменял letter и target местами, связал между собой две карты поля как письмо и цель или подменил одну из целей, verdict=unsupported_card_fact, даже когда перечислил все правильные названия. Сравнить прежний и новый голос как варианты выбора допустимо. " +
                         "Когда заполнено ownMiss, проверь, что выступающий вслух связал своё письмо с проверенной целью, сообщил об исчезновении и верно передал вывод о цели. Если что-то из этого пропущено или искажено, verdict=off_topic, даже если открытые письма объяснены. " +
                         "Если опора — claimedUnrevealedLetter, выступающий объясняет своё исчезнувшее письмо. Перечисление посторонних карт поля вместо проверки — off_topic. " +
+                        "Если реплика выдаёт метку смысла за надпись на рисунке или переносит деталь на вторую карту без подтверждения cardFacts, verdict=unsupported_card_fact. " +
                         "Сверь фактическое основание догадки с записями соответствующих предметов в cardFacts. Названия и синонимы задают вид предмета; смыслы с большим весом — его основное назначение. " +
                         "Если draft указывает на деталь рисунка, проверь, что реплика связывает с целью именно эту деталь на соответствующей карте. Упоминание детали в другой паре или перенос её функции на весь предмет даёт unsupported_card_fact. " +
                         "Если объяснение противоречит им, переносит свойство одной карты на другую или держится на придуманном применении либо детали, verdict=unsupported_card_fact. " +
