@@ -58,6 +58,8 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
         foreach (var preset in BotPresets.All)
         {
             var read = tags.AtBoard(board, preset.P);
+            read.Explain("zhizha_0086", "zhizha_0199").Should().Contain("лист бумаги с начерченными дугами");
+            read.Similarity("zhizha_0086", "zhizha_0199").Should().BeGreaterThan(read.Similarity("zhizha_0086", "orig_0461"));
             var scores = board.SelectMany(r => r.Cards).OrderByDescending(c => read.Similarity("orig_0641", c)).Take(3);
             output.WriteLine($"{preset.Name}: {string.Join(", ", scores.Select(c => $"{c} {read.Similarity("orig_0641", c):F2}"))}");
             scores.Should().Contain("orig_0659");

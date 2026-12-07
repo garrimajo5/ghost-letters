@@ -76,14 +76,16 @@ public static partial class BotPlayer
 
     /// <summary>Версия по всем рядам: те же улики, характер и мнения, что при голосовании.</summary>
     public static IReadOnlyList<int> Plan(PlayerView view, CardTags tags, BotMind? mind, Random rng,
-        Dictionary<string, double>? beliefs = null)
+        Dictionary<string, double>? beliefs = null, List<int>? votesBeforeDiscussionInfluence = null)
     {
         if (view.Me is not { } me) return [];
         // All rows share the same immutable role projection and evidence for this decision.
         var brain = new Brain(view, me, rng, tags, mind);
         return view.Board.Select((row, r) =>
         {
-            var column = brain.RowVote(new VoteStageView(0, VoteStageKind.Row, r, 1, Enumerable.Range(0, row.Cards.Count).ToList(), [])) ?? 0;
+            var candidates = Enumerable.Range(0, row.Cards.Count).ToList();
+            var column = brain.RowVote(new VoteStageView(0, VoteStageKind.Row, r, 1, candidates, [])) ?? 0;
+            votesBeforeDiscussionInfluence?.Add(brain.PrivateDetectiveVote(r, candidates));
             if (beliefs is not null)
                 foreach (var (card, probability) in brain.RowBelief(r)) beliefs[card] = probability;
             return column;
@@ -891,10 +893,16 @@ public static partial class BotPlayer
                 return candidates.OrderByDescending(c => Evidence(Card(stage.Row, c))).ThenBy(c => CardPreference(stage.Row, c)).Skip(1).First();
             }
 
-            return candidates.OrderByDescending(c => Blend(stage.Row, c, candidates)).ThenByDescending(c => InChosenVersion(stage.Row, c))
-                .ThenByDescending(c => Evidence(Card(stage.Row, c)))
-                .ThenBy(c => CardPreference(stage.Row, c)).ThenBy(c => c).First();
+            return RankVote(stage.Row, candidates, c => Blend(stage.Row, c, candidates));
         }
+
+        // Keep the same checks, joint theory and tie-breakers. Only the final influence of other players' votes is removed.
+        public int PrivateDetectiveVote(int row, IReadOnlyList<int> candidates) => Classic ? BestColumn(row, candidates)
+            : RankVote(row, candidates, c => ChoiceEvidence(Card(row, c)));
+
+        private int RankVote(int row, IReadOnlyList<int> candidates, Func<int, double> score) =>
+            candidates.OrderByDescending(score).ThenByDescending(c => InChosenVersion(row, c))
+                .ThenByDescending(c => Evidence(Card(row, c))).ThenBy(c => CardPreference(row, c)).ThenBy(c => c).First();
 
         /// <summary>Карта ряда, за которую, судя по чату, стол (кроме команды Убийцы) голосует охотнее всего; null — мнений нет.</summary>
         private int? TableChoice(int row, IReadOnlyList<int> candidates)

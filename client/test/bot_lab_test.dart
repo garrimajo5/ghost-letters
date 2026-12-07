@@ -46,12 +46,13 @@ void main() {
               {
                 'category': 'Motive',
                 'vote': 0,
+                'voteBeforeTableOpinions': 1,
                 'correct': true,
                 'cards': [
-                  _card('orig_0001', .8, links: [
+                  _card('orig_0001', .48, links: [
                     {'hint': 'orig_0010', 'similarity': .6, 'why': 'по смыслу: золото'}
                   ]),
-                  _card('orig_0002', .2),
+                  _card('orig_0002', .52),
                 ]
               },
               {
@@ -150,6 +151,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('корона — указывает на «клетка» и «нож» ×2.4'), findsOneWidget);
       expect(find.text('шляпа — возможная альтернатива «роза». общий цвет'), findsOneWidget);
+      expect(find.text('По своей версии — «роза». С учётом мнений игроков голосует за «клетка».'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

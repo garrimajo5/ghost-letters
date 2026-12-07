@@ -574,12 +574,22 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
   Widget _thoughtRow(Map row) {
     final cards = (row['cards'] as List).cast<Map>();
     final r = _categories.indexOf(row['category'] as String);
+    final vote = row['vote'] as int;
+    final privateVote = row['voteBeforeTableOpinions'] as int?;
+    String cardName(int i) => _name(cards[i]['card'] as String);
+    String? reason;
+    if (privateVote != null && privateVote != vote) {
+      reason = 'По своей версии — «${cardName(privateVote)}». С учётом мнений игроков голосует за «${cardName(vote)}».';
+    } else if (privateVote != null && cards.any((card) => (card['belief'] as num) > (cards[vote]['belief'] as num) + 1e-9)) {
+      reason = 'В сочетании с выбранными картами других рядов голосует за «${cardName(vote)}».';
+    }
     return Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(width: 64, child: Text(sandboxAction(row['category'] as String), style: const TextStyle(fontSize: 12, color: AppColors.muted))),
           Expanded(
-              child: Wrap(spacing: 8, runSpacing: 8, children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
             for (var i = 0; i < cards.length; i++)
               InkWell(
                   key: Key('lab-why-${row['category']}-$i'),
@@ -609,6 +619,9 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
                                 color: row['vote'] == i ? AppColors.ice : AppColors.dim)),
                         Text(_pct(cards[i]['belief']), style: const TextStyle(fontSize: 11)),
                       ]))),
+            ]),
+            if (reason != null) Padding(padding: const EdgeInsets.only(top: 4),
+                child: Text(reason, style: const TextStyle(fontSize: 12, color: AppColors.muted))),
           ])),
         ]));
   }
