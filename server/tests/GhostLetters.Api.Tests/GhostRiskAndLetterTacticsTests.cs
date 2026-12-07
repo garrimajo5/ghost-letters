@@ -22,6 +22,39 @@ public sealed class GhostRiskAndLetterTacticsTests
         [new(Ghost, 0, true, Role.Ghost, false, 0), new(Me, 1, false, role, false, 0), new(Other, 2, false, null, false, 0)],
         new(Me, role, ["clear", "ambiguous", "empty"], [new(1, "clear", true)]), [0], 0, null, null, null, null, [], [], null);
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void TwoSimilarLettersSignalHowManyRowsShareTheSubject(bool twoTrue, bool probabilistic)
+    {
+        var tags = new CardTags(new Dictionary<string, HashSet<string>> {
+            ["apple"] = ["food", "edible"], ["soup"] = ["food", "edible"],
+            ["pear"] = ["food", "edible"], ["pie"] = ["food", "edible"],
+            ["chair"] = ["furniture"], ["brick"] = ["building"] });
+        var view = View() with { Board = [new(Category.Motive, ["apple", "chair"]), new(Category.Place, ["soup", "brick"])],
+            Hints = [], Truth = [0, twoTrue ? 0 : 1] };
+        using var tuning = BotTuning.Use(BotTuning.Default with { GhostModel = probabilistic });
+        GhostCluePolicy.Choose(view, tags, Mind(.65), ["pear", "pie"]).Should().HaveCount(twoTrue ? 2 : 1);
+    }
+
+    [Fact]
+    public void ASettledRowDiscountsItsDecoyForALaterLetter()
+    {
+        var tags = new CardTags(new Dictionary<string, HashSet<string>> {
+            ["settled"] = ["metal", "tools"], ["prior"] = ["metal", "tools"],
+            ["decoy"] = ["paper", "maps", "office"], ["target"] = ["paper", "maps"],
+            ["clue"] = ["paper", "maps", "office"], ["other"] = ["animal"] });
+        var view = View() with { Board = [new(Category.Motive, ["settled", "decoy"]), new(Category.Place, ["other", "target"])],
+            Hints = [], Round = 2, Truth = [0, 1] };
+        var before = GhostCluePolicy.Assess(view, tags, Mind(.5), "clue");
+        var after = GhostCluePolicy.Assess(view with { Hints = [new(1, ["prior"])] }, tags, Mind(.5), "clue");
+        after.FalseMatch.Should().BeLessThan(before.FalseMatch);
+        after.TrueMatch.Should().Be(before.TrueMatch);
+        after.Reveal.Should().BeTrue();
+    }
+
     [Fact]
     public void GhostSendsEvidenceForTheKnownTruthFromItsOwnHand()
     {

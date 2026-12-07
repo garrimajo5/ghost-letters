@@ -16,14 +16,14 @@ public static class GhostCluePolicy
     }
 
     public static Assessment Assess(PlayerView view, CardTags tags, BotMind mind, string letter)
-        => Assess(view, tags.AtBoard(view.Board, mind.Personality), mind, letter);
+        => Assess(view, new LetterReading(view, tags.AtBoard(view.Board, mind.Personality).Similarity, view.Round), mind, letter);
 
-    private static Assessment Assess(PlayerView view, CardTags.BoardReading reading, BotMind mind, string letter)
+    private static Assessment Assess(PlayerView view, LetterReading context, BotMind mind, string letter)
     {
         if (view.Me?.Role != Role.Ghost || view.Truth is not { } truth) return new(0, 0, 0, false);
         var p = mind.Personality;
         var trueCards = view.Board.Select((r, i) => r.Cards[truth[i]]).ToHashSet();
-        double Match(string card) => reading.Similarity(letter, card);
+        double Match(string card) => context.Match(letter, card);
         var yes = trueCards.Select(Match).DefaultIfEmpty().Max();
         var no = view.Board.SelectMany(r => r.Cards).Where(c => !trueCards.Contains(c)).Select(Match).DefaultIfEmpty().Max();
         // Only expressed public opinions, never somebody else's private plan.
@@ -54,13 +54,15 @@ public static class GhostCluePolicy
         var tuning = BotTuning.Current;
         if (tuning.GhostModel) return ModelChoose(view, tags, mind, cards.Distinct().ToList(), truth, letters);
         var ownReading = tags.AtBoard(view.Board, mind.Personality);
+        var ownContext = new LetterReading(view, ownReading.Similarity, view.Round);
         if (!tuning.GhostPlans)
-            return cards.Select(c => (Card: c, Value: Assess(view, ownReading, mind, c))).Where(x => x.Value.Reveal)
+            return cards.Select(c => (Card: c, Value: Assess(view, ownContext, mind, c))).Where(x => x.Value.Reveal)
                 .OrderByDescending(x => x.Value.TrueMatch - x.Value.FalseMatch * (1 - x.Value.Risk)).Select(x => x.Card).ToList();
-        var candidates = cards.Distinct().Select(c => (Card: c, Value: Assess(view, ownReading, mind, c))).ToList();
+        var candidates = cards.Distinct().Select(c => (Card: c, Value: Assess(view, ownContext, mind, c))).ToList();
         if (candidates.Count == 0) return [];
         var reading = tuning.GhostTableDefault ? tags.AtBoard(view.Board) : ownReading;
-        double Sim(string a, string b) => reading.Similarity(a, b);
+        var context = tuning.GhostTableDefault ? new LetterReading(view, reading.Similarity, view.Round) : ownContext;
+        double Sim(string a, string b) => context.Match(a, b);
         var shown = view.Hints.SelectMany(h => h.Cards).ToList();
         var all = candidates.Select(c => c.Card).ToList();
         // Как широко стол читает подсказку: строгий стол «объясняет» письмо одной картой, широкий — несколькими.
@@ -69,7 +71,9 @@ public static class GhostCluePolicy
         // Призрак слушает стол: голоса мирных — уже сложившееся мнение, его и надо поправить.
         var votes = tuning.GhostListen > 0 ? Voices(view, mind) : null;
         double Score(IReadOnlyList<string> hints, IReadOnlyList<string> hidden) =>
-            TableScore(view, truth, hints, letters ? hidden : [], Sim, focus, votes, tuning.GhostListen);
+            TableScore(view, truth, hints, letters ? hidden : [],
+                (a, b) => shown.Contains(a) ? reading.Similarity(a, b) : Sim(a, b), focus, votes, tuning.GhostListen)
+            + hints.Skip(shown.Count).Select((h, i) => context.ThemeGain(truth, h, hints.Take(shown.Count + i))).Sum();
         var current = Score(shown, all);
         var risk = candidates[0].Value.Risk;
         var chosen = new List<string>();
@@ -122,7 +126,9 @@ public static class GhostCluePolicy
         if (cards.Count == 0) return [];
         var tuning = BotTuning.Current;
         var reading = tags.AtBoard(view.Board);
-        double Sim(string a, string b) => reading.Similarity(a, b);
+        var context = new LetterReading(view, reading.Similarity, view.Round);
+        var shown = view.Hints.SelectMany(h => h.Cards).ToHashSet();
+        double Sim(string a, string b) => shown.Contains(a) ? reading.Similarity(a, b) : context.Match(a, b);
         var breadth = Math.Clamp(mind.TableBreadth, 1, 4);
         var focus = 4 + 8 * (1 - (breadth - 1) / 3);
         var table = TableModel.Uniform(view.Board.Select(r => (IReadOnlyList<string>)r.Cards).ToList(), Sim, focus);
@@ -156,7 +162,7 @@ public static class GhostCluePolicy
                 for (var c = 0; c < w[r].Length; c++)
                     if (c == truth[r]) t = Math.Max(t, w[r][c]); else f = Math.Max(f, w[r][c]);
             var strongestTruth = view.Board.Select((row, i) => Sim(letter, row.Cards[truth[i]])).Max();
-            return strongestTruth >= PlausibleMatch(risk) && t > 0 && t >= f * tuning.GhostModelHonest;
+            return strongestTruth >= PlausibleMatch(risk) && t > 0 && (t >= f * tuning.GhostModelHonest || context.ThemeGain(truth, letter, shown) > 0 && strongestTruth >= .85 * view.Board.SelectMany(r => r.Cards).Max(c => Sim(letter, c)));
         }
 
         // «Минимум нужного»: прирост считаем только по рядам, где стол ещё не уверен в истине
@@ -176,7 +182,7 @@ public static class GhostCluePolicy
             {
                 var next = After([.. chosen, c]);
                 var misleads = Enumerable.Range(0, truth.Count).Any(r => current.Best(r) == truth[r] && next.Best(r) != truth[r]);
-                return (Card: c, Next: next, Gain: Gain(current, next), Right: next.RowsRight(truth), Misleads: misleads);
+                return (Card: c, Next: next, Gain: Gain(current, next) + context.ThemeGain(truth, c, shown.Concat(chosen)), Right: next.RowsRight(truth), Misleads: misleads);
             })
                 .Where(x => x.Gain > cost && (!x.Misleads || x.Right > right))
                 .OrderByDescending(x => x.Gain).FirstOrDefault();

@@ -32,6 +32,39 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void GhostReadsTheHelmetAndPaperOnTheGagarinStamp()
+    {
+        LabRow[] board = [
+            new("Motive", ["orig_0649", "orig_0694", "orig_0732", "orig_0099", "zhizha_0112", "zhizha_0120"]),
+            new("Place", ["zhizha_0028", "zhizha_0123", "orig_0469", "orig_0614", "orig_0675", "orig_0705"]),
+            new("Method", ["zhizha_0178", "orig_0607", "orig_0355", "orig_0651", "orig_0165", "zhizha_0127"]),
+            new("Secret", ["zhizha_0081", "orig_0717", "orig_0730", "zhizha_0103", "zhizha_0037", "zhizha_0165"])];
+        var tags = Catalog();
+        LabHint[] earlier = [new(0, ["orig_0505"]), new(2, ["orig_0620"])];
+        foreach (var (round, letters) in new (int, string[])[] {
+            (1, ["orig_0722","orig_0092","orig_0187","zhizha_0115","orig_0503"]),
+            (2, ["orig_0475","orig_0620","zhizha_0168","orig_0519","orig_0523"]),
+            (3, ["orig_0508","orig_0354","orig_0491","orig_0528","orig_0711"]) })
+        {
+            var choices = BotLabService.Suggest(new(board, [4,4,2,3], earlier.Where(h => h.Round < round).ToArray(), letters, round, 4), tags);
+            output.WriteLine(string.Join(", ", choices.Select(c => $"{c.Card}:{c.Pick} ({c.TrueMatch:F2}/{c.FalseMatch:F2})")));
+            if (round == 2) choices.Single(c => c.Card == "orig_0475").Pick.Should().BeTrue();
+            if (round == 3)
+            {
+                choices.Where(c => c.Pick).Should().Contain(c => c.Card == "orig_0491" || c.Card == "orig_0354");
+                choices.Single(c => c.Card == "orig_0508").Pick.Should().BeFalse();
+            }
+        }
+        foreach (var bot in SummonedBot.All)
+        {
+            var reading = tags.AtBoard(board.Select(r => new BoardRowView(Enum.Parse<Category>(r.Category), r.Cards)).ToArray(), bot.Traits);
+            foreach (var weak in new[] { "orig_0508", "orig_0234" })
+                reading.Similarity(weak, "orig_0675").Should().BeLessThan(GhostCluePolicy.PlausibleMatch(bot.Traits.Risk), bot.Name);
+            reading.Explain("orig_0475", "orig_0675").Should().Contain("шлем");
+        }
+    }
+
+    [Fact]
     public void GlassShardIsReadAsBrokenGlassAcrossPersonalities()
     {
         const string shard = "orig_0282", stainedGlass = "orig_0183", ice = "orig_0698";

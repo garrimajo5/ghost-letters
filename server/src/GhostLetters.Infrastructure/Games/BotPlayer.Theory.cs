@@ -227,6 +227,26 @@ public static partial class BotPlayer
             // repeated hints may still confirm one row, and an unrelated letter earns no coverage.
             var batches = hintList.Select((h, j) => (h.Round, j)).GroupBy(h => h.Round)
                 .Where(g => versions && rows > 1 && g.Count() >= rows).Select(g => g.Select(h => h.j).ToArray()).ToArray();
+            // A second clue with the same plausible targets is also evidence for a
+            // second row of that kind. Count each group once, before enumerating theories.
+            var themeGroups = new List<(int Count, bool[][] Hits)>();
+            foreach (var group in hintList.Where(_ => versions).GroupBy(h => h.Round).Where(g => g.Count() >= 2))
+            {
+                var reading = ReadingBefore(group.Key);
+                var remaining = group.Select(h => h.Card).Distinct().ToList();
+                while (remaining.Count > 1)
+                {
+                    var first = remaining[0];
+                    remaining.RemoveAt(0);
+                    var similar = remaining.Where(h => reading.SameTheme(first, h)).ToHashSet();
+                    if (similar.Count == 0) continue;
+                    remaining.RemoveAll(similar.Contains);
+                    var hits = view.Board.Select(row => row.Cards.Select(c => reading.Targets(first).Contains(c)
+                        && similar.All(h => reading.Targets(h).Contains(c))).ToArray()).ToArray();
+                    if (hits.Count(row => row.Any(hit => hit)) > 1) themeGroups.Add((similar.Count + 1, hits));
+                }
+            }
+
             double Coverage(int[] batch, int[] columns)
             {
                 double bonus = 0;
@@ -275,6 +295,13 @@ public static partial class BotPlayer
                 }
                 for (var j = 0; j < d.Length; j++) lp += Math.Log(HintLike(j, pick));
                 foreach (var batch in batches) lp += Coverage(batch, pick);
+                foreach (var theme in themeGroups)
+                {
+                    var matchingRows = 0;
+                    for (var r = 0; r < rows; r++)
+                        if (theme.Hits[r][pick[r]]) matchingRows++;
+                    lp += .55 * Math.Max(0, Math.Min(matchingRows, theme.Count) - 1);
+                }
                 logp[n] = lp;
                 if (lp > maxLog || lp == maxLog && rank < bestRank) (maxLog, bestIndex, bestRank) = (lp, n, rank);
                 for (var k = rows - 1; k >= 0 && ++pick[k] == sizes[k]; k--) pick[k] = 0;

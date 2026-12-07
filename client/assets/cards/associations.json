@@ -673,7 +673,7 @@
   "orig_0672": [{"tag": "fairytale", "weight": 0.5, "label": "сказка"}],
   "orig_0673": [{"tag": "learning", "weight": 0.5, "label": "учёба"}],
   "orig_0674": [{"tag": "cook-person", "weight": 0.5, "label": "повар"}],
-  "orig_0675": [{"tag": "communication", "weight": 0.9, "label": "общение"}],
+  "orig_0675": [{"tag": "space", "weight": 0.5, "label": "космос"}],
   "orig_0676": [{"tag": "housework", "weight": 0.5, "label": "домашняя работа"}],
   "orig_0677": [{"tag": "housework", "weight": 0.5, "label": "домашняя работа"}],
   "orig_0678": [{"tag": "japan", "weight": 0.5, "label": "Япония"}],

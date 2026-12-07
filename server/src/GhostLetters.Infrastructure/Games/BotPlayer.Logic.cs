@@ -71,7 +71,7 @@ public static partial class BotPlayer
                 for (var row = 0; row < view.Board.Count; row++)
                     foreach (var card in view.Board[row].Cards)
                     {
-                        var match = VanishWeight(report.Card, card);
+                        var match = VanishWeight(report.Card, card, report.Round);
                         if (match <= 0) continue;
                         var clarity = 1 - Math.Exp(-4 * match);
                         if (match >= BotTuning.Current.VanishBar) clarity = Math.Max(clarity, Math.Clamp(BotTuning.Current.ClaimFloor, 0, 1));
@@ -84,7 +84,7 @@ public static partial class BotPlayer
         private double BaseEvidence(string card) =>
             view.Hints.SelectMany(h => h.Cards).Sum(h => HintWeight(h, card))
             - NegativeWeight * me.Letters.Where(l => l.Revealed == false)
-                .Sum(l => VanishWeight(l.CardId, card) * OutshoneFactor(l.CardId, l.Round, card));
+                .Sum(l => VanishWeight(l.CardId, card, l.Round) * OutshoneFactor(l.CardId, l.Round, card));
 
         /// <summary>Резкость убеждений о ряде — та же, что в <see cref="RowBelief"/>.</summary>
         private double Beta => 2 + 4 * P.Strictness;

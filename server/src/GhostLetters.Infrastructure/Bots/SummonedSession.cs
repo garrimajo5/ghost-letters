@@ -70,13 +70,28 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     {
         var choices = Choices(view, proposed).Prepend(proposed)
             .DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
+        if (proposed is RevealHints plan && choices.Count > 1 && tags is not null && view.Truth is { } truth)
+        {
+            var ghost = new LetterReading(view, tags.AtBoard(view.Board, personality).Similarity, view.Round);
+            var real = view.Board.Select((row, r) => row.Cards[truth[r]]).ToHashSet();
+            // Keep the planner's strong signals. The character may still withhold a
+            // genuinely ambiguous letter, provided it preserves the intended number of rows.
+            var shown = view.Hints.SelectMany(h => h.Cards);
+            var needed = plan.CardIds.Where(h =>
+            {
+                var yes = real.Max(c => ghost.Match(h, c));
+                var no = view.Board.SelectMany(r => r.Cards).Where(c => !real.Contains(c)).Select(c => ghost.Match(h, c)).DefaultIfEmpty().Max();
+                return yes >= .18 && yes - no >= .08 || ghost.ThemeGain(truth, h, shown.Concat(plan.CardIds.Where(c => c != h))) > 0;
+            }).ToArray();
+            return choices.Cast<RevealHints>().Where(move => needed.All(move.CardIds.Contains)).Cast<GameCommand>().ToList();
+        }
         if (proposed is not SendLetter || choices.Count < 2 || tags is null ||
             view.Me?.Role.IsDetectiveTeam() != true) return choices;
 
         var reading = tags.AtBoard(view.Board, personality);
         var minimum = GhostCluePolicy.PlausibleMatch((personality ?? BotPersonality.Default).Risk);
-        var useful = view.Me.Hand.Where(letter => view.Board.Any(row =>
-            row.Cards.Any(target => reading.Similarity(letter, target) >= minimum))).ToHashSet();
+        var context = new LetterReading(view, reading.Similarity, view.Round);
+        var useful = view.Me.Hand.Where(letter => context.Top(letter) >= minimum).ToHashSet();
         // For two-letter turns, keep a required filler when the hand offers only one useful check.
         var letters = choices.Cast<SendLetter>().ToList();
         var best = letters.Max(move => move.CardIds.Count(useful.Contains));
@@ -203,7 +218,12 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             name = focusFacts.First(f => f.GetProperty("id").GetString() == c.Id).GetProperty("name").GetString(),
             source = c.RevealRound.HasValue ? "openedGhostClue" : c.ReportedLetter ? "claimedUnrevealedLetter" : "boardCandidate", round = c.RevealRound }).ToArray();
         var requiredIds = focus.Readings.SelectMany(pair => new[] { pair.Letter, pair.Target }).ToHashSet();
+        var pairs = focus.Readings.Select(pair => new {
+            letter = references.First(r => r.Id == pair.Letter).name,
+            target = references.First(r => r.Id == pair.Target).name
+        }).ToArray();
         var requireLinks = requiredIds.Count > 0;
+        requiredIds.UnionWith(focus.OwnMissCards);
         var batch = references.Count(r => r.round.HasValue) > 1;
         // Only require artwork used in the chosen explanation. A card can also be linked
         // by its primary purpose, even when it happens to contain a marked detail.
@@ -217,7 +237,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             var positions = SpeechCheck.Refs(plain);
             return references.Where(r =>
             {
-                if (requireLinks && focus.OwnMiss is null && !requiredIds.Contains(r.Id)) return false;
+                if (requiredIds.Count > 0 && !requiredIds.Contains(r.Id)) return false;
                 var facts = focusFacts.First(f => f.GetProperty("id").GetString() == r.Id);
                 var names = facts.TryGetProperty("aliases", out var aliases) && aliases.ValueKind == JsonValueKind.Array
                     ? aliases.EnumerateArray().Select(a => a.GetString()!).Prepend(r.name!) : [r.name!];
@@ -275,15 +295,15 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             (report ? "Говори кратко, оставь место и для проверки, и для своего характера. Кратко свяжи каждое различное открытое письмо из draft с его целью. На каждую связь хватит короткой фразы. Если две проверки противоречат этой версии, объясни сомнение в проверках. " : "") +
             (requireLinks ? "В readings указаны направленные связи по id: letter — открытое письмо Призрака, target — догадка на поле. Сохрани каждую пару и её направление. " : "") +
             "Прикреплённые версии разных рядов — варианты ответа. Одна карта поля не служит письмом для другой. Когда опоры нет, можно просто назвать свой выбор. " +
-            (batch ? "В этот ход ты связываешь несколько писем. Для каждого назови письмо и его цель в одной короткой фразе. Покрой весь перечень roundReadings или draft, оставь место последней паре. " :
+            (batch ? "В этот ход ты связываешь несколько писем. Для каждого назови письмо и его цель в одной короткой фразе. Покрой все пары из readings, оставь место последней паре. " :
              linkedClue ? "Назови открытое письмо из references (openedGhostClue) и скажи, какую карту поля выбираешь. Карта поля (boardCandidate) — твоя версия. " : "") +
             (focus.Cards.Any(c => c.ReportedLetter && !c.RevealRound.HasValue) ? "Объясни своё заявление об исчезнувшем письме (claimedUnrevealedLetter) и свою проверку, не перечисляя всю версию поля. " : "") +
             (view is not null ? "После каждого названия карты или игрока поставь соответствующую метку: эта{мотив 1}, имя{игрок 3}, письмо{подсказка 2 1} (первое открытое письмо раунда 2). Зацепка имеет раунд 0. Номер игрока равен seat + 1. Используй лишь точную позицию. " : "") +
-            "Не раскрывай секреты роли. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
+            "Не раскрывай секреты роли. Вмести речь в 600 знаков без учёта указателей. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
             "Сыграй игровую мысль из draft в своей манере. По имени обращайся только к участнику нынешнего стола. Delivery — возможный заход. Придумай, кому и с каким чувством говоришь; обращение, смешок, заминка или пауза должны быть слышны в самих словах. Пользуйся ими по характеру и меняй приём от хода к ходу. " +
             "Названия обеих карт и общую категорию можно назвать дальше. Если уже выступал, зайди с другой стороны и смени первые три слова. " +
             (leadWithObservation ? "Первое предложение посвяти наблюдению об одном предмете. Второй введи, когда будешь объяснять связь. " : "") +
-            Describe(new { draft = point, ownMiss = focus.OwnMiss, readings = focus.Readings, references, focusFacts, cards = focusedReport ? null : request.CardIds, notes = focusedReport ? null : request.CardNotes, delivery, recentOpenings = openings })));
+            Describe(new { draft = point, ownMiss = focus.OwnMiss, readings = focus.Readings, pairs, references, focusFacts, cards = focusedReport ? null : request.CardIds, notes = focusedReport ? null : request.CardNotes, delivery, recentOpenings = openings })));
         if (previousReading.Words is not null)
         {
             // A response to an already stated reading has a different purpose from an
@@ -301,9 +321,11 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
         var verifiedFirst = result == "flat_delivery" ? line : null;
-        if (result is "flat_delivery" or "missing_detail" or "missing_links" or "card_refs_mismatch" or "table_echo" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact")
+        if ((result == "fallback" && reply.Outcome is ("reply" or "token_limit")) || result is "invalid_length" or "flat_delivery" or "missing_detail" or "missing_links" or "card_refs_mismatch" or "table_echo" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact")
         {
+            if (view is not null) Trace(view, bot, "speech_retry", reply.Outcome, result);
             var correction = result switch {
+                "fallback" or "invalid_length" => "Верни законченную короткую реплику в поле text. Умести её в 600 знаков без учёта указателей.",
                 "flat_delivery" => $"Факты годятся, но так мог бы сказать любой игрок. Сыграй ту же реплику заново. {bot.Dossier.Speech} Сохрани каждую связь. Предыдущий текст: " + Describe(line),
                 "missing_detail" => "Верни в объяснение детали рисунка: " + string.Join(", ", depictedParts) +
                     ". Объясни своими словами, на какой карте они видны и как наводят на цель. Сохрани остальные связи.",
@@ -325,7 +347,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 if (detail.Length > 0)
                     correction += " В твоей попытке уже есть продолжение. Возьми из него конкретную деталь для нового вступления: " + Describe(detail);
             }
-            messages[^1] = new("user", correction + "\n" + messages[^1].Content);
+            var repair = Describe(new { rejectedText = line, pairs, check = focus.OwnMiss,
+                checkCards = references.Where(r => focus.OwnMissCards.Contains(r.Id)).Select(r => r.name) });
+            messages[^1] = new("user", correction + "\nДанные для исправления (отклонённый текст может содержать ошибку): " + repair + "\n" + messages[^1].Content);
             ownTurn = ownTurn || result is not ("flat_delivery" or "table_echo" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact");
             reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : testimony.Select(t => t.Speaker).Distinct().ToArray());
             (line, result, appendReport) = await CheckAsync(reply);
@@ -338,6 +362,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             result = "accepted";
             appendReport = report && !SpeechCues.Plain(line).Contains(draft, StringComparison.Ordinal);
         }
+        if (result != "accepted" && view is not null) Trace(view, bot, "speech_rejected", reply.Outcome, result);
         if ((requireLinks || batch || focus.OwnMiss is not null || depictedParts.Length > 0) && result != "accepted")
         {
             // When generation or review fails, the planner's evidence is safer than publishing a
