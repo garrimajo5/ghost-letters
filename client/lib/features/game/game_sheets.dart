@@ -995,6 +995,8 @@ class _ChatSheetState extends ConsumerState<ChatSheet> {
                                 if (author?.isBot == true) _ChatTag(key: Key('chat-bot-${m.id}'),
                                     icon: isSummoned(m.authorId) ? Icons.cyclone_outlined : Icons.smart_toy_outlined,
                                     text: isSummoned(m.authorId) ? 'призванный' : 'бот'),
+                                if (m.sourceLabel case final label?)
+                                  _ChatTag(icon: Icons.notes_outlined, text: label),
                                 if (screen.view?.player(m.authorId!)?.isGhost == true) const _ChatTag(icon: Icons.blur_on, text: 'Призрак'),
                                 if (fromTable) _ChatTag(key: Key('chat-table-${m.id}'), icon: Icons.touch_app_outlined, text: 'со стола'),
                               ]),

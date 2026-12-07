@@ -41,7 +41,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         await PublishSpeechAsync(state, botId, draft, ct);
     }
 
-    private sealed record PreparedSpeech(SendChatRequest Request, Speech.SpeechAudio? Audio, string? SummonedSource);
+    private sealed record PreparedSpeech(SendChatRequest Request, Speech.SpeechAudio? Audio, string Source);
 
     private async Task<PreparedSpeech> PrepareSpeechAsync(GameState state, Guid botId, SendChatRequest request, CancellationToken ct,
         bool answering, Speech.SpeechIntent? intent)
@@ -70,18 +70,17 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         }
 
         var mediaSettings = await LobbyMediaAsync(state.Id, ct);
-        string? summonedSource = null;
+        var source = "game_line";
         // В чат — как написал бы человек: короче, своими словами, в манере бота и его роде; карты остаются ссылками.
         if (summoned is not null)
         {
-            summonedSource = "game_line";
             // These exact lines also acknowledge game events (waiting and debrief).
             if (mediaSettings.AiSpeech && writer.Enabled && request.Text != BotLetterTactics.WaitLine && request.Text?.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal) != true)
             {
                 if (request.Text is { } draft) request = request with { Text = Speech.RussianGender.Speaker(draft, !male) };
                 var viewer = request.Channel == ChatChannels.KillerTeam ? botId : (Guid?)null;
                 var (written, fromModel) = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct, answering);
-                summonedSource = fromModel ? "model" : "fallback";
+                source = fromModel ? "model" : "fallback";
                 if (written is not null) request = request with { Text = written };
             }
         }
@@ -107,8 +106,10 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             {
                 var passport = await PassportAsync(state, botId, request.Text!, intent, persona, manner,
                     new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male), genders, earlier, ct);
+                source = "fallback";
                 if ((await writer.WriteAsync(passport, ct)).Text is { } written)
                 {
+                    source = "model";
                     request = request with { Text = written };
                 }
             }
@@ -160,7 +161,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                     : (int)((long)audio.DurationMs * at / spokenWords.Length) };
             }).ToArray() };
         }
-        return new(request, audio, summonedSource);
+        return new(request, audio, source);
     }
 
     private async Task PublishSpeechAsync(GameState state, Guid botId, PreparedSpeech draft, CancellationToken ct)
@@ -178,10 +179,10 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             try { request = request with { MediaId = await chat.SaveBotVoiceAsync(botId, audio, ct) }; }
             catch (AppException e) { logger.LogWarning("Озвучка бота не сохранена: {Error}", e.Message); }
         }
-        await chat.SendAsync(state.Id, botId, request, ct);
-        if (draft.SummonedSource is { } source)
+        await chat.SendAsync(state.Id, botId, request, ct, draft.Source);
+        if (SummonedBot.Find(botId) is not null)
             logger.LogInformation("SummonedAI game={GameId} bot={BotId} round={Round} op=speech_published source={Source}",
-                state.Id, botId, state.Round, source);
+                state.Id, botId, state.Round, draft.Source);
     }
 
     /// <summary>
@@ -336,18 +337,19 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         }
         foreach (var botId in bots.OrderBy(_ => rng.Next()))
         {
-            if (state.Phase == Phase.Night && state.Player(botId).Role.IsKillerTeam())
+            var shortNight = state.Phase == Phase.Night && GameEngine.TruthChooser(state).Id == botId &&
+                !state.Players.Any(p => p.Role == Role.Accomplice) && (solo || state.Player(botId).Role == Role.Ghost);
+            if (shortNight && WaitForNight(botId, phaseSince, now, row.PhaseDeadline, alone: true, seed: state.Seed)) continue;
+            if (state.Phase == Phase.Night && state.Player(botId).Role.IsKillerTeam() && !shortNight)
             {
-                if (now - phaseSince < TimeSpan.FromSeconds(8)) continue;
+                if (now - phaseSince < TimeSpan.FromSeconds(8) &&
+                    (row.PhaseDeadline is not { } end || end - now > TimeSpan.FromSeconds(5))) continue;
                 if (await NightTalkAsync(state, botId, ct)) { return 1; }
                 var recent = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == state.Id &&
                     m.Channel == ChatChannels.KillerTeam && m.CreatedAt >= phaseSince)
                     .OrderByDescending(m => m.CreatedAt).FirstOrDefaultAsync(ct);
-                // Один человек с ботами и без Сообщников: долгая ночь ничего не скрывает (Убийца — точно бот),
-                // обсуждать не с кем — Убийца лишь недолго «думает», человек не ждёт минуту.
-                var alone = solo && !state.Players.Any(p => p.Id != botId && p.Role == Role.Accomplice);
                 if (state.Player(botId).Role == Role.Killer && WaitForNight(botId, phaseSince, now, row.PhaseDeadline,
-                    recent?.CreatedAt, recent?.Text, recent is null ? null : await ReadingTimeAsync(recent, ct), alone)) continue;
+                    recent?.CreatedAt, recent?.Text, recent is null ? null : await ReadingTimeAsync(recent, ct))) continue;
             }
             // На охоте Сообщник-бот не молча подсказывает, а пишет команде, кого и почему подозревает.
             if (state.Phase is Phase.Hunt or Phase.BlackmailerHunt && state.Player(botId).Role == Role.Accomplice &&
@@ -414,10 +416,10 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
     }
 
     public static bool WaitForNight(Guid bot, DateTimeOffset started, DateTimeOffset now, DateTimeOffset? deadline,
-        DateTimeOffset? lastSpeech = null, string? text = null, TimeSpan? speechTime = null, bool alone = false)
+        DateTimeOffset? lastSpeech = null, string? text = null, TimeSpan? speechTime = null, bool alone = false, int seed = 0)
     {
         if (deadline is { } end && end - now <= TimeSpan.FromSeconds(5)) return false;
-        if (alone) return now - started < TimeSpan.FromSeconds(4 + bot.ToByteArray()[0] % 7);
+        if (alone) return now - started < TimeSpan.FromSeconds(25 + (uint)HashCode.Combine(seed, bot) % 21);
         if (now - started >= TimeSpan.FromMinutes(2)) return false;
         return now - started < TimeSpan.FromSeconds(60 + bot.ToByteArray()[0] % 21) ||
             (lastSpeech is { } at && now - at < (speechTime ?? BotDiscussion.SpeechTime(text ?? "")));

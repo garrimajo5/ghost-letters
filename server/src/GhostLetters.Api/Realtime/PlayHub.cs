@@ -14,13 +14,15 @@ namespace GhostLetters.Api.Realtime;
 /// GameView (личная проекция) и GameEvents. Ошибки — HubException с текстом «КОД: сообщение».
 /// </summary>
 [Authorize]
-public sealed class PlayHub(LobbyService lobbies, GameService games, ChatService chat, ReactionService reactions) : Hub
+public sealed class PlayHub(LobbyService lobbies, GameService games, ChatService chat, ReactionService reactions, Infrastructure.Bots.BotAdminService admins) : Hub
 {
     public const string Path = "/hubs/play";
 
     public static string LobbyGroup(Guid lobbyId) => $"lobby:{lobbyId}";
 
     public static string TableGroup(Guid gameId) => $"table:{gameId}";
+
+    public static string ObserverChatGroup(Guid gameId, bool admin) => $"chat:{gameId}:{admin}";
 
     public Task<LobbyDto> SubscribeLobby(Guid lobbyId) => Guard(async () =>
     {
@@ -31,7 +33,10 @@ public sealed class PlayHub(LobbyService lobbies, GameService games, ChatService
 
     public Task UnsubscribeLobby(Guid lobbyId) => Groups.RemoveFromGroupAsync(Context.ConnectionId, LobbyGroup(lobbyId));
 
-    public Task UnsubscribeGame(Guid gameId) => Groups.RemoveFromGroupAsync(Context.ConnectionId, TableGroup(gameId));
+    public Task UnsubscribeGame(Guid gameId) => Task.WhenAll(
+        Groups.RemoveFromGroupAsync(Context.ConnectionId, TableGroup(gameId)),
+        Groups.RemoveFromGroupAsync(Context.ConnectionId, ObserverChatGroup(gameId, true)),
+        Groups.RemoveFromGroupAsync(Context.ConnectionId, ObserverChatGroup(gameId, false)));
 
     /// <summary>Игрок получает личную проекцию через Clients.User; зритель и экран стола — публичную через группу.</summary>
     public Task<GameSnapshot> SubscribeGame(Guid gameId) => Guard(async () =>
@@ -40,6 +45,7 @@ public sealed class PlayHub(LobbyService lobbies, GameService games, ChatService
         if (viewer.IsObserver)
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, TableGroup(gameId));
+            await Groups.AddToGroupAsync(Context.ConnectionId, ObserverChatGroup(gameId, admins.IsAdmin(UserId)));
         }
 
         return await games.SnapshotAsync(gameId, UserId, Context.ConnectionAborted);

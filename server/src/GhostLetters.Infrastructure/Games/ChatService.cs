@@ -19,7 +19,7 @@ public sealed record ChatMessageDto(
     int? DurationMs,
     IReadOnlyList<string> CardIds,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<string>? CardNotes = null, IReadOnlyList<Speech.SpeechCue>? Cues = null);
+    IReadOnlyList<string>? CardNotes = null, IReadOnlyList<Speech.SpeechCue>? Cues = null, string? BotTextSource = null);
 
 /// <param name="CardNotes">Необязательные подписи под картами, по порядку CardIds.</param>
 public sealed record SendChatRequest(string? Channel, string? Text, Guid? MediaId, IReadOnlyList<string>? CardIds,
@@ -43,7 +43,8 @@ public sealed class ChatService(
     MediaLimits mediaLimits,
     IRealtimeNotifier notifier,
     TimeProvider time,
-    Speech.PhraseLearner phrases)
+    Speech.PhraseLearner phrases,
+    Bots.BotAdminService admins)
 {
     public const int MaxTextLength = 1000;
     /// <summary>Карт в одном сообщении: показ на столе может связать все подсказки Призрака с полем.</summary>
@@ -55,7 +56,7 @@ public sealed class ChatService(
     public static readonly string[] VoiceTypes =
         ["audio/aac", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/mpeg", "audio/ogg", "audio/webm", "audio/wav"];
 
-    public async Task<ChatMessageDto> SendAsync(Guid gameId, Guid userId, SendChatRequest request, CancellationToken ct)
+    public async Task<ChatMessageDto> SendAsync(Guid gameId, Guid userId, SendChatRequest request, CancellationToken ct, string? botTextSource = null)
     {
         var channel = request.Channel ?? ChatChannels.Public;
         if (channel is not (ChatChannels.Public or ChatChannels.KillerTeam))
@@ -141,6 +142,7 @@ public sealed class ChatService(
             MediaId = media?.Id,
             CardIds = cards,
             CardNotes = notes,
+            BotTextSource = botTextSource,
             SpeechTimeline = request.Cues is { Count: > 0 } cues ? GameJson.Serialize(cues) : null,
             CreatedAt = time.GetUtcNow(),
         };
@@ -185,6 +187,7 @@ public sealed class ChatService(
             Channel = ChatChannels.Table,
             AuthorId = botId,
             Kind = ChatKinds.Text,
+            BotTextSource = "game_line",
             Text = text,
             CardIds = ids,
             CardNotes = notes.ToList(),
@@ -223,7 +226,8 @@ public sealed class ChatService(
                 select new { m, Duration = media == null ? (int?)null : media.DurationMs })
             .Take(Math.Clamp(limit, 1, 200))
             .ToListAsync(ct);
-        return rows.Select(x => Dto(x.m, x.Duration)).Reverse().ToList();
+        var admin = admins.IsAdmin(userId);
+        return rows.Select(x => Dto(x.m, x.Duration) with { BotTextSource = admin ? x.m.BotTextSource : null }).Reverse().ToList();
     }
 
     public async Task<MediaDto> UploadVoiceAsync(Guid userId, Stream content, long length, string? contentType, int durationMs,
@@ -367,5 +371,5 @@ public sealed class ChatService(
 
     private static ChatMessageDto Dto(ChatMessage m, int? durationMs) => new(
         m.Id, m.GameId, m.Round, m.Channel, m.AuthorId, m.Kind, Bots.SummonedSpeech.ForDisplay(m.AuthorId, m.Text), m.MediaId, durationMs, m.CardIds, m.CreatedAt,
-        m.CardNotes, m.SpeechTimeline is null ? null : GameJson.Deserialize<List<Speech.SpeechCue>>(m.SpeechTimeline));
+        m.CardNotes, m.SpeechTimeline is null ? null : GameJson.Deserialize<List<Speech.SpeechCue>>(m.SpeechTimeline), m.BotTextSource);
 }
