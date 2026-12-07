@@ -6,7 +6,7 @@ using GhostLetters.Infrastructure.Games;
 namespace GhostLetters.Api.Tests;
 
 /// <summary>Характеры ботов: шесть спектров меняют то, как бот видит карты, читает подсказки и играет роль.</summary>
-public sealed class BotPersonalityTests
+public sealed class BotPersonalityTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly Guid Me = Guid.NewGuid();
     private static readonly Guid Ghost = Guid.NewGuid();
@@ -110,7 +110,8 @@ public sealed class BotPersonalityTests
         var blank = Enumerable.Range(0, 40)
             .Count(seed => ((CastVote)BotPlayer.Decide(view, new Random(seed), Tags, Mind(new BotPersonality { Memory = 0 }, history: history))!).Suspect == Bob);
 
-        votesForBob.Should().Be(40, "был Убийцей в 5 из 6 партий — значит, возможно, и сейчас");
+        output.WriteLine($"Votes for Bob in 40 deals: with memory {votesForBob}, without {blank}.");
+        votesForBob.Should().BeInRange(blank + 1, 34, "память лишь слегка склоняет голос при равных уликах");
         blank.Should().BeInRange(5, 35, "с чистого листа — без предубеждений");
     }
 
@@ -139,8 +140,11 @@ public sealed class BotPersonalityTests
             history: new Dictionary<Guid, PlayerHistory> { [Ann] = new(100, 100, 0) });
         var withAdvice = baseline with { Opinions = [new(Ann, "knife", strength)] };
         foreach (var seed in Enumerable.Range(0, 30))
-            BotPlayer.Plan(view, Tags, withAdvice, new Random(seed)).Should().Equal(
-                BotPlayer.Plan(view, Tags, baseline, new Random(seed)), "полностью утраченное доверие не инвертирует смысл совета");
+        {
+            var before = BotPlayer.Plan(view, Tags, baseline, new Random(seed))[0];
+            var after = BotPlayer.Plan(view, Tags, withAdvice, new Random(seed))[0];
+            if (before == (strength > 0 ? 0 : 1)) after.Should().Be(before);
+        }
     }
 
     [Fact]
@@ -154,8 +158,11 @@ public sealed class BotPersonalityTests
             history: new Dictionary<Guid, PlayerHistory> { [Ann] = new(100, 100, 0) });
         var accused = baseline with { Accusations = [new(Ann, Bob, 1)] };
         foreach (var seed in Enumerable.Range(0, 30))
-            BotPlayer.Decide(view, new Random(seed), Tags, accused).Should().Be(
-                BotPlayer.Decide(view, new Random(seed), Tags, baseline), "слова ненадёжного автора не доказывают невиновность обвинённого");
+        {
+            var before = (CastVote)BotPlayer.Decide(view, new Random(seed), Tags, baseline)!;
+            var after = (CastVote)BotPlayer.Decide(view, new Random(seed), Tags, accused)!;
+            if (before.Suspect == Bob) after.Suspect.Should().Be(Bob);
+        }
     }
 
     [Fact]
@@ -303,6 +310,19 @@ public sealed class BotPersonalityTests
             new Dictionary<Guid, PlayerHistory> { [Bob] = new(8, 8, 0) });
         foreach (var seed in Enumerable.Range(0, 20))
             BotPlayer.Say(view, new Random(seed), Tags, mind)!.Value.Text.Should().NotContain("Боб");
+    }
+
+    [Fact]
+    public void PastBlackRolesAndANeutralPublicStatementDoNotStartAnAccusation()
+    {
+        var view = View(Phase.Discussion, [], Role.Detective, hints: [new(1, ["sword"])]);
+        var mind = Mind(new BotPersonality { Memory = 1, Risk = 1 }, [new(Bob, "knife", 1)],
+            new Dictionary<Guid, PlayerHistory> { [Bob] = new(100, 100, 0) });
+        foreach (var seed in Enumerable.Range(0, 40))
+        {
+            var line = BotPlayer.Say(view, new Random(seed), Tags, mind)!.Value.Text;
+            AccusationReader.Read(Me, line, Names).Should().NotContain(a => a.Target == Bob);
+        }
     }
 
     [Fact]

@@ -63,6 +63,7 @@ PROFILES = {
 'food-ingredient': 'food cook hold-in-hand dry kitchen',
 'footwear': 'clothes wear walk soft body',
 'frozen': 'water cold hard melt wet',
+'broken-glass': 'glass broken fragile hard',
 'fuel': 'burn heat ignite dry fuel',
 'fungus': 'grow soft forest biological mushroom',
 'furniture': 'hard home place-on furniture',

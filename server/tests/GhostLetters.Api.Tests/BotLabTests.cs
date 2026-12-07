@@ -32,6 +32,20 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void GlassShardIsReadAsBrokenGlassAcrossPersonalities()
+    {
+        const string shard = "orig_0282", stainedGlass = "orig_0183", ice = "orig_0698";
+        var catalog = Catalog();
+        catalog.NameOf(shard).Should().Be("осколок стекла");
+        BoardRowView[] board = [new(Category.Motive, [stainedGlass, ice])];
+        foreach (var character in SummonedBot.All)
+        {
+            var reading = catalog.AtBoard(board, character.Traits);
+            reading.Similarity(shard, stainedGlass).Should().BeGreaterThan(reading.Similarity(shard, ice), character.Name);
+        }
+    }
+
+    [Fact]
     public void IncidentalActionsDoNotBecomeChecksOnThePassportBoard()
     {
         const string sign = "orig_0466", abacus = "orig_0398", compass = "orig_0227", domino = "zhizha_0040";

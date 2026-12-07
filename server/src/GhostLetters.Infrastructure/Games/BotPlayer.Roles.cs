@@ -102,7 +102,7 @@ public static partial class BotPlayer
             if (Known(id) is { } known) return known.IsKillerTeam() ? 0 : 1;
             var unknown = view.Players.Count(p => !p.IsGhost && p.Id != me.Id && p.KnownRole is null);
             var prior = Math.Min(.9, Math.Max(0, BlackCount() - (me.Role.IsKillerTeam() ? 1 : 0)) / (double)Math.Max(1, unknown));
-            // Память о прошлых партиях — предел сверху: «он всегда был Убийцей» не перевешивается тем, что за столом трое.
+            // Прошлые роли оставляют лишь слабую поправку к доверию даже за маленьким столом.
             return Math.Min(HistoryTrust(id), Math.Clamp((1 - Black(id)) / (1 - prior), 0, 1));
         }
 
@@ -177,10 +177,12 @@ public static partial class BotPlayer
                 (1.5 * Accused(id), mind?.AccusationList.Where(a => a.Target == id && a.Author != me.Id)
                     .Select(a => a.Author).Distinct().Skip(1).Any() == true
                     ? "его вслух подозревали несколько игроков" : "за столом уже прозвучало такое подозрение"),
-                (3 * PastSuspicion(id), "уже бывал Убийцей"),
             };
             var top = reasons.OrderByDescending(r => r.Weight).First();
-            return top.Weight > 0 ? top.Text : "пока прямой улики нет, только ощущение";
+            if (top.Weight > 0) return top.Text;
+            return PastSuspicion(id) > .04
+                ? "помню, как этот игрок играл за чёрных, но в этой партии пока только догадка"
+                : "пока прямой улики нет, только ощущение";
         }
     }
 }

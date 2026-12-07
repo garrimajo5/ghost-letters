@@ -280,7 +280,7 @@
   "orig_0279": [{"tag": "crime", "weight": 0.5, "label": "преступление"}],
   "orig_0280": [{"tag": "camping", "weight": 0.5, "label": "поход"}],
   "orig_0281": [{"tag": "interview", "weight": 0.5, "label": "интервью"}],
-  "orig_0282": [{"tag": "winter", "weight": 0.5, "label": "зима"}],
+  "orig_0282": [],
   "orig_0283": [{"tag": "secret", "weight": 0.5, "label": "тайна"}],
   "orig_0284": [{"tag": "detective", "weight": 0.5, "label": "сыщик"}],
   "orig_0285": [{"tag": "death", "weight": 0.9, "label": "смерть"}],
