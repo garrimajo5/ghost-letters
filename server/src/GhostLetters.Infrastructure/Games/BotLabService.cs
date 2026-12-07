@@ -37,7 +37,10 @@ public sealed record LabLink(string Hint, double Similarity, string Why);
 /// <param name="Rowwise">По каждому ряду отдельно — до общей теории.</param>
 /// <param name="Theory">Общая теория (все подсказки вместе); null — теория выключена.</param>
 public sealed record LabCard(string Card, double Belief, double Rowwise, double? Theory, double Evidence, IReadOnlyList<LabLink> Links);
-public sealed record LabRowThought(string Category, int Vote, bool? Correct, IReadOnlyList<LabCard> Cards);
+public sealed record LabRowThought(string Category, int Vote, bool? Correct, IReadOnlyList<LabCard> Cards)
+{
+    public int? VoteBeforeTableOpinions { get; init; }
+}
 public sealed record LabThought(string Bot, string Color, string About, IReadOnlyList<LabRowThought> Rows,
     IReadOnlyList<string> TheoryBest, IReadOnlyList<string> Unexplained, int? Correct)
 {
@@ -301,7 +304,8 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
             var reading = tags.AtBoard(board, p);
             var journal = BotPlayer.Journal(view, tags, mind)!;
             var theory = BotPlayer.Theory(view, tags, mind);
-            var votes = BotPlayer.Plan(view, tags, mind, new Random(1));
+            var privateVotes = new List<int>();
+            var votes = BotPlayer.Plan(view, tags, mind, new Random(1), votesBeforeDiscussionInfluence: privateVotes);
             var rows = board.Select((r, i) =>
             {
                 bool? ok = request.Truth is { } t && i < t.Count ? votes[i] == t[i] : null;
@@ -311,7 +315,7 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
                     hintCards.Select(h => new LabLink(h, reading.Similarity(h, c),
                             reading.Explain(h, c)))
                         .Where(l => l.Similarity >= .05).OrderByDescending(l => l.Similarity).Take(3).ToList())).ToList();
-                return new LabRowThought(r.Category.ToString(), votes[i], ok, cards);
+                return new LabRowThought(r.Category.ToString(), votes[i], ok, cards) { VoteBeforeTableOpinions = privateVotes[i] };
             }).ToList();
             thoughts.Add(new LabThought(preset.Name, preset.Color, preset.About, rows, theory?.Best ?? [], theory?.Unexplained ?? [],
                 request.Truth is null ? null : rows.Count(r => r.Correct == true)) { Explanations = theory?.Explanations ?? [],
