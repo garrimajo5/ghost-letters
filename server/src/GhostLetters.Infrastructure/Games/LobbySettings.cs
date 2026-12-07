@@ -100,7 +100,7 @@ public sealed record LobbySettings
 
     public PhaseTimers Timers { get; init; } = new();
 
-    /// <summary>Наборы карт; по умолчанию — все пять (961 карта).</summary>
+    /// <summary>Наборы карт; по умолчанию — все пять (787 карт).</summary>
     public IReadOnlyList<string> CardSets { get; init; } = AllCardSets;
 
     public static readonly IReadOnlyList<string> AllCardSets = ["original", "mailbox", "ritual", "mirror", "zhizha"];

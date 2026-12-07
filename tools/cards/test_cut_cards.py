@@ -3,6 +3,7 @@ import os
 import random
 import sys
 import tempfile
+from pathlib import Path
 import unittest
 
 from PIL import Image, ImageDraw
@@ -79,5 +80,8 @@ class SplitBySetsTest(unittest.TestCase):
 
     def test_real_mapping_covers_every_card_once(self):
         mapping = cut_cards.load_set_map()
-        self.assertTrue(set(mapping.values()) <= set(cut_cards.SET_TITLES))
+        self.assertTrue(set(mapping.values()) <= set(cut_cards.SET_TITLES) | {None})
+        manifest = cut_cards.split_by_sets([{"id": k} for k in mapping], mapping)
+        saved = json.loads((Path(__file__).resolve().parents[2] / "client/assets/cards/cards.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["archived"]), set(saved["archived"]))
         self.assertGreater(len(mapping), 700)

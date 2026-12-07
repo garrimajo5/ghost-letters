@@ -17,12 +17,14 @@ class ReviewedTagsTest(unittest.TestCase):
         self.assertEqual([], check_tags.validate(self.root, self.tags, self.details, self.manual, self.assoc))
 
     def test_weighted_review_covers_every_noncustom_card_including_inactive(self):
-        # Server membership at the visual review, including manually moved and inactive cards.
-        ranges = [(1,21),(34,89),(294,330),(332,343),(345,345),(456,456),(563,588),(739,758)]
-        custom = {f'orig_{n:04}' for first,last in ranges for n in range(first,last+1)}
+        manifest = retag_cards.load('cards.json')
+        playable = {c['id'] for s in manifest['sets'] for c in s['cards']}
+        archive = set(manifest['archived'])
+        self.assertTrue(playable.isdisjoint(archive))
+        self.assertEqual(playable | archive, set(self.tags))
         rows = retag_cards.load('weights.json')
         labels = json.loads(retag_cards.LABELS_PATH.read_text(encoding='utf-8'))
-        self.assertEqual(set(self.tags) - custom, set(rows))
+        self.assertEqual(playable, set(rows))
         self.assertEqual({'black': .5, 'white': .5}, rows['orig_0666']['colors'])
         self.assertEqual({'green': 1}, rows['zhizha_0161']['colors'])
         for card, row in rows.items():

@@ -196,9 +196,14 @@ def load_set_map(path: str | None = None) -> dict:
 def split_by_sets(cards: list, set_map: dict) -> dict:
     """Манифест с наборами в постоянном порядке; карты без разметки — в «Оригинальном»."""
     by_set = {code: [] for code in SET_TITLES}
+    archived = []
     for card in cards:
-        by_set.setdefault(set_map.get(card["id"], "original"), []).append(card)
-    return {"version": 1, "sets": [
+        code = set_map.get(card["id"], "original")
+        if code is None:
+            archived.append(card["id"])
+        else:
+            by_set.setdefault(code, []).append(card)
+    return {**({"archived": archived} if archived else {}), "version": 1, "sets": [
         {"code": code, "title": SET_TITLES.get(code, code), "cards": items} for code, items in by_set.items() if items
     ]}
 
