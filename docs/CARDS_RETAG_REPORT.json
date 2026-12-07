@@ -65,7 +65,7 @@
       "target": "orig_0027",
       "distractor": "orig_0117",
       "score": 0.19270006658542532,
-      "distractor_score": 0.37620185994040445,
+      "distractor_score": 0.38344239666224755,
       "passed": false
     },
     {
@@ -74,7 +74,7 @@
       "target": "orig_0027",
       "distractor": "orig_0395",
       "score": 0.19270006658542532,
-      "distractor_score": 0.37620185994040445,
+      "distractor_score": 0.38344239666224755,
       "passed": false
     },
     {
@@ -386,37 +386,37 @@
       {
         "card": "orig_0243",
         "name": "карманные часы",
-        "score": 0.39375989
+        "score": 0.40299673
       },
       {
         "card": "orig_0653",
         "name": "карманные часы",
-        "score": 0.39375989
+        "score": 0.40299673
       },
       {
         "card": "orig_0140",
         "name": "таймер",
-        "score": 0.38140761
+        "score": 0.38930331
       },
       {
         "card": "orig_0117",
         "name": "солнечные часы",
-        "score": 0.37620186
+        "score": 0.3834424
       },
       {
         "card": "orig_0395",
         "name": "солнечные часы",
-        "score": 0.37620186
+        "score": 0.3834424
       },
       {
         "card": "orig_0557",
         "name": "часы",
-        "score": 0.37620186
+        "score": 0.3834424
       },
       {
         "card": "orig_0418",
         "name": "метроном",
-        "score": 0.36548156
+        "score": 0.37146703
       },
       {
         "card": "orig_0054",

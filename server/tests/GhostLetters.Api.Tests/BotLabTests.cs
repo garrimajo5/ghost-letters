@@ -43,7 +43,11 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
             var reading = catalog.AtBoard(board, character.Traits);
             // Cone and tape warn people. A fitness band tracks time or activity.
             foreach (var signal in new[] { "orig_0596", "orig_0508" })
-                reading.Similarity(signal, "orig_0103").Should().BeGreaterThan(reading.Similarity(signal, "orig_0131"), character.Name);
+            {
+                var weak = reading.Similarity(signal, "orig_0131");
+                weak.Should().BeLessThan(.12, character.Name);
+                reading.Similarity(signal, "orig_0103").Should().BeGreaterThan(weak, character.Name);
+            }
             reading.Similarity("orig_0234", "orig_0557").Should().BeGreaterThan(reading.Similarity("orig_0234", "orig_0131"), character.Name);
             reading.Similarity("orig_0250", "orig_0131").Should().BeGreaterThan(reading.Similarity("orig_0596", "orig_0131"), character.Name);
         }
