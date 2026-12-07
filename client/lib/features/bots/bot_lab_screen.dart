@@ -520,7 +520,7 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
           if (unexplained.isNotEmpty)
             Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text('Не объяснил ни один ряд: ${unexplained.map(_name).join(', ')}',
+                child: Text('Без уверенной связи в основной версии: ${unexplained.map(_name).join(', ')}',
                     style: const TextStyle(fontSize: 12, color: AppColors.muted))),
         ]);
   }
@@ -530,7 +530,7 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
     'confirm': 'повтор — закрепляет',
     'combo': 'вместе с другой — на',
     'intent': 'как и говорил отправитель — на',
-    'none': 'ничего не объясняет (ошибка Призрака?)',
+    'none': 'не вижу убедительной связи',
   };
 
   /// Лучшая версия бота: на какую истину читается каждая подсказка.
@@ -550,17 +550,25 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
                   CardImage(cardId: e['hint'] as String, size: 32),
                   const SizedBox(width: 6),
                   Expanded(
-                      child: Text(
-                          '${_name(e['hint'] as String)} — ${_kinds[e['kind']] ?? e['kind']}'
-                          '${e['card'] == null ? '' : ' «${_name(e['card'] as String)}»'}'
-                          '${e['secondCard'] == null ? '' : ' и «${_name(e['secondCard'] as String)}»'}'
-                          '${e['with'] == null ? '' : ' (с «${_name(e['with'] as String)}»)'}'
-                          '${e['card'] == null ? '' : ' ×${((e['lift'] as num?) ?? 1).toStringAsFixed(1)}'}',
-                          style: const TextStyle(fontSize: 12))),
+                      child: Text(_explanationText(e), style: const TextStyle(fontSize: 12))),
                   if (e['card'] != null) CardImage(cardId: e['card'] as String, size: 32),
                   if (e['secondCard'] != null) CardImage(cardId: e['secondCard'] as String, size: 32),
+                  if (e['possibleLink'] case final Map link) CardImage(cardId: link['card'] as String, size: 32),
                 ])),
         ]));
+  }
+
+  String _explanationText(Map e) {
+    final hint = _name(e['hint'] as String);
+    if (e['possibleLink'] case final Map link) {
+      final reading = link['inVersion'] == true ? 'слабо поддерживает' : 'возможная альтернатива';
+      return '$hint — $reading «${_name(link['card'] as String)}». ${link['reason']}';
+    }
+    return '$hint — ${_kinds[e['kind']] ?? e['kind']}'
+        '${e['card'] == null ? '' : ' «${_name(e['card'] as String)}»'}'
+        '${e['secondCard'] == null ? '' : ' и «${_name(e['secondCard'] as String)}»'}'
+        '${e['with'] == null ? '' : ' (с «${_name(e['with'] as String)}»)'}'
+        '${e['card'] == null ? '' : ' ×${((e['lift'] as num?) ?? 1).toStringAsFixed(1)}'}';
   }
 
   Widget _thoughtRow(Map row) {

@@ -40,6 +40,7 @@ void main() {
             'unexplained': <String>[],
             'explanations': [
               {'hint': 'orig_0010', 'round': 1, 'card': 'orig_0001', 'secondCard': 'orig_0003', 'kind': 'direct', 'with': null, 'lift': 2.4},
+              {'hint': 'orig_0011', 'round': 2, 'kind': 'none', 'possibleLink': {'card': 'orig_0002', 'inVersion': false, 'reason': 'общий цвет'}},
             ],
             'rows': [
               {
@@ -148,6 +149,7 @@ void main() {
       await tester.tap(find.text('Закрыть'));
       await tester.pumpAndSettle();
       expect(find.text('корона — указывает на «клетка» и «нож» ×2.4'), findsOneWidget);
+      expect(find.text('шляпа — возможная альтернатива «роза». общий цвет'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

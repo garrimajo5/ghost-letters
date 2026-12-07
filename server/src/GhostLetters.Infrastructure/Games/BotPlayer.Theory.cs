@@ -31,7 +31,10 @@ public sealed record HintTheory(
 public sealed record HintExplanation(string Hint, int Round, string? Card, string Kind, string? With, double Lift)
 {
     public string? SecondCard { get; init; }
+    public PossibleHintLink? PossibleLink { get; init; }
 }
+
+public sealed record PossibleHintLink(string Card, string Reason, bool InVersion);
 
 public static partial class BotPlayer
 {
@@ -339,7 +342,19 @@ public static partial class BotPlayer
                 var (bestLift, bestRow, secondRow) = ReadVersion(j, bestPick);
                 if (bestLift <= 1.5 || bestRow < 0)
                 {
-                    explanations.Add(new HintExplanation(hintCards[j], hintList[j].Round, null, "none", null, 1));
+                    var hint = hintCards[j];
+                    var candidates = view.Board.SelectMany((row, r) => row.Cards.Select((card, c) =>
+                        (Card: card, Score: _reading.Similarity(hint, card), InVersion: c == bestPick[r])))
+                        .OrderByDescending(x => x.Score).ToArray();
+                    var top = candidates[0].Score;
+                    // Report a plausible reading separately from the joint theory's decision.
+                    // A weak alternative is worth naming only if the drawing distinguishes it.
+                    var possible = candidates.FirstOrDefault(x => x.InVersion && x.Score >= Math.Max(.10, .65 * top));
+                    if (possible.Card is null && top >= .10 && (candidates.Length == 1 || top - candidates[1].Score >= .05))
+                        possible = candidates[0];
+                    explanations.Add(new HintExplanation(hint, hintList[j].Round, null, "none", null, 1) {
+                        PossibleLink = possible.Card is null ? null : new(possible.Card, _reading.Explain(hint, possible.Card), possible.InVersion)
+                    });
                     continue;
                 }
                 var card = view.Board[bestRow].Cards[bestPick[bestRow]];

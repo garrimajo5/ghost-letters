@@ -32,7 +32,7 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
-    public void FunnelAndCarvedMasksAreReadableOnTheRecordedBoard()
+    public void StrongAndWeakCluesAreDistinguishedOnTheFbc189ddBoard()
     {
         BoardRowView[] board = [
             new(Category.Motive, ["orig_0023","orig_0377","zhizha_0021","orig_0213","zhizha_0199"]),
@@ -41,6 +41,20 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
             new(Category.Secret, ["zhizha_0003","orig_0538","zhizha_0095","orig_0659","zhizha_0027"])
         ];
         var tags = Catalog();
+        LabHint[] hints = [new(0, ["orig_0217"]), new(1, ["orig_0664","zhizha_0086"]),
+            new(2, ["orig_0641","orig_0138","orig_0673"]), new(3, ["orig_0101","orig_0557","orig_0289"]),
+            new(4, ["orig_0702","orig_0414"])];
+        var replay = BotLabService.Think(new(board.Select(r => new LabRow(r.Category.ToString(), r.Cards)).ToArray(), hints), tags);
+        foreach (var bot in replay.Bots)
+        {
+            var saw = bot.Explanations.Single(e => e.Hint == "orig_0138");
+            saw.Card.Should().Be("orig_0251");
+            saw.Kind.Should().Be("confirm");
+            var barrel = bot.Explanations.Single(e => e.Hint == "orig_0702");
+            barrel.Card.Should().BeNull();
+            barrel.PossibleLink!.Card.Should().Be("orig_0503");
+            barrel.PossibleLink.Reason.Should().Contain("обручи").And.Contain("опора");
+        }
         foreach (var preset in BotPresets.All)
         {
             var read = tags.AtBoard(board, preset.P);
@@ -48,6 +62,10 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
             output.WriteLine($"{preset.Name}: {string.Join(", ", scores.Select(c => $"{c} {read.Similarity("orig_0641", c):F2}"))}");
             scores.Should().Contain("orig_0659");
             read.Explain("orig_0641","orig_0659").Should().Contain("оранжев");
+            read.Similarity("orig_0702","orig_0503").Should().BeInRange(.10,.19);
+            read.Similarity("orig_0702","zhizha_0027").Should().BeLessThan(.10, "wood alone is not the material pair");
+            read.Similarity("orig_0414","orig_0659").Should().BeLessThan(read.Similarity("orig_0414","orig_0023"))
+                .And.BeGreaterThan(read.Similarity("orig_0702","orig_0503"));
             foreach (var hat in new[] { "orig_0023", "orig_0659" })
             {
                 read.Similarity("orig_0664", hat).Should().BeGreaterThan(.1);

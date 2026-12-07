@@ -289,7 +289,7 @@ public sealed class CardTags
 
     public enum LinkKind { None, Surface, Shape, Detail, Meaning }
 
-    private readonly record struct Match(double Meaning, double MeaningOverlap, double Details, double Shape, double Color, double Material, bool HasStructure, string? ColorCue = null)
+    private readonly record struct Match(double Meaning, double MeaningOverlap, double Details, double Shape, double Color, double Material, bool HasStructure, string? ColorCue = null, string[]? MaterialPair = null)
     {
         public Match WithoutAssociationBonus => this with { Meaning = MeaningOverlap };
         private double Subject => Meaning + (1 - Meaning) * Details;
@@ -354,6 +354,23 @@ public sealed class CardTags
                 if (matches.Values.Any(m => m.HasStructure))
                     foreach (var card in matches.Keys.ToArray())
                         matches[card] = matches[card] with { Color = 0, Material = 0 };
+                // Two visibly distinct construction materials together are more informative
+                // than one common surface. Keep their joint signal below a defining purpose.
+                if (tags._graded.Contains(letter))
+                {
+                    var visible = tags._meaningWeights[letter].Where(m => Materials.Contains(m.Key) && m.Value >= .6).ToArray();
+                    if (visible.Length >= 2)
+                        foreach (var card in matches.Keys.ToArray())
+                        {
+                            if (!tags._graded.Contains(card)) continue;
+                            var pair = visible.Select(m => (m.Key, Weight: Math.Min(m.Value, tags._meaningWeights[card].GetValueOrDefault(m.Key))))
+                                .Where(m => m.Weight >= .6).OrderByDescending(m => m.Weight).ThenBy(m => m.Key).Take(2).ToArray();
+                            if (pair.Length < 2) continue;
+                            var signal = Math.Min(.2, 3 * BotTuning.Current.MaterialWeight) * pair[1].Weight;
+                            if (signal > matches[card].Score)
+                                matches[card] = new(0, 0, 0, 0, 0, signal, false, MaterialPair: [pair[0].Key, pair[1].Key]);
+                        }
+                }
                 // A nearly uniform field of colour can point across unrelated objects. A small
                 // accent on a third card is not a rival, but clear semantic alternatives are.
                 if (attention.Color > 0 && tags._graded.Contains(letter))
@@ -397,10 +414,14 @@ public sealed class CardTags
 
         public string Explain(string letter, string target, bool bluff = false) => Similarity(letter, target) <= 0 ? "явной связи не вижу"
             : For(letter, target).ColorCue is { } hue ? "по цвету: " + FeatureLabel(hue)
+            : For(letter, target).MaterialPair is { } pair ? "по материалам: " + string.Join("; ", new[] {letter, target}.Select(card =>
+                $"«{tags.NameOf(card) ?? card}» — " + string.Join(", ", pair.Select(tag =>
+                    tags._meanings[card].First(m => m.Tag == tag).DepictedPart ?? FeatureLabel(tag) ?? tag))))
             : tags.Explain(letter, target, attention, details, secondary, bluff);
 
         public string? ReasonChip(string letter, string target) => Similarity(letter, target) <= 0 ? null
-            : For(letter, target).ColorCue is not null ? "цвет" : tags.ReasonChip(letter, target, attention, secondary, details);
+            : For(letter, target).ColorCue is not null ? "цвет" : For(letter, target).MaterialPair is not null ? "материал"
+            : tags.ReasonChip(letter, target, attention, secondary, details);
     }
 
     public BoardReading AtBoard(IReadOnlyList<Domain.Game.BoardRowView> rows, Bots.BotPersonality? personality = null) =>
