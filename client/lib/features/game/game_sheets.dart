@@ -1014,7 +1014,7 @@ class _ChatSheetState extends ConsumerState<ChatSheet> {
                               padding: const EdgeInsets.only(top: 6),
                               child: Wrap(spacing: 6, runSpacing: 6, children: [
                                 for (var i = 0; i < m.cardIds.length; i++)
-                                  if (!inlineCards.contains(m.cardIds[i]))
+                                  if (m.showsCard(i) && !inlineCards.contains(m.cardIds[i]))
                                   GestureDetector(
                                     key: Key('chat-card-${m.id}-$i'),
                                     onTap: () => showCardZoom(context, m.cardIds[i], caption: m.noteFor(i)),

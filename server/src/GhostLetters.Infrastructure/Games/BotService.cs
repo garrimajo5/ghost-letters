@@ -139,9 +139,12 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             cues.RemoveAll(c => c.Offset >= visible.Length);
         }
         request = request with { Text = visible, Cues = cues };
+        var publicCardSpeech = request.Channel == ChatChannels.Public && request.CardIds is { Count: > 0 } &&
+            !string.IsNullOrWhiteSpace(visible) && !visible.StartsWith(GhostDebrief.Prefix, StringComparison.Ordinal);
+        if (publicCardSpeech) request = Speech.SpeechCues.SpokenAttachments(request, cues);
         var opened = state.Hints.SelectMany(h => h.Cards).ToHashSet();
         var explainsBatch = cues.Where(c => opened.Contains(c.Target)).Select(c => c.Target).Distinct().Skip(1).Any();
-        var keepWhole = explainsBatch || summoned is not null && (visible.Contains(SummonedSpeech.ReportSeparator, StringComparison.Ordinal) ||
+        var keepWhole = publicCardSpeech || explainsBatch || summoned is not null && (visible.Contains(SummonedSpeech.ReportSeparator, StringComparison.Ordinal) ||
             intent?.Thoughts.Any(t => t.Kind == Speech.ThoughtKind.ClaimLost) == true);
         var audio = speech.Enabled && mediaSettings.BotVoice && request.Channel == ChatChannels.Public && request.MediaId is null
             ? await VoiceAsync(state, request with { Text = visible.Split(SummonedSpeech.ReportSeparator, 2)[0] },
@@ -150,7 +153,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         {
             var times = Speech.SpeechCues.Timings(spokenWords, audio.WordTimings);
             request = request with { Cues = cues.Select(c => {
-                var prefix = Speech.SpeechText.For(visible[..c.Offset], request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags);
+                var prefix = Speech.SpeechText.For(visible[..c.Offset], request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags, keepWhole: keepWhole);
                 var at = prefix.Length;
                 while (at < spokenWords.Length && !char.IsLetterOrDigit(spokenWords[at])) at++;
                 return c with { AtMs = at >= spokenWords.Length ? null : times.TryGetValue(at, out var time) ? time
@@ -188,7 +191,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         Speech.SpeechMood? mood, bool keepWhole, CancellationToken ct)
     {
         var names = new List<string>();
-        var text = Speech.SpeechText.For(request.Text, request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags, names);
+        var text = Speech.SpeechText.For(request.Text, request.CardIds ?? [], request.CardNotes, state.Board, state.Hints, tags, names, keepWhole: keepWhole);
         if (text.Length == 0) return null;
         return await speech.SynthesizeBotAsync(botId, voice, role, text, names, ct, mood, fitToTurn: true, keepWhole: keepWhole);
     }

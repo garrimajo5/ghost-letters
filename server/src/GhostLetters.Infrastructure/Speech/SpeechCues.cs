@@ -58,6 +58,38 @@ public static partial class SpeechCues
     public static bool NamesCard(string line, string name) => name.Length > 0 && Regex.IsMatch(line,
         @"(?<![\p{L}\d])(?:" + NamePattern(name) + @")(?![\p{L}\d])", RegexOptions.IgnoreCase);
 
+    // The full planner report can stay in the chat foldout. Only gestures made in the
+    // spoken line become public claims that other players can see and reason about.
+    public static SendChatRequest SpokenAttachments(SendChatRequest request, IReadOnlyList<SpeechCue> cues)
+    {
+        if (request.CardIds is not { Count: > 0 } cards) return request;
+        var pointed = cues.Where(c => !c.Player).Select(c => c.Target).ToHashSet();
+        var kept = new List<(int Original, string Note, int? Source)>();
+        for (var i = 0; i < cards.Count; i++)
+        {
+            if (!pointed.Contains(cards[i])) continue;
+            var note = request.CardNotes?.ElementAtOrDefault(i) ?? "";
+            var colon = note.LastIndexOf(':');
+            if (colon < 0 || !int.TryParse(note[(colon + 1)..], out var source))
+            {
+                kept.Add((i, note, null));
+                continue;
+            }
+            var label = note[..colon];
+            if (source >= 0 && source < cards.Count && pointed.Contains(cards[source]) &&
+                TableReasoning.IsSource(request.CardNotes?.ElementAtOrDefault(source) ?? ""))
+                kept.Add((i, label, source));
+            else if (!label.StartsWith("проверял", StringComparison.Ordinal))
+                kept.Add((i, label, null));
+            else if (label.Contains("думаю", StringComparison.Ordinal))
+                kept.Add((i, "думаю, эта", null));
+        }
+        return request with {
+            CardIds = kept.Select(c => cards[c.Original]).ToArray(),
+            CardNotes = kept.Select(c => c.Source is int index ? $"{c.Note}:{kept.FindIndex(k => k.Original == index)}" : c.Note).ToArray()
+        };
+    }
+
     public static string Plain(string text) => Code().Replace(text, "");
 
     internal static bool MatchesHints(string text, IReadOnlyList<HintGroupView> hints, IReadOnlySet<string> allowed) =>

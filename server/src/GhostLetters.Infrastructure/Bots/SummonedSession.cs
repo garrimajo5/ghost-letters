@@ -23,7 +23,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
 
     public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct)
     {
-        var choices = Options(view, proposed);
+        var choices = Options(view, proposed, tags, bot.Traits);
+        proposed = choices[0];
         var finalBallot = proposed is CastVote { Suspect: not null };
         if (choices.Count < 2 && !finalBallot) return new(proposed);
         if (!writer.Enabled)
@@ -65,8 +66,22 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         return new(proposed);
     }
 
-    public static IReadOnlyList<GameCommand> Options(PlayerView view, GameCommand proposed) =>
-        Choices(view, proposed).Prepend(proposed).DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
+    public static IReadOnlyList<GameCommand> Options(PlayerView view, GameCommand proposed, CardTags? tags = null, BotPersonality? personality = null)
+    {
+        var choices = Choices(view, proposed).Prepend(proposed)
+            .DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
+        if (proposed is not SendLetter || choices.Count < 2 || tags is null ||
+            view.Me?.Role.IsDetectiveTeam() != true) return choices;
+
+        var reading = tags.AtBoard(view.Board, personality);
+        var minimum = GhostCluePolicy.PlausibleMatch((personality ?? BotPersonality.Default).Risk);
+        var useful = view.Me.Hand.Where(letter => view.Board.Any(row =>
+            row.Cards.Any(target => reading.Similarity(letter, target) >= minimum))).ToHashSet();
+        // For two-letter turns, keep a required filler when the hand offers only one useful check.
+        var letters = choices.Cast<SendLetter>().ToList();
+        var best = letters.Max(move => move.CardIds.Count(useful.Contains));
+        return letters.Where(move => move.CardIds.Count(useful.Contains) == best).Cast<GameCommand>().ToList();
+    }
 
     private static IEnumerable<GameCommand> Choices(PlayerView view, GameCommand proposed)
     {

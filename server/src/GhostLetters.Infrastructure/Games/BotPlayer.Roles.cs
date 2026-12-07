@@ -133,6 +133,27 @@ public static partial class BotPlayer
             return Math.Min(2, .5 * useless);
         }
 
+        private Dictionary<Guid, double>? _unclearLetters;
+
+        // A bad hand can force a useless letter. One such public report is a small
+        // signal; several independent rounds count more, with a ceiling.
+        private double UnclearLetters(Guid author)
+        {
+            if (Classic || KillerTeam) return 0;
+            if (_unclearLetters is not null) return _unclearLetters.GetValueOrDefault(author);
+            var misses = ReportedMisses();
+            _unclearLetters = [];
+            if (misses.Count == 0 || view.Board.Count == 0 ||
+                view.Board.Any(row => row.Cards.Any(card => tags.Of(card).Count == 0))) return 0;
+            foreach (var reports in misses.Where(c => tags.Of(c.Card).Count > 0).GroupBy(c => c.Author))
+            {
+                var weight = reports.GroupBy(c => c.Round).Sum(round => round.Max(c =>
+                    Math.Max(0, 1 - HintTop(c.Card) / RevealFallback)) * Recall(round.Key, .6));
+                _unclearLetters[reports.Key] = Math.Min(.85, .32 * weight);
+            }
+            return _unclearLetters.GetValueOrDefault(author);
+        }
+
         private double ReportSuspicion(Guid id)
         {
             if (!BotTuning.Current.ClaimLogicBlack || !LogicOn || !ReportedMisses().Any(c => c.Author == id)) return 0;
@@ -149,6 +170,7 @@ public static partial class BotPlayer
                 (BotTuning.Current.LieDetect * LiedChecks(id), "отверг карту, на которую ясно указывает открытое письмо"),
                 (RepeatedClaim(id) ? 3.1 : 0, "дважды назвал своим одно и то же письмо — брошенное письмо в руку не возвращается"),
                 (ClaimConflict(id), "назвал своим письмо, которое было не его"),
+                (UnclearLetters(id), "я не вижу, какую карту поля можно было проверить таким письмом"),
                 (.6 * Useless(id), "проверяет уже ясные ряды — пользы от него мало"),
                 ((0.5 + P.Strictness) * ChatContrarian(id), "его версия хуже объясняет открытые подсказки, чем соседние карты"),
                 (Contrarian(id), "его голоса расходятся с моим чтением подсказок"),

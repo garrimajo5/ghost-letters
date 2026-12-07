@@ -53,6 +53,40 @@ public sealed class BotClaimLogicTests(Xunit.Abstractions.ITestOutputHelper outp
     private static ChatOpinion Check(Guid who, string card, string letter) => new(who, card, .5, IsCheck: true, SourceCard: letter) { Round = 2, ExplicitCut = true };
 
     [Fact]
+    public void UnrelatedReportedLetterRaisesSuspicionModestlyWithoutCuttingACard()
+    {
+        using var tuning = BotTuning.Use(On);
+        var view = View() with { Me = new(Me, Role.Detective, [], []) };
+        BotJournal Read(params ClaimedLetter[] claims) => BotPlayer.Journal(view, Tags, Mind([]) with { Claims = claims })!;
+        var before = Read();
+        var after = Read(new ClaimedLetter(Ann, "stone", 1));
+        output.WriteLine($"unrelated report: {before.Black[Ann]:F3} -> {after.Black[Ann]:F3}");
+        after.Black[Ann].Should().BeInRange(before.Black[Ann] + .001, before.Black[Ann] + .15);
+        after.Evidence.Should().BeEquivalentTo(before.Evidence);
+        after.RoleSupport(Ann).Should().BeApproximately(after.Suspicion[Ann], .00001);
+        after.Clues.Should().ContainSingle(c => c.Kind == ClueKind.Useless && c.Source == Ann);
+        Read(new ClaimedLetter(Ann, "missing-tags", 1)).Black[Ann].Should().Be(before.Black[Ann]);
+        Read(new ClaimedLetter(Ann, "ship", 1)).Clues.Should().NotContain(c => c.Kind == ClueKind.Useless);
+        Read(new ClaimedLetter(Ann, "stone", 1), new ClaimedLetter(Ann, "stone", 1)).Black[Ann].Should().Be(after.Black[Ann]);
+    }
+
+    [Fact]
+    public void DetectiveAndSummonedLetterChoicesKeepUsefulChecksWhenTheHandAllows()
+    {
+        var view = View() with { Me = new(Me, Role.Detective, ["stone", "ship", "unrelated"], []),
+            AllowedCommands = [nameof(SendLetter)] };
+        for (var seed = 0; seed < 16; seed++)
+            ((SendLetter)BotPlayer.Decide(view, new Random(seed), Tags, Mind([]))!).CardIds.Should().Equal("ship");
+        var bad = new SendLetter(["stone"]);
+        IReadOnlyList<SendLetter> Options(PlayerView v, SendLetter move) =>
+            SummonedSession.Options(v, move, Tags, BotPersonality.Default).Cast<SendLetter>().ToList();
+        Options(view, bad).Should().ContainSingle().Which.CardIds.Should().Equal("ship");
+        Options(view, new SendLetter(["stone", "unrelated"])).Should().HaveCount(2).And.OnlyContain(l => l.CardIds.Contains("ship"));
+        Options(view with { Me = view.Me! with { Role = Role.Killer } }, bad).Should().HaveCount(3);
+        Options(view with { Me = view.Me! with { Hand = ["stone","unrelated"] } }, bad).Should().HaveCount(2);
+    }
+
+    [Fact]
     public void ThreeCheckedIt_TwoBlacks_SoAtLeastOneIsHonest()
     {
         var one = Mind([Check(Ann, "ring", "crown")]);

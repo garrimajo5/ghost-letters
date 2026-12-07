@@ -504,7 +504,7 @@ class _TableArea extends StatelessWidget {
     final sources = [for (var i = 0; i < statement.cardIds.length; i++) if (theorySource(statement.noteFor(i) ?? '')) i];
     final many = sources.length > 1;
     for (var i = 0; i < statement.cardIds.length; i++) {
-      if (statement.cardIds[i] != id) continue;
+      if (statement.cardIds[i] != id || !statement.showsCard(i)) continue;
       if (typing?.current?.id == statement.id && !typing!.isRevealed(i)) continue;
       final note = statement.noteFor(i) ?? '';
       final k = sources.indexOf(i);
@@ -543,7 +543,7 @@ class _TableArea extends StatelessWidget {
     }
     if (statement == null) return null;
     final i = statement.cardIds.indexOf(id);
-    if (i < 0) return null;
+    if (i < 0 || !statement.showsCard(i)) return null;
     // Подсветка — когда реплика до карты дошла.
     if (typing?.current?.id == statement.id && !typing!.isRevealed(i)) return null;
     final note = statement.noteFor(i) ?? '';
@@ -1808,8 +1808,11 @@ class _SayStrip extends StatelessWidget {
     } else {
       final m = statement;
       if (m != null) {
-        final sources = {for (var i = 0; i < m.cardIds.length; i++) if (theorySource(m.noteFor(i) ?? '')) m.cardIds[i], ...m.cardIds};
         final typing = this.typing;
+        final sources = [
+          for (var i = 0; i < m.cardIds.length; i++)
+            if (m.showsCard(i) && (typing?.current?.id != m.id || typing!.isRevealed(i))) m.cardIds[i],
+        ];
         children.addAll([
           Avatar(nickname: screen.nick(m.authorId), color: screen.colorOf(m.authorId), photoId: screen.photoOf(m.authorId), size: 26),
           const SizedBox(width: 6),
@@ -2031,7 +2034,7 @@ class _Dialog extends StatelessWidget {
         if (m.cardIds.isNotEmpty)
           Wrap(spacing: 4, runSpacing: 4, children: [
             for (var i = 0; i < m.cardIds.length; i++)
-              GestureDetector(onTap: () => showCardZoom(context, m.cardIds[i], caption: m.noteFor(i)),
+              if (m.showsCard(i) && (!typed || typing.isRevealed(i))) GestureDetector(onTap: () => showCardZoom(context, m.cardIds[i], caption: m.noteFor(i)),
                 child: CardImage(key: Key('dialog-card-${m.id}-$i'), cardId: m.cardIds[i], size: 36, radius: 5)),
           ]),
       ]),

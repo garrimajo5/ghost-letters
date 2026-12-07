@@ -32,7 +32,7 @@ public static partial class SpeechText
 
     /// <param name="namesUsed">Сюда складываются подставленные названия карт (для проверки пересказа).</param>
     public static string For(string? text, IReadOnlyList<string> cardIds, IReadOnlyList<string>? notes,
-        IReadOnlyList<BoardRow> board, IReadOnlyList<HintGroup> hints, CardTags tags, ICollection<string>? namesUsed = null)
+        IReadOnlyList<BoardRow> board, IReadOnlyList<HintGroup> hints, CardTags tags, ICollection<string>? namesUsed = null, bool keepWhole = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
         var source = French(text.Trim());
@@ -84,7 +84,7 @@ public static partial class SpeechText
         spoken = spoken.Replace(Named + " — ", ", ").Replace(Named, "");
         spoken = Symbols().Replace(spoken, " ");
         spoken = Spaces().Replace(spoken, " ").Replace(" .", ".").Replace(" ,", ",").Replace("..", ".").Trim();
-        return Cut(spoken);
+        return keepWhole ? spoken : Cut(spoken);
     }
 
     private static readonly (string From, string To)[] FrenchWords =
