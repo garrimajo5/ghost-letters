@@ -52,7 +52,7 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
             reading.Similarity(abacus, domino).Should().BeGreaterThan(threshold);
             foreach (var incidental in new[] { "orig_0146", "orig_0192", "orig_0709", "zhizha_0104" })
                 reading.Similarity(incidental, opener).Should().BeLessThan(threshold, character.Name);
-            foreach (var direct in new[] { "orig_0280", "orig_0137", "orig_0092", "zhizha_0189" })
+            foreach (var direct in new[] { "orig_0280", "orig_0137", "orig_0092", "orig_0656", "zhizha_0189" })
                 reading.Similarity(direct, opener).Should().BeGreaterThan(threshold, character.Name);
         }
     }
