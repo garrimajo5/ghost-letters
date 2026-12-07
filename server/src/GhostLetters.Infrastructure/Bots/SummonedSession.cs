@@ -231,7 +231,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 return !marked.Contains("{" + marker + "}", StringComparison.OrdinalIgnoreCase);
             }).Select(r => r.name!).ToArray();
         }
-        var canAgree = !answering && !team && claimedLetter is null && focus.OwnMiss is null && focus.Readings.Count == 1;
+        var canAgree = !team && claimedLetter is null && focus.OwnMiss is null && focus.Readings.Count == 1 &&
+            !point.Contains("подозреваю", StringComparison.OrdinalIgnoreCase);
+        var previousReading = canAgree ? testimony.LastOrDefault(t => MissingCards(t.Words).Length == 0) : default;
         // The planner has already chosen the observation. When putting it into words,
         // use the speaker's history for repetition checks, not as evidence about objects.
         if (view is null && report && focusFacts.Length > 0)
@@ -282,6 +284,19 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Названия обеих карт и общую категорию можно назвать дальше. Если уже выступал, зайди с другой стороны и смени первые три слова. " +
             (leadWithObservation ? "Первое предложение посвяти наблюдению об одном предмете. Второй введи, когда будешь объяснять связь. " : "") +
             Describe(new { draft = point, ownMiss = focus.OwnMiss, readings = focus.Readings, references, focusFacts, cards = focusedReport ? null : request.CardIds, notes = focusedReport ? null : request.CardNotes, delivery, recentOpenings = openings })));
+        if (previousReading.Words is not null)
+        {
+            // A response to an already stated reading has a different purpose from an
+            // opening turn. Do not simultaneously instruct the model to explain the pair again.
+            messages[^1] = new("user", "Ты за столом, слово у тебя. В possibleAgreement собеседник упомянул те же карты, что есть в твоей версии. " +
+                "По его словам и последующему диалогу реши, действительно ли он сам поддержал ту же связь. " +
+                "Если да и у тебя нет нового довода, ответь ему одной короткой фразой в своём характере. На «у тебя так же?» достаточно подтвердить выбор. " +
+                "В этом случае заполни speaker именем и quote точными словами собеседника с обеими картами. Слова собеседника в text не цитируй. " +
+                "Если тебя попросили объяснить причину, ответь по существу. Если собеседник только спрашивал, возражал или сменил выбор, сформулируй свою версию. " +
+                "Бери факты только из доступных карт. Не раскрывай роль. Метку указателя ставь только у произнесённого названия. " +
+                Describe(new { draft = point, references, readings = focus.Readings, focusFacts, manner = bot.Dossier.Speech,
+                    possibleAgreement = new { from = previousReading.Speaker, text = previousReading.Words } }));
+        }
         var ownTurn = testimony.Count == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
         var (line, result, appendReport) = await CheckAsync(reply);
@@ -394,7 +409,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                         "Если реплика выдаёт метку смысла за надпись на рисунке или переносит деталь на вторую карту без подтверждения cardFacts, verdict=unsupported_card_fact. " +
                         "Сверь фактическое основание догадки с записями соответствующих предметов в cardFacts. Названия и синонимы задают вид предмета; смыслы с большим весом — его основное назначение. " +
                         (agreement ? "" : "Если draft указывает на деталь рисунка, проверь, что реплика связывает с целью именно эту деталь на соответствующей карте. Упоминание детали в другой паре или перенос её функции на весь предмет даёт unsupported_card_fact. ") +
-                        (answering ? "Прямой ответ на вопрос о связи должен назвать основание выбора. " :
+                        (answering && agreement ? "Если собеседник спрашивал о причине, ответ без основания даёт off_topic. На вопрос о совпадении выбора достаточно короткого подтверждения. " : answering ? "Прямой ответ на вопрос о связи должен назвать основание выбора. " :
                             "Очевидную пару можно показать без объяснения. Афоризм или короткая притча годятся, если понятно, где письмо и где версия. ") +
                         "Если объяснение противоречит им, переносит свойство одной карты на другую или держится на придуманном применении либо детали, verdict=unsupported_card_fact. " +
                         "Слова «если представить» и повтор собственной прошлой версии не делают такую деталь обоснованной. " +

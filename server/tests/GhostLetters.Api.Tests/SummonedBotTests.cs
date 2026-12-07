@@ -157,11 +157,13 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
 
     private sealed class AgreementModel(string quote, bool echo) : HttpMessageHandler
     {
+        public bool HeardAgreement { get; private set; }
         public int Attempts { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
             var reviewing = body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review";
+            if (!reviewing) HeardAgreement |= body.GetProperty("messages").EnumerateArray().Last().Str("content").Contains("possibleAgreement");
             var answer = reviewing ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new {
                 text = ++Attempts == 1 && echo ? quote : "Бис, я с тобой.",
                 speaker = "Бис", quote
@@ -192,6 +194,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         result.Result.Outcome.Should().Be(supportsPair ? "accepted" : "planner_links");
         if (supportsPair) result.Words.Should().Be("Бис, я с тобой.");
         model.Attempts.Should().Be(!supportsPair || echo ? 2 : 1);
+        model.HeardAgreement.Should().Be(supportsPair);
     }
 
     private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false) : HttpMessageHandler
