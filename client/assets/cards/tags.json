@@ -673,7 +673,7 @@
   "orig_0672": ["princess", "art", "decorate", "display", "hard", "statue", "ceramic", "dress", "shape-humanoid", "dominant-green"],
   "orig_0673": ["notebook", "read", "hold-in-hand", "paper", "light-weight", "information", "write", "school", "subject-paper-sheet", "shape-flat", "dominant-white"],
   "orig_0674": ["knife", "tool", "hold-in-hand", "cut", "sharp", "hard", "metal", "kitchen", "shape-stick", "dominant-gray"],
-  "orig_0675": ["postage-stamp", "read", "display", "information", "light-weight", "sign", "paper", "sticky", "shape-flat", "dominant-white"],
+  "orig_0675": ["postage-stamp", "letter", "subject-paper-sheet", "attach", "communication", "light-weight", "paper", "sticky", "helmet", "shape-flat", "dominant-white"],
   "orig_0676": ["paper-towel", "tool", "hold-in-hand", "clean", "hygiene", "light-weight", "paper", "soft", "shape-cylinder", "dominant-white"],
   "orig_0677": ["robot-vacuum", "electric", "hard", "use", "tool", "device", "plastic", "clean", "shape-flat", "dominant-black"],
   "orig_0678": ["sushi", "food", "eat", "cook", "kitchen", "edible", "soft", "fish", "shape-box", "dominant-orange"],

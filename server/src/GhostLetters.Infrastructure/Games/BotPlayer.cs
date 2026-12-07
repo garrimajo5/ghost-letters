@@ -261,7 +261,7 @@ public static partial class BotPlayer
                 // An actually plausible missed letter already contributes in ClaimLogic.
                 // Its author's stated target still matters when the letter scarcely supports it.
                 if (BotTuning.Current.ClaimLogicBlack && o.IsCheck && (o.Round is null || o.SourceCard is { } src &&
-                    VanishWeight(src, o.CardId) >= BotTuning.Current.VanishBar)) continue;
+                    VanishWeight(src, o.CardId, o.Round ?? view.Round) >= BotTuning.Current.VanishBar)) continue;
                 // Подсказка указывает именно на эту карту: она — единственное явное лучшее совпадение, а не одна из равных.
                 var matches = view.Hints.Where(h => !o.IsCheck || h.Round <= o.Round).SelectMany(h => h.Cards)
                     .Where(h => h != o.SourceCard && Rank(h, o.CardId) == 0)
@@ -317,6 +317,15 @@ public static partial class BotPlayer
             return Rank(hint, card) < MyBreadth ? read : read * (1 - P.Strictness);
         }
 
+        private readonly Dictionary<int, LetterReading> _letterReadings = new();
+
+        private LetterReading ReadingBefore(int round)
+        {
+            if (!_letterReadings.TryGetValue(round, out var reading))
+                _letterReadings[round] = reading = new(view, Sim, round);
+            return reading;
+        }
+
         private readonly Dictionary<string, double> _hintTops = new();
 
         /// <summary>
@@ -324,13 +333,15 @@ public static partial class BotPlayer
         /// исчезновения верно другое: Призрак открыл бы письмо ради любой карты, с которой оно связано ясно
         /// (<see cref="GhostCluePolicy.WouldReveal"/>). Кинули животное, на поле несколько животных — под сомнением все.
         /// </summary>
-        private double VanishWeight(string letter, string card)
+        private double VanishWeight(string letter, string card, int round)
         {
-            var sim = Sim(letter, card);
-            if (Classic || !BotTuning.Current.VanishedFocus) return sim;
-            var read = GhostCluePolicy.Read(sim, HintTop(letter), Focus);
+            if (Classic || !BotTuning.Current.VanishedFocus) return Sim(letter, card);
+            var reading = ReadingBefore(round);
+            var sim = reading.Match(letter, card);
+            var top = reading.Top(letter);
+            var read = GhostCluePolicy.Read(sim, top, Focus);
             if (!BotTuning.Current.VanishWide || sim <= read) return read;
-            return GhostCluePolicy.WouldReveal(sim, TopOtherThan(letter, card)) ? sim : read;
+            return GhostCluePolicy.WouldReveal(sim, top) ? sim : read;
         }
 
         /// <summary>Наибольшее сходство письма с картами поля, кроме самой карты (она в этой проверке — гипотетическая истина).</summary>
@@ -772,7 +783,7 @@ public static partial class BotPlayer
         {
             if (Classic || KillerTeam || BotTuning.Current.OthersVanished <= 0) return 0;
             return BotTuning.Current.OthersVanished * ReportedMisses().Sum(report =>
-                Trust(report.Author) * VanishWeight(report.Card, card) * OutshoneFactor(report.Card, report.Round, card)
+                Trust(report.Author) * VanishWeight(report.Card, card, report.Round) * OutshoneFactor(report.Card, report.Round, card)
                 * Recall(report.Round, .6));
         }
 
@@ -1055,7 +1066,8 @@ public static partial class BotPlayer
                 // Боты 3.0: письмо, которое по модели стола даст больше всего информации. В начале это широкая
                 // проверка (похожа на несколько правдоподобных карт), когда ряды проясняются — узкая, по неясному.
                 var model = Model();
-                return me.Hand.OrderByDescending(h => HintTop(h) >= RevealFallback)
+                model = model.WithReading(ReadingBefore(view.Round).Match);
+                return me.Hand.OrderByDescending(h => ReadingBefore(view.Round).Top(h) >= RevealFallback)
                     .ThenByDescending(h => model.InfoGain(h) + P.Variability * .05 * rng.NextDouble() + Noise()).Take(count).ToList();
             }
             else if (!Classic && BotTuning.Current.Probe && !ExpertAims() && Probe() is { } probe)
@@ -1069,16 +1081,18 @@ public static partial class BotPlayer
                 // так письмо действительно попадает в истину. Неясные для стола ряды — с небольшим приоритетом.
                 var picked = new List<string>();
                 var usedRows = new HashSet<int>();
-                var all = view.Board.SelectMany(r => r.Cards).ToList();
-                var strict = BotTuning.Current.LetterBase + BotTuning.Current.LetterStrict * P.Strictness;
+                var expertReading = ReadingBefore(view.Round);
                 while (picked.Count < count)
                 {
                     var best = (from r in Enumerable.Range(0, view.Board.Count).Where(r => !usedRows.Contains(r))
                                 let aim = Card(r, known[r])
                                 let unclear = .1 * (1 - Math.Clamp(Certainty(r), 0, 1))
                                 from h in me.Hand.Where(h => !picked.Contains(h))
-                                select (Row: r, Letter: h, Kind: _reading.Kind(h, aim), Score: Sim(h, aim) - strict * Best(h, all.Where(c => c != aim)) + unclear + Noise()))
-                        .OrderByDescending(x => x.Kind).ThenByDescending(x => x.Score).FirstOrDefault();
+                                let match = expertReading.Match(h, aim)
+                                let top = expertReading.Top(h)
+                                select (Row: r, Letter: h, Readable: GhostCluePolicy.WouldReveal(match, top),
+                                    Kind: _reading.Kind(h, aim), Score: match - LetterStrictness * expertReading.StrongestAlternative(h, aim) + unclear + Noise()))
+                        .OrderByDescending(x => x.Readable).ThenByDescending(x => x.Kind).ThenByDescending(x => x.Score).FirstOrDefault();
                     if (best.Letter is null) break;
                     picked.Add(best.Letter);
                     usedRows.Add(best.Row);
@@ -1093,12 +1107,15 @@ public static partial class BotPlayer
             }
 
             // Строгий выбирает письмо, похожее на цель и ни на что больше на поле, — чтобы проверить ровно её.
-            var board = view.Board.SelectMany(r => r.Cards).Where(c => c != target).ToList();
+            var context = ReadingBefore(view.Round);
             // Письмо должно ясно проверять одну карту: похожее на цель и ни на что больше на поле —
             // тогда Призраку есть что открыть, а исчезновение однозначно говорит «не эта».
-            double Pick(string h) => Classic ? Sim(h, target) : Sim(h, target) - (BotTuning.Current.LetterBase + BotTuning.Current.LetterStrict * P.Strictness) * Best(h, board);
-            return me.Hand.OrderByDescending(h => _reading.Kind(h, target)).ThenByDescending(h => Pick(h) + Soft("letter:" + h, .5 * BotTuning.Current.SoftLetters) + Noise()).Take(count).ToList();
+            double Pick(string h) => Classic ? Sim(h, target) : context.Match(h, target) - LetterStrictness * context.StrongestAlternative(h, target);
+            return me.Hand.OrderByDescending(h => Classic || GhostCluePolicy.WouldReveal(context.Match(h, target), context.Top(h)))
+                .ThenByDescending(h => _reading.Kind(h, target)).ThenByDescending(h => Pick(h) + Soft("letter:" + h, .5 * BotTuning.Current.SoftLetters) + Noise()).Take(count).ToList();
         }
+
+        private double LetterStrictness => BotTuning.Current.LetterBase + BotTuning.Current.LetterStrict * P.Strictness;
 
         private Bots.TableModel? _model;
 
@@ -1160,7 +1177,7 @@ public static partial class BotPlayer
         {
             kind = CardTags.LinkKind.None;
             var cards = view.Board.SelectMany((r, ri) => r.Cards.Select((c, ci) => (Card: c, Row: ri, Column: ci))).Where(x => x.Card != letter)
-                .Select(x => (x.Card, x.Row, x.Column, S: Sim(letter, x.Card))).OrderByDescending(x => x.S).ToList();
+                .Select(x => (x.Card, x.Row, x.Column, S: ReadingBefore(view.Round).Match(letter, x.Card))).OrderByDescending(x => x.S).ToList();
             if (cards.Count < 2 || cards[0].S <= 0) return 0;
             var top = cards[0];
             kind = _reading.Kind(letter, top.Card);
@@ -1361,15 +1378,18 @@ public static partial class BotPlayer
         /// </summary>
         private List<(int Row, int Column)> Checked(string letter, bool wide = false)
         {
+            var reading = ReadingBefore(RoundOf(letter) ?? view.Hints.FirstOrDefault(h => h.Cards.Contains(letter))?.Round ?? view.Round);
             var scored = Enumerable.Range(0, view.Board.Count)
                 .SelectMany(r => Enumerable.Range(0, view.Board[r].Cards.Count).Select(c => (Row: r, Column: c)))
-                .Select(x => (x, s: Sim(letter, Card(x.Row, x.Column))))
+                .Select(x => (x, s: Classic ? Sim(letter, Card(x.Row, x.Column)) : reading.Match(letter, Card(x.Row, x.Column))))
                 .Where(x => x.s > 0 && Card(x.x.Row, x.x.Column) != letter)
                 .OrderByDescending(x => x.s).ToList();
             if (scored.Count == 0) return [];
             // Слабая побочная связь — не проверка: Призрак открыл бы письмо ради сильной, её и вычёркиваем.
             // Строгий отсекает всё, что заметно слабее лучшей связи; широкий — только совсем слабое.
-            var cut = Classic ? 0 : Math.Max(RevealFallback, scored[0].s * BotTuning.Current.CheckRelative * (.5 + .5 * P.Strictness));
+            var minRelative = BotTuning.Current.CheckRelative * (.5 + .5 * P.Strictness);
+            if (wide) minRelative = Math.Max(minRelative, BotTuning.Current.GhostClear);
+            var cut = Classic ? 0 : Math.Max(RevealFallback, scored[0].s * minRelative);
             var wideEnough = wide && !Classic && BotTuning.Current.VanishWide;
             return scored.Where((x, i) => i < MyBreadth && x.s >= cut ||
                     (wideEnough && GhostCluePolicy.WouldReveal(x.s, scored[0].s)))

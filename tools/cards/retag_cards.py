@@ -106,6 +106,7 @@ PROFILES = {
 'sculpture': 'art decorate display hard statue',
 'seat': 'furniture sit-on rest hard home',
 'shelter': 'enter shelter lie-on light-weight travel',
+'postage': 'letter subject-paper-sheet attach communication light-weight',
 'signage': 'read display information light-weight sign',
 'smoking': 'hold-in-hand burn inhale hot smoke',
 'sport-swing': 'sport sportsman hold-in-hand swing hard handle',

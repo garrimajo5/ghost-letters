@@ -38,6 +38,8 @@ public sealed class TableModel
     /// </summary>
     public TableModel WithClarity(double clarity) => new(_rows, _p, _sim, _focus, Math.Clamp(clarity, 0, 1));
 
+    internal TableModel WithReading(Func<string, string, double> similarity) => new(_rows, _p, similarity, _focus, _clarity);
+
     /// <summary>Указание письма с поправкой на осторожность Призрака.</summary>
     private double[][] Readable(string letter)
     {

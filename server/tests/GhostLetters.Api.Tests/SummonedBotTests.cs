@@ -197,7 +197,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         model.HeardAgreement.Should().Be(supportsPair);
     }
 
-    private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false) : HttpMessageHandler
+    private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false, bool tooLong = false) : HttpMessageHandler
     {
         public int Attempts { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -212,6 +212,12 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 if (missed) text += " Мой диктофон исчез, и теперь я меньше верю в кассету.";
                 if (omitDetail) text += " Объясню запись катушкой на рисунке диктофона.";
             }
+            if (!reviewing && Attempts == 1 && tooLong) text += new string('я', 610);
+            if (!reviewing && Attempts == 2 && tooLong)
+            {
+                var prompt = body.GetProperty("messages").EnumerateArray().Last().Str("content");
+                prompt.Should().Contain("600").And.Contain("rejectedText").And.Contain("домкрат");
+            }
             var answer = reviewing ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new { text });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
@@ -222,9 +228,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public async Task SpokenRoundMustCoverThePlannedPairsAndTheirDepictedParts(bool correctOnRetry, bool omitDetail)
+    [InlineData(true, false, true)]
+    public async Task SpokenRoundMustCoverThePlannedPairsAndTheirDepictedParts(bool correctOnRetry, bool omitDetail, bool tooLong = false)
     {
-        var model = new PartialReading(correctOnRetry, omitDetail);
+        var model = new PartialReading(correctOnRetry, omitDetail, tooLong: tooLong);
         await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
             services.AddSingleton(sp => TestWriter(sp, model))));
         await TestPlayer.LoginAsync(factory, "Участник");

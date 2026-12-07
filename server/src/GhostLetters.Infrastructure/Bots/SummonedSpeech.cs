@@ -14,6 +14,7 @@ public static partial class SummonedSpeech
     public sealed record Focus(string Line, IReadOnlyList<ReferencedCard> Cards, string? OwnMiss = null)
     {
         public IReadOnlyList<Reading> Readings { get; init; } = [];
+        public IReadOnlyList<string> OwnMissCards { get; init; } = [];
     }
 
     [GeneratedRegex(@"(?:Прежняя версия — |Пересмотрела? выбор: )[^.\n]*\.\s*", RegexOptions.IgnoreCase)]
@@ -80,7 +81,7 @@ public static partial class SummonedSpeech
         }).ToArray();
         var linked = choices.Where(f => f.Cards.Any(c => c.RevealRound.HasValue)).ToArray();
         var current = linked.Where(f => f.Cards.Any(c => c.RevealRound == round)).ToArray();
-        if (linked.Length == 0 && miss is not null) return miss with { OwnMiss = miss.Line };
+        if (linked.Length == 0 && miss is not null) return miss with { OwnMiss = miss.Line, OwnMissCards = miss.Cards.Select(c => c.Id).ToArray() };
         if (linked.Length == 0 && rows.Length == 0) return choices.FirstOrDefault() ?? new(draft, []);
         var pool = current.Length > 0 && !(finalOverview && rows.Length > 0) ? current : linked.Length > 0 ? linked : choices;
         var start = (character + Math.Max(1, round) - 1) % pool.Length;
@@ -92,7 +93,7 @@ public static partial class SummonedSpeech
         if (challenge is not null && selected.All(f => f.Line != challenge)) selected.Add(Resolve(challenge));
         if (miss is not null) selected.Insert(0, miss);
         return new(string.Join("\n", selected.Select(f => f.Line)), selected.SelectMany(f => f.Cards).DistinctBy(c => c.Id).ToArray(), miss?.Line)
-            { Readings = selected.SelectMany(f => f.Readings).Distinct().ToArray() };
+            { OwnMissCards = miss?.Cards.Select(c => c.Id).ToArray() ?? [], Readings = selected.SelectMany(f => f.Readings).Distinct().ToArray() };
     }
 
     // Keep the planner's reasons, missed checks and objections verbatim. Give only a
