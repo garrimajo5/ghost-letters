@@ -606,6 +606,19 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             (await game.StateAsync()).Status.Should().Be("finished");
             var spoken = await factory.WithDbAsync(db => db.ChatMessages.Where(m => m.GameId == gameId &&
                 m.Channel == "public" && (m.AuthorId == lida || m.AuthorId == mircalla)).Select(m => m.Text).ToListAsync());
+            var historyUrl = $"/api/v1/games/{gameId}/chat?channel=public&limit=200";
+            var adminHistory = await admin.GetAsync(historyUrl);
+            adminHistory.EnumerateArray().Where(m => m.Str("text")?.StartsWith("Я проверяла письмо.") == true)
+                .Select(m => m.Str("botTextSource")).Should().Contain("model");
+            var config = factory.Services.GetRequiredService<IConfiguration>();
+            config["Admin:UserIds"] = "";
+            try
+            {
+                var playerHistory = await admin.GetAsync(historyUrl);
+                playerHistory.EnumerateArray().Where(m => m.TryGetProperty("botTextSource", out var value) &&
+                    value.ValueKind != JsonValueKind.Null).Should().BeEmpty();
+            }
+            finally { config["Admin:UserIds"] = admin.Id.ToString(); }
             spoken.Should().Contain(s => s != null && s.StartsWith("Я проверяла письмо."));
             spoken.Should().NotContain(s => s != null && s.StartsWith("Я проверял письмо."));
             model.Prompts.Where(p => p.Id == lida).Should().OnlyContain(p => p.System == saved.Str("systemPrompt"));

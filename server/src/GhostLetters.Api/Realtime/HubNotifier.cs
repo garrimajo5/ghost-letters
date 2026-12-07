@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace GhostLetters.Api.Realtime;
 
 /// <summary>Рассылка через SignalR: каждому игроку — его проекция и видимые ему события.</summary>
-public sealed class HubNotifier(IHubContext<PlayHub> hub, Infrastructure.Voice.VoiceRooms voice) : IRealtimeNotifier
+public sealed class HubNotifier(IHubContext<PlayHub> hub, Infrastructure.Voice.VoiceRooms voice, IConfiguration configuration) : IRealtimeNotifier
 {
     public Task LobbyChangedAsync(LobbyDto lobby, CancellationToken ct) =>
         hub.Clients.Group(PlayHub.LobbyGroup(lobby.Id)).SendAsync("LobbyUpdated", lobby, ct);
@@ -38,10 +38,16 @@ public sealed class HubNotifier(IHubContext<PlayHub> hub, Infrastructure.Voice.V
 
     public async Task ChatAsync(ChatMessageDto message, IReadOnlyList<Guid> recipients, bool toTable, CancellationToken ct)
     {
-        await hub.Clients.Users(recipients.Select(r => r.ToString()).ToList()).SendAsync("ChatMessage", message, ct);
+        foreach (var group in recipients.GroupBy(id => Infrastructure.Bots.BotAdminService.IsAdmin(configuration, id)))
+        {
+            var visible = group.Key ? message : message with { BotTextSource = null };
+            await hub.Clients.Users(group.Select(id => id.ToString()).ToList()).SendAsync("ChatMessage", visible, ct);
+        }
         if (toTable)
         {
-            await hub.Clients.Group(PlayHub.TableGroup(message.GameId)).SendAsync("ChatMessage", message, ct);
+            await hub.Clients.Group(PlayHub.ObserverChatGroup(message.GameId, false))
+                .SendAsync("ChatMessage", message with { BotTextSource = null }, ct);
+            await hub.Clients.Group(PlayHub.ObserverChatGroup(message.GameId, true)).SendAsync("ChatMessage", message, ct);
         }
     }
 

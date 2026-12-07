@@ -489,6 +489,10 @@ namespace GhostLetters.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("author_id");
 
+                    b.Property<string>("BotTextSource")
+                        .HasColumnType("text")
+                        .HasColumnName("bot_text_source");
+
                     b.Property<List<string>>("CardIds")
                         .IsRequired()
                         .HasColumnType("text[]")

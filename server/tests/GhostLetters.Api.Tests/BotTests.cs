@@ -75,6 +75,29 @@ public sealed class BotTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FiveSeats_BotKillerTakesTimeToReadTheBoard()
+    {
+        var host = await TestPlayer.LoginAsync(_factory, "Призрак");
+        var lobby = await host.PostAsync("/api/v1/lobbies", new { settings = new LobbySettings { GhostUserId = host.Id } });
+        var id = lobby.Id("id");
+        for (var i = 0; i < 4; i++) await host.PostAsync($"/api/v1/lobbies/{id}/bots", null);
+        var gameId = (await host.PostAsync($"/api/v1/lobbies/{id}/start", null)).Id("gameId");
+        var game = GameHarness.Existing(_factory, [host], id, lobby.Str("code"), gameId);
+        Task<int> Tick() => _factory.WithServiceAsync<BotService, int>(s => s.TickAsync(default));
+        await host.CommandAsync(gameId, "AckRole", new { });
+        for (var i = 0; i < 5 && (await game.StateAsync()).Phase == "RoleReveal"; i++) await Tick();
+        (await game.StateAsync()).Phase.Should().Be("Night");
+
+        await Tick();
+        _factory.Time.Advance(TimeSpan.FromSeconds(24));
+        await Tick();
+        (await game.StateAsync()).Phase.Should().Be("Night");
+        _factory.Time.Advance(TimeSpan.FromSeconds(22));
+        await Tick();
+        (await game.StateAsync()).Phase.Should().NotBe("Night");
+    }
+
+    [Fact]
     public async Task OneHumanAndBots_PlayWholeGame()
     {
         var host = await TestPlayer.LoginAsync(_factory, "Хост");
