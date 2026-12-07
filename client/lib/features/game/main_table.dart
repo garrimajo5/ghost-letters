@@ -1693,9 +1693,10 @@ class _SayStrip extends StatelessWidget {
   Future<void> _lie(BuildContext context, MyLetter letter) async {
     if (!say.active) say.start();
     final before = screen.marks[letter.cardId]?.claim ?? letter.cardId;
-    await LetterSheet.show(context, screen, letter);
+    final confirmed = await LetterSheet.show(context, screen, letter);
+    if (!context.mounted) return;
     final after = screen.marks[letter.cardId]?.claim ?? letter.cardId;
-    if (say.active && after != before) say.pick(after, hint: false);
+    if (say.active && (after != before || confirmed == true)) say.pick(after, hint: false);
   }
 
   Future<void> _send(BuildContext context) async {
@@ -1869,24 +1870,45 @@ class _SayStrip extends StatelessWidget {
       } else {
         children.add(const Spacer());
       }
-      // Чёрным — отдельная кнопка: назвать своим письмом другую карту (стол не узнает, пока Призрак его не откроет).
-      final letter = v.me?.letters.where((l) => l.round == v.round).lastOrNull;
-      // Соврать о письме может каждый: чёрным — заметной кнопкой, детективу — только значком (обычно незачем).
-      if (_canSay(v) && letter != null)
-        children.add(m != null || !_black(v)
-            ? IconButton(
-                key: const Key('say-lie-start'),
-                tooltip: 'Соврать: назвать своим письмом другую карту',
-                onPressed: () => _lie(context, letter),
-                icon: Icon(Icons.theater_comedy_outlined, color: _black(v) ? AppColors.redBright : AppColors.dim),
-              )
-            : TextButton.icon(
-                key: const Key('say-lie-start'),
-                style: TextButton.styleFrom(foregroundColor: AppColors.redBright),
-                onPressed: () => _lie(context, letter),
-                icon: const Icon(Icons.theater_comedy_outlined, size: 18),
-                label: const Text('Соврать о письме'),
-              ));
+      final letters = v.me?.letters.where((l) => l.round == v.round).toList() ?? [];
+      if (_canSay(v) && letters.isNotEmpty)
+        children.add(PopupMenuButton<(MyLetter, bool)>(
+          key: const Key('say-letter-menu'),
+          tooltip: 'Рассказать о своём письме',
+          onSelected: (choice) {
+            final (letter, bluff) = choice;
+            if (bluff) {
+              _lie(context, letter);
+            } else {
+              final mark = screen.marks[letter.cardId];
+              if (mark?.claim != null) screen.saveMark(letter.cardId, mark!.copyWith(clearClaim: true));
+              say.start();
+              say.pick(letter.cardId, hint: false);
+            }
+          },
+          itemBuilder: (_) => [
+            for (final letter in letters) ...[
+              PopupMenuItem(
+                value: (letter, false),
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CardImage(cardId: letter.cardId, size: 36, radius: 5),
+                  title: Text(letter.revealed == false ? 'Показать негативную проверку' : 'Показать своё письмо'),
+                  subtitle: Text(letter.revealed == false ? 'Отметьте на поле, что проверяли' : _cardName(v, letter.cardId)),
+                ),
+              ),
+              PopupMenuItem(
+                key: Key('say-bluff-${letter.cardId}'),
+                value: (letter, true),
+                child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.theater_comedy_outlined),
+                    title: const Text('Соврать о письме'), subtitle: Text(letters.length == 1
+                        ? 'Назвать своей другую карту' : 'Назвать другую карту вместо «${_cardName(v, letter.cardId)}»')),
+              ),
+            ],
+          ],
+          child: const Padding(padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text('Моё письмо ▾', style: TextStyle(color: AppColors.amber))),
+        ));
       if (_canSay(v))
         // Рядом с чужим заявлением места мало — только значок; на пустой строке — с подписью.
         children.add(m != null

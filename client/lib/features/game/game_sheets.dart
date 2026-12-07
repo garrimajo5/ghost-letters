@@ -1320,7 +1320,7 @@ class LetterSheet extends StatefulWidget {
   final GameScreenState screen;
   final MyLetter letter;
 
-  static Future<void> show(BuildContext context, GameScreenState screen, MyLetter letter) => showModalBottomSheet<void>(
+  static Future<bool?> show(BuildContext context, GameScreenState screen, MyLetter letter) => showModalBottomSheet<bool>(
         context: context,
         isScrollControlled: true,
         builder: (_) => LetterSheet(screen: screen, letter: letter),
@@ -1426,7 +1426,7 @@ class _LetterSheetState extends State<LetterSheet> {
               foregroundColor: AppColors.bg,
               textStyle: const TextStyle(fontFamily: AppFonts.body, fontSize: 15, fontWeight: FontWeight.w600),
             ),
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, true),
             child: const Text('Готово'),
           ),
         ]),

@@ -103,7 +103,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         var hand = view.Me!.Hand;
         return proposed switch
         {
-            SendLetter when view.Me.Role == Role.Ghost => [],
+            // These plans use private truth and, for the killer team, the history
+            // of public claims. An arbitrary hand card can expose a previous lie.
+            SendLetter when view.Me.Role == Role.Ghost || view.Me.Role.IsKillerTeam() => [],
             SendLetter { CardIds.Count: 1 } => hand.Select(c => new SendLetter([c])),
             SendLetter { CardIds.Count: 2 } => hand.SelectMany((c, i) => hand.Skip(i + 1).Select(d => new SendLetter([c, d]))),
             Discard => hand.Select(c => new Discard(c)).Append(new Discard(null)),

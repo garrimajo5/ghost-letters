@@ -289,7 +289,7 @@ public sealed class CardTags
 
     public enum LinkKind { None, Surface, Shape, Detail, Meaning }
 
-    private readonly record struct Match(double Meaning, double MeaningOverlap, double Details, double Shape, double Color, double Material, bool HasStructure)
+    private readonly record struct Match(double Meaning, double MeaningOverlap, double Details, double Shape, double Color, double Material, bool HasStructure, string? ColorCue = null)
     {
         public Match WithoutAssociationBonus => this with { Meaning = MeaningOverlap };
         private double Subject => Meaning + (1 - Meaning) * Details;
@@ -317,7 +317,7 @@ public sealed class CardTags
             w.Meaning > 0 || detail > 0 || w.Shape > 0 || attention.Shape <= 0 && Of(a).Any(t => Group(t) == 1 && Of(b).Contains(t)));
     }
 
-    /// <summary>A letter can use surface features only if the whole field offers no reading by subject, detail or shape.</summary>
+    /// <summary>Reads both subject matter and distinctive visual signals in the context of the whole board.</summary>
     public sealed class BoardReading(CardTags tags, IReadOnlyList<Domain.Game.BoardRowView> rows,
         (double Meaning, double Shape, double Color) attention, double details, double secondary)
     {
@@ -354,6 +354,29 @@ public sealed class CardTags
                 if (matches.Values.Any(m => m.HasStructure))
                     foreach (var card in matches.Keys.ToArray())
                         matches[card] = matches[card] with { Color = 0, Material = 0 };
+                // A nearly uniform field of colour can point across unrelated objects. A small
+                // accent on a third card is not a rival, but clear semantic alternatives are.
+                if (attention.Color > 0 && tags._graded.Contains(letter))
+                {
+                    var hue = tags.Of(letter).FirstOrDefault(t => t.StartsWith("dominant-")
+                        && t is not ("dominant-gray" or "dominant-black" or "dominant-white" or "dominant-brown")
+                        && tags.Salience(letter, t, secondary) >= .85);
+                    if (hue is not null)
+                    {
+                        var rivals = matches.Keys.Where(c => tags._graded.Contains(c) && tags.Of(c).Contains(hue)
+                            && tags.Salience(c, hue, secondary) >= .7).Take(3).ToArray();
+                        var strongest = matches.Values.Where(m => m.HasStructure).Select(m => m.Score).DefaultIfEmpty().Max();
+                        var room = 1 - Math.Clamp((strongest - .12) / .22, 0, 1);
+                        if (rivals.Length is 1 or 2)
+                            foreach (var card in rivals)
+                            {
+                                var signal = (.42 + Math.Min(.18, attention.Color)) * room / Math.Sqrt(rivals.Length)
+                                    * tags.Salience(letter, hue, secondary) * tags.Salience(card, hue, secondary);
+                                if (signal > matches[card].Score)
+                                    matches[card] = new(0, 0, 0, 0, signal, 0, false, hue);
+                            }
+                    }
+                }
                 _letters[letter] = matches;
             }
             return matches.GetValueOrDefault(target);
@@ -373,10 +396,11 @@ public sealed class CardTags
         public LinkKind Kind(string letter, string target) => For(letter, target).Kind;
 
         public string Explain(string letter, string target, bool bluff = false) => Similarity(letter, target) <= 0 ? "явной связи не вижу"
+            : For(letter, target).ColorCue is { } hue ? "по цвету: " + FeatureLabel(hue)
             : tags.Explain(letter, target, attention, details, secondary, bluff);
 
         public string? ReasonChip(string letter, string target) => Similarity(letter, target) <= 0 ? null
-            : tags.ReasonChip(letter, target, attention, secondary, details);
+            : For(letter, target).ColorCue is not null ? "цвет" : tags.ReasonChip(letter, target, attention, secondary, details);
     }
 
     public BoardReading AtBoard(IReadOnlyList<Domain.Game.BoardRowView> rows, Bots.BotPersonality? personality = null) =>

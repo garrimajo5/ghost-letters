@@ -1,10 +1,36 @@
 using System.Text.Json;
+using GhostLetters.Domain.Game;
 using GhostLetters.Infrastructure.Games;
 
 namespace GhostLetters.Api.Tests;
 
 public sealed class ReviewedCardCatalogTests
 {
+    [Fact]
+    public void AUniformColourPointsToOneOrTwoDistinctTargets()
+    {
+        var tags = CardTags.Empty.WithReviewedWeights("""
+            {
+              "cue":{"meanings":{"funnel":1},"colors":{"orange":1},"shapes":{"cone":1}},
+              "stripe":{"meanings":{"flag":1},"colors":{"orange":0.5,"white":0.5},"shapes":{}},
+              "hat":{"meanings":{"helmet":1},"colors":{"orange":1},"shapes":{}},
+              "fruit":{"meanings":{"fruit":1},"colors":{"orange":0.9,"green":0.1},"shapes":{}},
+              "cone":{"meanings":{"warning":1},"colors":{"orange":1},"shapes":{"cone":1}},
+              "twin":{"meanings":{"funnel":1},"colors":{"blue":1},"shapes":{"cone":1}}
+            }
+            """);
+        CardTags.BoardReading Read(params string[] board) => tags.AtBoard([new(Category.Motive, board)]);
+        var single = Read("hat");
+        var pair = Read("hat", "fruit");
+        single.Similarity("cue", "hat").Should().BeGreaterThan(pair.Similarity("cue", "hat"));
+        pair.Similarity("cue", "hat").Should().BeGreaterThan(.2);
+        single.Explain("cue", "hat").Should().Contain("оранжев");
+        single.ReasonChip("cue", "hat").Should().Be("цвет");
+        Read("hat", "fruit", "cone").Similarity("cue", "hat").Should().BeLessThan(.1);
+        single.Similarity("stripe", "hat").Should().BeLessThan(.1);
+        Read("hat", "twin").Similarity("cue", "hat").Should().BeLessThan(.1);
+    }
+
     [Fact]
     public void PythonControlReportUsesTheProductionSimilarityScores()
     {

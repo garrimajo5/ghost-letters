@@ -32,6 +32,31 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void FunnelAndCarvedMasksAreReadableOnTheRecordedBoard()
+    {
+        BoardRowView[] board = [
+            new(Category.Motive, ["orig_0023","orig_0377","zhizha_0021","orig_0213","zhizha_0199"]),
+            new(Category.Place, ["zhizha_0132","orig_0503","orig_0631","orig_0461","zhizha_0118"]),
+            new(Category.Method, ["orig_0607","zhizha_0162","zhizha_0066","orig_0182","orig_0251"]),
+            new(Category.Secret, ["zhizha_0003","orig_0538","zhizha_0095","orig_0659","zhizha_0027"])
+        ];
+        var tags = Catalog();
+        foreach (var preset in BotPresets.All)
+        {
+            var read = tags.AtBoard(board, preset.P);
+            var scores = board.SelectMany(r => r.Cards).OrderByDescending(c => read.Similarity("orig_0641", c)).Take(3);
+            output.WriteLine($"{preset.Name}: {string.Join(", ", scores.Select(c => $"{c} {read.Similarity("orig_0641", c):F2}"))}");
+            scores.Should().Contain("orig_0659");
+            read.Explain("orig_0641","orig_0659").Should().Contain("оранжев");
+            foreach (var hat in new[] { "orig_0023", "orig_0659" })
+            {
+                read.Similarity("orig_0664", hat).Should().BeGreaterThan(.1);
+                read.Explain("orig_0664", hat).Should().Contain("маск");
+            }
+        }
+    }
+
+    [Fact]
     public void BroadActionsYieldToTheVisiblePurposeOnTheBoard()
     {
         var catalog = Catalog();

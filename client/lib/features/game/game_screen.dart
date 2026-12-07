@@ -1962,13 +1962,13 @@ class _VoiceButton extends StatelessWidget {
       listenable: voice,
       builder: (context, _) {
         final (icon, color, hint) = !voice.joined
-            ? (voice.connecting ? Icons.hourglass_top : Icons.headset_mic_outlined, AppColors.ice,
-                voice.error ?? 'Голосовой чат: слушать всех, говорить — когда слово у вас')
+            ? (voice.connecting ? Icons.hourglass_top : Icons.mic_off, voice.connecting ? AppColors.ice : AppColors.redBright,
+                voice.error ?? 'Подключиться к голосовому чату. Микрофон включится, когда вам дадут слово')
             : !voice.canSpeak
-                ? (Icons.mic_off_outlined, AppColors.muted, 'Вас не слышно: слово не у вас. Удержание — выйти из голосового чата')
+                ? (Icons.mic_off, AppColors.redBright, 'Вас не слышно: слово не у вас. Удержание — выйти из голосового чата')
                 : voice.micWanted
                     ? (Icons.mic, AppColors.believed, 'Вас слышат. Нажмите, чтобы выключить микрофон')
-                    : (Icons.mic_off, AppColors.amber, 'Слово у вас, микрофон выключен — нажмите, чтобы говорить');
+                    : (Icons.mic_off, AppColors.redBright, 'Слово у вас, микрофон выключен — нажмите, чтобы говорить');
         return Tooltip(
           message: hint,
           child: InkWell(
@@ -2116,9 +2116,9 @@ class _MyLetters extends StatelessWidget {
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              'нажмите — что я говорю',
+              'Нажмите письмо, чтобы выбрать, какую карту назвать своей',
               textAlign: TextAlign.end,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 10, color: AppColors.dim),
             ),
