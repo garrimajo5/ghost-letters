@@ -396,7 +396,7 @@ orig_0394;faberge-egg;ornament;metal hard gem;ball;blue;wealth
 orig_0395;sundial;timer;metal hard garden;flat;yellow;sun
 orig_0396;samurai;human;metal hard weapon;humanoid;yellow;war:0.9
 orig_0397;smart-speaker;recording;plastic; cylinder;black;communication:0.9
-orig_0398;abacus;measuring;wood count;box;yellow;school
+orig_0398;abacus;counting;wood;box;brown;school
 orig_0399;handbag;carry;leather;container;brown;fashion
 orig_0400;bear-trap;trap;metal sharp open-close;ring;gray;hunting
 orig_0401;kris;blade;metal stab;stick;gray;fight
@@ -464,7 +464,7 @@ orig_0462;felt-pen;writing-tool;plastic draw;stick;red green;child
 orig_0463;scorpion;jewelry;metal hard;animal;yellow;poison:0.3
 orig_0464;lectern;furniture;wood read;box;brown;speech
 orig_0465;test-tube;fluid;glass transparent lab blood fragile hard;container cylinder;red;chemistry:0.9 experiment:0.9 poison:0.5
-orig_0466;signpost;signage;wood street;cross;green;travel
+orig_0466;signpost;signage;wood street navigation direction;cross;green;travel
 orig_0467;gift;enclosure;paper ribbon;box;yellow;celebration
 orig_0468;ear;body;soft hear;flat;pink;sound
 orig_0469;shepherd;sculpture;ceramic sheep;humanoid;white;farm

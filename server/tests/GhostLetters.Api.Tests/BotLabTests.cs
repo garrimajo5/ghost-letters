@@ -32,6 +32,27 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void RoadSignDoesNotCheckTheAbacusOnThePassportBoard()
+    {
+        const string sign = "orig_0466", abacus = "orig_0398", compass = "orig_0227", domino = "zhizha_0040";
+        BoardRowView[] board = [
+            new(Category.Motive, ["orig_0344", "zhizha_0129", "orig_0507", "zhizha_0174", "zhizha_0055"]),
+            new(Category.Place, ["zhizha_0194", "zhizha_0181", "orig_0448", "zhizha_0161", "zhizha_0160"]),
+            new(Category.Method, ["orig_0440", "orig_0364", "orig_0489", "orig_0610", "zhizha_0122"]),
+            new(Category.Secret, ["orig_0266", abacus, "orig_0368", "orig_0611", "orig_0216"]),
+        ];
+        var catalog = Catalog();
+        foreach (var character in SummonedBot.All)
+        {
+            var reading = catalog.AtBoard(board, character.Traits);
+            var threshold = GhostCluePolicy.PlausibleMatch(character.Traits.Risk);
+            reading.Similarity(sign, abacus).Should().BeLessThan(threshold, character.Name);
+            reading.Similarity(sign, compass).Should().BeGreaterThan(threshold);
+            reading.Similarity(abacus, domino).Should().BeGreaterThan(threshold);
+        }
+    }
+
+    [Fact]
     public void SharedMeaningNamesTheDepictedObjectThatSuppliesIt()
     {
         var catalog = Catalog();
