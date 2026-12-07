@@ -139,7 +139,9 @@ public sealed class GhostRiskAndLetterTacticsTests
             var revealed = view with { Hints = [new(2, [claimed])] };
             foreach (var seed in Enumerable.Range(0, 30))
             {
-                ((SendLetter)BotPlayer.Decide(view, new Random(seed), tags, mind)!).CardIds.Should().Equal(claimed == "a" ? "b" : "a");
+                var move = (SendLetter)BotPlayer.Decide(view, new Random(seed), tags, mind)!;
+                move.CardIds.Should().Equal(claimed == "a" ? "b" : "a");
+                SummonedSession.Options(view, move, tags, mind.Personality).Should().Equal(move);
                 BotLetterTactics.Compose(Tags, revealed, mind, [], new Random(seed)).Should().BeNull();
             }
             BotLetterTactics.Exposure(view, FromChat(author, claimed, false), claimed).Should().Be(0);

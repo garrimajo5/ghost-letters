@@ -237,7 +237,11 @@ public static partial class SummonedSpeech
             var speaker = who.GetString()!.Trim();
             var quote = what.GetString()!.Trim();
             if (speaker.Length == 0) return quote.Length == 0 && !needsSource;
-            if (ownTurn || quote.Length == 0 || !testimony.Any(t => t.Speaker == speaker && t.Words.Contains(quote, StringComparison.Ordinal))) return false;
+            // Line wrapping and non-breaking spaces are presentation only. Keep the
+            // order, words and punctuation intact, including questions and negation.
+            static string FoldSpaces(string s) => string.Join(" ", s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (ownTurn || quote.Length == 0 || !testimony.Any(t => t.Speaker == speaker &&
+                FoldSpaces(t.Words).Contains(FoldSpaces(quote), StringComparison.OrdinalIgnoreCase))) return false;
             citedWords = quote;
             return true;
         }

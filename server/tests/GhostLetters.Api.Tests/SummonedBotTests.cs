@@ -193,11 +193,12 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             [new("Бис", quote)], default, focus);
         result.Result.Outcome.Should().Be(supportsPair ? "accepted" : "planner_links");
         if (supportsPair) result.Words.Should().Be("Бис, я с тобой.");
-        model.Attempts.Should().Be(!supportsPair || echo ? 2 : 1);
+        model.Attempts.Should().Be(!supportsPair ? 3 : echo ? 2 : 1);
         model.HeardAgreement.Should().Be(supportsPair);
     }
 
-    private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false, bool tooLong = false) : HttpMessageHandler
+    private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false, bool tooLong = false,
+        string? firstFailure = null) : HttpMessageHandler
     {
         public int Attempts { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -206,7 +207,10 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             var reviewing = body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review";
             const string complete = "Запись связывает диктофон с кассетой. У колёсного блокиратора пара — домкрат.";
             var text = omitDetail ? complete : "Колёсный блокиратор ведёт к домкрату.";
-            if (!reviewing && ++Attempts == 2 && correctOnRetry)
+            if (!reviewing) Attempts++;
+            if (!reviewing && Attempts == 1 && firstFailure is "unavailable" or "unauthorized")
+                return new(firstFailure == "unavailable" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Unauthorized);
+            if (!reviewing && Attempts == (firstFailure == "attribution" ? 3 : 2) && correctOnRetry)
             {
                 text = complete;
                 if (missed) text += " Мой диктофон исчез, и теперь я меньше верю в кассету.";
@@ -218,7 +222,9 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 var prompt = body.GetProperty("messages").EnumerateArray().Last().Str("content");
                 prompt.Should().Contain("600").And.Contain("rejectedText").And.Contain("домкрат");
             }
-            var answer = reviewing ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new { text });
+            var answer = reviewing ? """{"verdict":"ok"}""" : Attempts == 1 && firstFailure == "attribution"
+                ? JsonSerializer.Serialize(new { text, speaker = "Бис", quote = "Никто этого не говорил." })
+                : JsonSerializer.Serialize(new { text });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
         }
     }
@@ -229,9 +235,12 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(true, false, true)]
-    public async Task SpokenRoundMustCoverThePlannedPairsAndTheirDepictedParts(bool correctOnRetry, bool omitDetail, bool tooLong = false)
+    [InlineData(true, false, false, "attribution")]
+    [InlineData(true, false, false, "unavailable")]
+    [InlineData(false, false, false, "unauthorized")]
+    public async Task SpokenRoundMustCoverThePlannedPairsAndTheirDepictedParts(bool correctOnRetry, bool omitDetail, bool tooLong = false, string? firstFailure = null)
     {
-        var model = new PartialReading(correctOnRetry, omitDetail, tooLong: tooLong);
+        var model = new PartialReading(correctOnRetry, omitDetail, tooLong: tooLong, firstFailure: firstFailure);
         await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
             services.AddSingleton(sp => TestWriter(sp, model))));
         await TestPlayer.LoginAsync(factory, "Участник");
@@ -250,7 +259,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         result.Result.Outcome.Should().Be(correctOnRetry ? "accepted" : "planner_links");
         result.Words.Should().ContainEquivalentOf("диктофон").And.Contain("домкрат");
         if (omitDetail) result.Words.Should().Contain("катушк");
-        model.Attempts.Should().Be(2);
+        model.Attempts.Should().Be(firstFailure switch { "attribution" => 3, "unauthorized" => 1, _ => 2 });
     }
 
     [Theory]
@@ -432,6 +441,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         SummonedSpeech.HasSource(attribution, [("Лида", "Это похоже на дерево.")], ownTurn: true).Should().BeFalse();
         SummonedSpeech.HasSource(attribution, [("Рэн", "Это похоже на дерево.")]).Should().BeFalse();
         SummonedSpeech.HasSource(attribution, [("Лида", "Это похоже на дерево.")]).Should().BeTrue();
+        SummonedSpeech.HasSource(attribution, [("Лида", "это похоже\nна дерево.")]).Should().BeTrue();
+        SummonedSpeech.HasSource(attribution, [("Лида", "Это похоже не на дерево.")]).Should().BeFalse();
         var tableClaim = "Любопытно, что вы полагаете чулок и фенечку схожими. А что вы думаете?";
         SummonedSpeech.HasSource(tableClaim, [], ownTurn: true).Should().BeFalse();
         SummonedSpeech.HasSource("Вы считаете эти карты похожими?", [], ownTurn: true).Should().BeTrue();

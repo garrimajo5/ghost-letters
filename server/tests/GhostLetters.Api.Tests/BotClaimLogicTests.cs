@@ -82,7 +82,7 @@ public sealed class BotClaimLogicTests(Xunit.Abstractions.ITestOutputHelper outp
             SummonedSession.Options(v, move, Tags, BotPersonality.Default).Cast<SendLetter>().ToList();
         Options(view, bad).Should().ContainSingle().Which.CardIds.Should().Equal("ship");
         Options(view, new SendLetter(["stone", "unrelated"])).Should().HaveCount(2).And.OnlyContain(l => l.CardIds.Contains("ship"));
-        Options(view with { Me = view.Me! with { Role = Role.Killer } }, bad).Should().HaveCount(3);
+        Options(view with { Me = view.Me! with { Role = Role.Killer } }, bad).Should().Equal(bad);
         Options(view with { Me = view.Me! with { Hand = ["stone","unrelated"] } }, bad).Should().HaveCount(2);
     }
 

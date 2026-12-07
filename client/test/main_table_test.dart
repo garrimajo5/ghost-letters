@@ -758,10 +758,10 @@ void main() {
     expect(app.api.named('sendChat').single.$2[4], ['думаю, эта']);
 
     // Письмо выбрано источником — его исчезновение говорит «не эта»: первое нажатие сразу красное.
-    await tester.tap(find.byKey(const Key('say-start')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('say-my-letter')));
-    await tester.pump();
+    await tester.tap(find.byKey(const Key('say-letter-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Показать негативную проверку'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('board-1-3')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('say-send')));
@@ -769,7 +769,7 @@ void main() {
     expect(app.api.named('sendChat').last.$2[4], ['кидал', 'исключаю:0']);
   });
 
-  testWidgets('чёрному явно предлагают соврать о своём письме; детективу — неприметным значком', (tester) async {
+  testWidgets('детектив и сообщник видят действия со своим письмом в обсуждении', (tester) async {
     Future<void> openAs(String role) => _open(tester, phone, allowed: const ['EndTurn'], edit: (view) {
           view['currentSpeaker'] = 'u2';
           (view['me'] as Json)['role'] = role;
@@ -778,12 +778,17 @@ void main() {
           ];
         });
     await openAs('Detective');
-    // Мирные тоже могут соврать, хоть и редко: только значок, без подписи «Соврать о письме».
-    expect(find.byKey(const Key('say-lie-start')), findsOneWidget);
-    expect(find.text('Соврать о письме'), findsNothing);
+    await tester.tap(find.byKey(const Key('say-letter-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('Соврать о письме'), findsOneWidget);
+    expect(find.text('Показать негативную проверку'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
 
     await openAs('Accomplice');
-    await tester.tap(find.byKey(const Key('say-lie-start')));
+    await tester.tap(find.byKey(const Key('say-letter-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Соврать о письме'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('claim-lie-hint')), findsOneWidget, reason: 'в окне письма — что можно соврать');
     // Закрыть окно письма — нажатием мимо него.
@@ -800,7 +805,9 @@ void main() {
         {'round': 4, 'cardId': 'orig_0200', 'revealed': false},
       ];
     });
-    await tester.tap(find.byKey(const Key('say-lie-start')));
+    await tester.tap(find.byKey(const Key('say-letter-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Соврать о письме'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('claim-orig_0201')));
     await tester.tap(find.byKey(const Key('claim-orig_0201')));

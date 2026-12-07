@@ -1037,6 +1037,9 @@ public static partial class BotPlayer
                 var table = Model();
                 var conceal = SpoilChance;
                 var before = table.TruthScore(knownTruth);
+                var publicReading = ReadingBefore(view.Round);
+                var trueCards = view.Board.Select((row, r) => row.Cards[knownTruth[r]]).ToHashSet();
+                var decoys = view.Board.SelectMany(r => r.Cards).Where(c => !trueCards.Contains(c)).ToArray();
                 var clearRows = BotTuning.Current.KillerClearRows
                     ? Enumerable.Range(0, view.Board.Count).Select(r => Math.Clamp(Certainty(r), 0, 1)).ToArray() : [];
                 double Utility(string h)
@@ -1046,13 +1049,17 @@ public static partial class BotPlayer
                     // A lost letter stays private. An opened one shifts everyone's theory.
                     var safeProbe = clearRows.Select((confidence, r) => confidence * Best(h,
                         view.Board[r].Cards.Where((_, c) => c != knownTruth[r]))).DefaultIfEmpty().Max();
+                    var pointsToTruth = trueCards.Max(c => publicReading.Match(h, c));
+                    var pointsAway = decoys.Select(c => publicReading.Match(h, c)).DefaultIfEmpty().Max();
+                    var giveaway = reveal * Math.Max(0, pointsToTruth - pointsAway);
                     var misdirection = reveal * (before - open.TruthScore(knownTruth)) + (1 - reveal) * safeProbe;
                     var cover = table.InfoGain(h);
                     var exposure = BotLetterTactics.Exposure(view, mind, h);
-                    return conceal * misdirection + (1 - conceal) * cover
+                    return conceal * misdirection + (1 - conceal) * cover - giveaway
                         - exposure * (.5 + reveal) * (2 - P.Risk) + Soft("letter:" + h, .5 * BotTuning.Current.SoftLetters) + Noise();
                 }
-                return me.Hand.OrderByDescending(Utility).Take(count).ToList();
+                return me.Hand.OrderBy(h => BotLetterTactics.Exposure(view, mind, h) >= 1)
+                    .ThenByDescending(Utility).Take(count).ToList();
             }
             if (KillerTeam && Truth is { } truth)
             {
