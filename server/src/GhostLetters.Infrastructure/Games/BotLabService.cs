@@ -215,7 +215,9 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         if (discussion.Count > 16 || discussion.Any(s => s is null || string.IsNullOrWhiteSpace(s.From) || s.From.Length > 80 ||
                 string.IsNullOrWhiteSpace(s.Text) || s.Text.Length > 600))
             throw AppException.Validation("Для пробы можно передать до 16 реплик по 600 символов с именами авторов.");
-        if (plannedFocus is null && support is not null && discussion.Count > 0)
+        if (plannedFocus is null && support is not null && discussion.Any(s => s.From != bot.Name &&
+            new[] { support.Hint, focus.Card }.All(id => tags.NamesOf(id).Any(name =>
+                Speech.SpeechCues.NamesCard(SummonedSpeech.HeardWords(null, s.Text), name)))))
         {
             var round = request.Hints.First(h => h.Cards.Contains(support.Hint)).Round;
             plannedFocus = new(draft.Split('\n')[0], [new(support.Hint, lab.Names[support.Hint], round),
