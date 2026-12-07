@@ -212,8 +212,12 @@ public static partial class SummonedSpeech
     public static bool IsRefusal(string line) => ProviderRefusal().IsMatch(line);
 
     // Only the words visible in this character's current conversation can support an attribution.
-    public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn = false)
+    public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn = false) =>
+        HasSource(response, testimony, ownTurn, out _);
+
+    internal static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn, out string? citedWords)
     {
+        citedWords = null;
         if (string.IsNullOrWhiteSpace(response)) return false;
         var payload = Unwrap(response);
         var line = FromModel(payload);
@@ -232,7 +236,9 @@ public static partial class SummonedSpeech
             var speaker = who.GetString()!.Trim();
             var quote = what.GetString()!.Trim();
             if (speaker.Length == 0) return quote.Length == 0 && !needsSource;
-            return !ownTurn && quote.Length > 0 && testimony.Any(t => t.Speaker == speaker && t.Words.Contains(quote, StringComparison.Ordinal));
+            if (ownTurn || quote.Length == 0 || !testimony.Any(t => t.Speaker == speaker && t.Words.Contains(quote, StringComparison.Ordinal))) return false;
+            citedWords = quote;
+            return true;
         }
         catch (JsonException) { return false; }
     }

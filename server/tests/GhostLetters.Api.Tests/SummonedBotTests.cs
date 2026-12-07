@@ -155,6 +155,45 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         focus.Readings.Should().ContainSingle().Which.Should().Be(new SummonedSpeech.Reading("бадьян", "кукурузный початок"));
     }
 
+    private sealed class AgreementModel(string quote, bool echo) : HttpMessageHandler
+    {
+        public int Attempts { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            var reviewing = body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review";
+            var answer = reviewing ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new {
+                text = ++Attempts == 1 && echo ? quote : "Бис, я с тобой.",
+                speaker = "Бис", quote
+            });
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content = answer } } } }) };
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task AgreementCanReplaceARepeatedPairOnlyWithAPublicSource(bool supportsPair, bool echo)
+    {
+        var quote = supportsPair ? "Кассета мне подходит, ведь в письме диктофон." : "На поле я вижу кассету.";
+        var model = new AgreementModel(quote, echo);
+        await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
+            services.AddSingleton(sp => TestWriter(sp, model))));
+        await TestPlayer.LoginAsync(factory, "Участник");
+        using var scope = factory.Services.CreateScope();
+        var tags = CardTags.Empty.WithNames("""{"rec":["диктофон"],"tape":["кассета"]}""");
+        const string draft = "Письмо «диктофон» подсказывает «кассета».";
+        SummonedSpeech.Focus focus = new(draft, [new("rec","диктофон",2), new("tape","кассета",null)])
+            { Readings = [new("rec","tape")] };
+        var session = scope.ServiceProvider.GetRequiredService<SummonedSession>();
+        var result = await session.PreviewAsync(SummonedBot.All[4], new { }, tags, ["rec","tape"], draft,
+            [new("Бис", quote)], default, focus);
+        result.Result.Outcome.Should().Be(supportsPair ? "accepted" : "planner_links");
+        if (supportsPair) result.Words.Should().Be("Бис, я с тобой.");
+        model.Attempts.Should().Be(!supportsPair || echo ? 2 : 1);
+    }
+
     private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false) : HttpMessageHandler
     {
         public int Attempts { get; private set; }
