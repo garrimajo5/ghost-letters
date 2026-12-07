@@ -149,7 +149,7 @@ def control_report(data, names):
 def validate(root, tags, details, manual, associations):
     errors=[]
     manifest=json.loads((root/'cards.json').read_text('utf-8'))
-    entries=[c for s in manifest['sets'] for c in s['cards']]
+    entries=[c for s in manifest['sets'] for c in s['cards']] + [dict(id=k, file=k+'.webp') for k in manifest.get('archived', [])]
     expected={c['id'] for c in entries}
     if len(expected)!=len(entries):errors.append('Duplicate card IDs in manifest')
     for card in entries:

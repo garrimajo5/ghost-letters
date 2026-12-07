@@ -20,6 +20,9 @@ public sealed class CardCatalog(GhostLettersDbContext db, IConfiguration configu
     {
         var sets = await db.CardSets.Where(s => setCodes.Contains(s.Code)).Select(s => new { s.Id, s.Code }).ToListAsync(ct);
         var missing = setCodes.Except(sets.Select(s => s.Code)).ToList();
+        // Old lobby presets can still contain the retired set alongside playable sets.
+        if (missing.Remove("custom") && sets.Count == 0 && missing.Count == 0)
+            throw AppException.Validation("Набор «Кастомные» удалён. Выберите другой набор карт.");
         if (missing.Count > 0)
         {
             throw AppException.Validation($"Нет наборов карт: {string.Join(", ", missing)}.");
@@ -71,6 +74,10 @@ public sealed class CardCatalog(GhostLettersDbContext db, IConfiguration configu
         await using var stream = File.OpenRead(path);
         var manifest = await JsonSerializer.DeserializeAsync<Manifest>(stream, GameJson.Options, ct)
                        ?? throw new InvalidOperationException("Пустой манифест карт.");
+        var archived = (manifest.Archived ?? []).ToHashSet();
+        if (manifest.Sets.SelectMany(s => s.Cards).Any(c => archived.Contains(c.Id)))
+            throw new InvalidOperationException("Архивная карта одновременно указана в игровой колоде.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var added = 0;
         var moved = 0;
         foreach (var set in manifest.Sets)
@@ -90,6 +97,20 @@ public sealed class CardCatalog(GhostLettersDbContext db, IConfiguration configu
             added += await AddMissingAsync(setId, keys.Except(known.Select(c => c.ImageKey)).ToList(), ct);
         }
 
+        if (archived.Count > 0)
+        {
+            // Keep historical game snapshots, artwork and names. Remove only archived
+            // catalog entries in their original decks or the retired custom deck.
+            var retiredId = new Guid("56bd4401-c7af-4ccd-bbd2-46984b19f99b");
+            var formerSet = await db.CardSets.SingleOrDefaultAsync(s => s.Id == retiredId && s.Code == "custom" && !s.IsBuiltin, ct);
+            var setId = formerSet?.Id;
+            var builtin = db.CardSets.Where(s => s.IsBuiltin).Select(s => s.Id);
+            await db.Cards.Where(c => archived.Contains(c.ImageKey) &&
+                (c.SetId == setId || !c.SetManuallyAssigned && builtin.Contains(c.SetId))).ExecuteDeleteAsync(ct);
+            if (formerSet is not null)
+                await db.CardSets.Where(s => s.Id == formerSet.Id && !db.Cards.Any(c => c.SetId == s.Id)).ExecuteDeleteAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
         logger.LogInformation("Импорт карт из {Path}: добавлено {Added}, перенесено в другой набор {Moved}", path, added, moved);
         return added;
     }
@@ -103,7 +124,7 @@ public sealed class CardCatalog(GhostLettersDbContext db, IConfiguration configu
         return fresh.Count;
     }
 
-    private sealed record Manifest(int Version, List<ManifestSet> Sets);
+    private sealed record Manifest(int Version, List<ManifestSet> Sets, List<string>? Archived);
 
     private sealed record ManifestSet(string Code, string Title, List<ManifestCard> Cards);
 

@@ -32,6 +32,24 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void BroadActionsYieldToTheVisiblePurposeOnTheBoard()
+    {
+        var catalog = Catalog();
+        BoardRowView[] board = [
+            new(Category.Motive, ["orig_0103", "orig_0131", "orig_0099"]),
+            new(Category.Place, ["orig_0557", "orig_0398", "orig_0647"]) ];
+        foreach (var character in SummonedBot.All)
+        {
+            var reading = catalog.AtBoard(board, character.Traits);
+            // Cone and tape warn people. A fitness band tracks time or activity.
+            foreach (var signal in new[] { "orig_0596", "orig_0508" })
+                reading.Similarity(signal, "orig_0103").Should().BeGreaterThan(reading.Similarity(signal, "orig_0131"), character.Name);
+            reading.Similarity("orig_0234", "orig_0557").Should().BeGreaterThan(reading.Similarity("orig_0234", "orig_0131"), character.Name);
+            reading.Similarity("orig_0250", "orig_0131").Should().BeGreaterThan(reading.Similarity("orig_0596", "orig_0131"), character.Name);
+        }
+    }
+
+    [Fact]
     public void GhostReadsTheHelmetAndPaperOnTheGagarinStamp()
     {
         LabRow[] board = [

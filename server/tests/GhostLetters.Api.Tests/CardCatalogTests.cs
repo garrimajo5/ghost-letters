@@ -1,5 +1,6 @@
 using GhostLetters.Infrastructure.Games;
 using GhostLetters.Infrastructure.Persistence;
+using GhostLetters.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,7 +25,7 @@ public sealed class CardCatalogTests(PostgresFixture postgres)
         var set = await db.CardSets.SingleAsync(s => s.Code == "zhizha");
         set.Title.Should().Be("Жижа");
         set.IsBuiltin.Should().BeTrue();
-        (await catalog.ImportManifestAsync(Path.Combine(assets, "cards.json"), default)).Should().Be(961);
+        (await catalog.ImportManifestAsync(Path.Combine(assets, "cards.json"), default)).Should().Be(787);
         (await catalog.ImportManifestAsync(Path.Combine(assets, "cards.json"), default)).Should().Be(0);
         var deck = await catalog.DeckAsync(["zhizha"], default);
         deck.Should().Equal(Enumerable.Range(1, 200).Select(n => $"zhizha_{n:0000}"));
@@ -35,7 +36,31 @@ public sealed class CardCatalogTests(PostgresFixture postgres)
         tags.NameOf("zhizha_0171").Should().Be("Шёпот");
         tags.Of("zhizha_0171").Should().Contain(["ear", "speak", "hear"]);
         (await catalog.DeckAsync(["original"], default)).Should().NotContain(c => c.StartsWith("zhizha_"));
-        (await catalog.DeckAsync(LobbySettings.AllCardSets, default)).Should().HaveCount(961);
+        (await catalog.DeckAsync(LobbySettings.AllCardSets, default)).Should().HaveCount(787);
+    }
+
+    [Fact]
+    public async Task RealManifestRetiresOnlyArchivedCatalogEntriesAndPreservesLegacyMixedPresets()
+    {
+        await using var db = await FreshDatabaseAsync();
+        var retired = new CardSet { Id = new Guid("56bd4401-c7af-4ccd-bbd2-46984b19f99b"), Code = "custom", Title = "Кастомные" };
+        var kept = new CardSet { Id = Guid.NewGuid(), Code = "family", Title = "Семейные" };
+        db.CardSets.AddRange(retired, kept);
+        db.Cards.AddRange(
+            new() { Id = Guid.NewGuid(), SetId = retired.Id, ImageKey = "orig_0001", SetManuallyAssigned = true },
+            new() { Id = Guid.NewGuid(), SetId = CatalogSeed.OriginalSetId, ImageKey = "orig_0002" },
+            new() { Id = Guid.NewGuid(), SetId = kept.Id, ImageKey = "orig_0003", SetManuallyAssigned = true });
+        await db.SaveChangesAsync();
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(dir!.FullName, "client/assets/cards/cards.json"))) dir = dir.Parent;
+        var catalog = new CardCatalog(db, new ConfigurationBuilder().Build(), NullLogger<CardCatalog>.Instance);
+        var path = Path.Combine(dir.FullName, "client/assets/cards/cards.json");
+        await catalog.ImportManifestAsync(path, default);
+        await catalog.ImportManifestAsync(path, default);
+        (await db.CardSets.AnyAsync(s => s.Code == "custom")).Should().BeFalse();
+        (await db.Cards.AnyAsync(c => c.ImageKey == "orig_0001" || c.ImageKey == "orig_0002")).Should().BeFalse();
+        (await catalog.DeckAsync(["family"], default)).Should().Equal("orig_0003");
+        (await catalog.DeckAsync(["original", "custom"], default)).Should().BeEquivalentTo(await catalog.DeckAsync(["original"], default));
     }
 
     [Fact]
