@@ -869,6 +869,11 @@ class ChatMessage {
   final List<String> cardNotes;
   final List<({String target, int offset, int? atMs})> cues;
 
+  // Older summoned turns stored all planner attachments alongside the spoken ones.
+  // Keep the original indexes for linked notes and inline references.
+  bool showsCard(int index) => _reportAt < 0 || cues.isEmpty ||
+      cues.any((c) => c.target == cardIds[index] && c.offset >= 0 && c.offset < _reportAt);
+
   String? noteFor(int index) {
     if (index >= cardNotes.length || cardNotes[index].isEmpty) return null;
     final note = cardNotes[index];

@@ -82,6 +82,7 @@ PROFILES = {
 'mask': 'wear protect light-weight body face',
 'meal': 'food eat cook kitchen edible',
 'measuring': 'measure read hold-in-hand hard instrument',
+'counting': 'count number hold-in-hand hard instrument',
 'medical-kit': 'medical open-close carry hard hospital',
 'medical-tool': 'medical hold-in-hand use hospital light-weight',
 'medicine': 'medical apply heal hospital light-weight',

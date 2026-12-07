@@ -476,14 +476,14 @@ public static partial class BotPlayer
             var checks = checkedCards.GroupBy(x => Connection(claimCard, Card(x.Row, x.Column)).Split(';')[0])
                 .Select(group => new Thought(ThoughtKind.Check, Why: group.Key,
                     Cards: group.Select(x => Where(x.Row, x.Column)).ToList())).ToList();
-            var checkedText = checks.Count == 0 ? "Проверял: явной связи с полем нет." :
+            var checkedText = checks.Count == 0 ? "Проверял: явных связей с картами поля я не вижу." :
                 "Проверял: " + string.Join("; ", checks.Select(check => $"{string.Join(", ", check.Cards!)} — {check.Why}")) + ".";
             var vanished = claimText.Contains("исчезла", StringComparison.Ordinal);
             var outshoneText = outshone.Count == 0 ? "" :
                 $"Но {OutshoneHint(lostRound!.Value, outshone[0].By!)} ведёт на {SpeechWords.Acc(Where(outshone[0].Row, outshone[0].Column))} не хуже — Призрак просто выбрал лучшее, эту карту не вычёркиваю.";
             var conclusion = vanished && outshone.Count > 0 && outshone.Count == checkedCards.Count ? outshoneText
                 : vanished
-                ? checkedCards.Count == 0 ? "Письмо исчезло, но явных связей с картами поля я не вижу."
+                ? checkedCards.Count == 0 ? ""
                     : NegativeWeight > 0 ? new[]
                         {
                             "Раз исчезло — это ослабляет эти версии, но не исключает: другие улики могут перевесить.",
@@ -492,7 +492,7 @@ public static partial class BotPlayer
                         }[rng.Next(3)]
                         : "Письмо исчезло, но я не считаю это исключением карт."
                 : claimText.Contains("открыл", StringComparison.Ordinal)
-                    ? checkedCards.Count > 0 ? "Открытие письма усиливает эти связи." : "Письмо открыто, но явных связей с картами поля я не вижу."
+                    ? checkedCards.Count > 0 ? "Открытие письма усиливает эти связи." : ""
                     : "Пока жду результат проверки.";
             // Мысли о письме — перед мнением, в том же порядке, что и в тексте.
             var letterThoughts = new List<Thought>

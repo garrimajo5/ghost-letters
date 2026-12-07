@@ -1,4 +1,7 @@
 using GhostLetters.Infrastructure.Speech;
+using GhostLetters.Infrastructure.Bots;
+using GhostLetters.Infrastructure.Games;
+using GhostLetters.Domain.Game;
 
 namespace GhostLetters.Api.Tests;
 
@@ -40,6 +43,34 @@ public sealed class SpeechProsodyTests
             GhostLetters.Infrastructure.Games.CardTags.Empty, new Dictionary<Guid,string>(), [], []);
         line.Should().Be("Беру эту. Савватия подозреваю.");
         cues.Select(c => (c.Offset,c.Target)).Should().Equal((5,"card"),(10,player.ToString()));
+    }
+
+    [Theory]
+    [InlineData("piano", "Отправляла карту «рояль» — исчезла. Явной связи с полем нет.", "piano")]
+    [InlineData("globe", "Отправляла вот эту. Проверяла счёты. С подсказкой «паспорт» я выбираю карандаш.", "globe,abacus,pencil")]
+    public void PublicCardGesturesFollowTheSpokenLine(string letter, string heard, string expected)
+    {
+        var state = new GameState { Board = [new() { Category = Category.Method, Cards = ["ring", "abacus", "pencil"] }],
+            Hints = [new() { Round = 1, Cards = ["passport"] }] };
+        var tags = CardTags.Empty.WithNames("""{"piano":["рояль"],"globe":["глобус"],"ring":["кольцо"],"abacus":["счёты"],"pencil":["карандаш"],"passport":["паспорт"]}""");
+        string[] ids = ["ring", letter, "abacus", "pencil"];
+        string[] notes = ["думаю, эта", "кидала эту", "проверяла эту, исчезла:1", "думаю, эта"];
+        var text = heard + SummonedSpeech.ReportSeparator + "Кольцо{способ 1}, счёты и карандаш.";
+        var (visible, cues) = SpeechCues.Read(text, state, tags, new Dictionary<Guid,string>(), ids, notes);
+        var request = SpeechCues.SpokenAttachments(new("public", visible, null, ids, notes), cues);
+        request.CardIds.Should().Equal(expected.Split(','));
+        var checks = TableReasoning.Read(Guid.NewGuid(), request.CardIds!, request.CardNotes!, state.Board[0].Cards.ToHashSet());
+        if (heard.Contains("счёты"))
+            checks.Should().ContainSingle(c => c.IsCheck && c.SourceCard == letter && c.CardId == "abacus" && c.ExplicitCut);
+        else checks.Should().BeEmpty();
+        cues.Should().NotContain(c => c.Target == "ring");
+    }
+
+    [Fact]
+    public void AnUnspokenLetterCannotBecomeTheSourceOfAPublicCheck()
+    {
+        var request = new SendChatRequest("public", "Счёты.", null, ["piano", "abacus"], ["кидала эту", "проверяла эту, исчезла:0"]);
+        SpeechCues.SpokenAttachments(request, [new(0, "abacus")]).CardIds.Should().BeEmpty();
     }
 
     [Fact]

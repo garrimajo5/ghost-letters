@@ -37,7 +37,7 @@
       "tied_rank": 2,
       "limit": 5,
       "passed": true,
-      "score": 0.3986691566865285
+      "score": 0.3986730546163668
     },
     {
       "kind": "rank",
@@ -47,7 +47,7 @@
       "tied_rank": 28,
       "limit": 5,
       "passed": false,
-      "score": 0.33847584135423064
+      "score": 0.3384814509192539
     },
     {
       "kind": "rank",
@@ -57,7 +57,7 @@
       "tied_rank": 12,
       "limit": 5,
       "passed": false,
-      "score": 0.3459168529389852
+      "score": 0.3459227831478838
     },
     {
       "kind": "comparison",
@@ -230,17 +230,17 @@
       {
         "card": "orig_0279",
         "name": "пистолет",
-        "score": 0.39866916
+        "score": 0.39867305
       },
       {
         "card": "orig_0507",
         "name": "ружьё",
-        "score": 0.39866916
+        "score": 0.39867305
       },
       {
         "card": "orig_0716",
         "name": "револьвер",
-        "score": 0.39866916
+        "score": 0.39867305
       },
       {
         "card": "orig_0706",
@@ -255,17 +255,17 @@
       {
         "card": "orig_0185",
         "name": "бита",
-        "score": 0.37637526
+        "score": 0.37638029
       },
       {
         "card": "orig_0267",
         "name": "гольф",
-        "score": 0.37538576
+        "score": 0.37539099
       },
       {
         "card": "orig_0405",
         "name": "кастет",
-        "score": 0.37301453
+        "score": 0.37301943
       },
       {
         "card": "orig_0471",
@@ -282,7 +282,7 @@
       {
         "card": "orig_0712",
         "name": "шайка",
-        "score": 0.45502546
+        "score": 0.4550321
       },
       {
         "card": "orig_0736",
@@ -312,7 +312,7 @@
       {
         "card": "orig_0214",
         "name": "унитаз",
-        "score": 0.38202869
+        "score": 0.38203421
       },
       {
         "card": "orig_0757",
@@ -339,7 +339,7 @@
       {
         "card": "orig_0421",
         "name": "ванна",
-        "score": 0.36758492
+        "score": 0.36759019
       },
       {
         "card": "orig_0437",
@@ -354,7 +354,7 @@
       {
         "card": "orig_0647",
         "name": "фляга",
-        "score": 0.35672689
+        "score": 0.35673386
       },
       {
         "card": "orig_0245",
@@ -369,7 +369,7 @@
       {
         "card": "orig_0737",
         "name": "лейка",
-        "score": 0.35246013
+        "score": 0.35246657
       },
       {
         "card": "orig_0273",
@@ -655,10 +655,10 @@
   },
   "stats": {
     "cards": 961,
-    "tag_assignments": 10313,
-    "unique_main_tags": 1246,
+    "tag_assignments": 10317,
+    "unique_main_tags": 1248,
     "group_assignments": {
-      "0": 8078,
+      "0": 8082,
       "1": 1079,
       "2": 1156
     },

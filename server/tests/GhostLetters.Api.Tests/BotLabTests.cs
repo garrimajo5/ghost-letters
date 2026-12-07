@@ -32,6 +32,32 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void IncidentalActionsDoNotBecomeChecksOnThePassportBoard()
+    {
+        const string sign = "orig_0466", abacus = "orig_0398", compass = "orig_0227", domino = "zhizha_0040";
+        const string opener = "orig_0519";
+        BoardRowView[] board = [
+            new(Category.Motive, [opener, "zhizha_0129", "orig_0507", "zhizha_0174", "zhizha_0055"]),
+            new(Category.Place, ["zhizha_0194", "zhizha_0181", "orig_0448", "zhizha_0161", "zhizha_0160"]),
+            new(Category.Method, ["orig_0440", "orig_0364", "orig_0489", "orig_0610", "zhizha_0122"]),
+            new(Category.Secret, ["orig_0266", abacus, "orig_0368", "orig_0611", "orig_0216"]),
+        ];
+        var catalog = Catalog();
+        foreach (var character in SummonedBot.All)
+        {
+            var reading = catalog.AtBoard(board, character.Traits);
+            var threshold = GhostCluePolicy.PlausibleMatch(character.Traits.Risk);
+            reading.Similarity(sign, abacus).Should().BeLessThan(threshold, character.Name);
+            reading.Similarity(sign, compass).Should().BeGreaterThan(threshold);
+            reading.Similarity(abacus, domino).Should().BeGreaterThan(threshold);
+            foreach (var incidental in new[] { "orig_0146", "orig_0192", "orig_0709", "zhizha_0104" })
+                reading.Similarity(incidental, opener).Should().BeLessThan(threshold, character.Name);
+            foreach (var direct in new[] { "orig_0280", "orig_0137", "orig_0092", "orig_0656", "zhizha_0189" })
+                reading.Similarity(direct, opener).Should().BeGreaterThan(threshold, character.Name);
+        }
+    }
+
+    [Fact]
     public void SharedMeaningNamesTheDepictedObjectThatSuppliesIt()
     {
         var catalog = Catalog();

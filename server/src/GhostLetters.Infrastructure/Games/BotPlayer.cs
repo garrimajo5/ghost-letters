@@ -501,7 +501,7 @@ public static partial class BotPlayer
         /// <summary>Итоговое подозрение к игроку: память, чужие обвинения и странные советы в чате.</summary>
         private double Suspicion(Guid id) => 3 * PastSuspicion(id) + 1.5 * Accused(id) +
             (0.5 + P.Strictness) * ChatContrarian(id) + Contrarian(id) - .25 * (mind?.AffinityBias(id) ?? 0) +
-            (KillerTeam ? 0 : BotTuning.Current.LieDetect * LiedChecks(id) + ClaimConflict(id));
+            (KillerTeam ? 0 : BotTuning.Current.LieDetect * LiedChecks(id) + ClaimConflict(id) + UnclearLetters(id));
 
         /// <summary>
         /// Два игрока назвали своим одно письмо — один из них точно врёт: подозрение обоим. Если назвали моё письмо —
@@ -531,7 +531,7 @@ public static partial class BotPlayer
 
         private string Connection(string from, string to) => _reading.Explain(from, to);
 
-        private string BehaviourReason(Guid id) => ReportSuspicion(id) > 0 ? RoleReason(id) : ChatContrarian(id) > 0
+        private string BehaviourReason(Guid id) => ReportSuspicion(id) > 0 || UnclearLetters(id) > 0 ? RoleReason(id) : ChatContrarian(id) > 0
             ? "его версия хуже объясняет открытые подсказки, чем соседние карты"
             : Contrarian(id) > 0 ? "его голоса расходятся с моим чтением подсказок"
             : "пока опираюсь на подозрения стола и прошлые встречи, прямой улики нет";
@@ -1064,7 +1064,8 @@ public static partial class BotPlayer
                 // Боты 3.0: письмо, которое по модели стола даст больше всего информации. В начале это широкая
                 // проверка (похожа на несколько правдоподобных карт), когда ряды проясняются — узкая, по неясному.
                 var model = Model();
-                return me.Hand.OrderByDescending(h => model.InfoGain(h) + P.Variability * .05 * rng.NextDouble() + Noise()).Take(count).ToList();
+                return me.Hand.OrderByDescending(h => HintTop(h) >= RevealFallback)
+                    .ThenByDescending(h => model.InfoGain(h) + P.Variability * .05 * rng.NextDouble() + Noise()).Take(count).ToList();
             }
             else if (!Classic && BotTuning.Current.Probe && !ExpertAims() && Probe() is { } probe)
             {
