@@ -319,13 +319,29 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 Describe(new { draft = point, references, readings = focus.Readings, focusFacts, manner = bot.Dossier.Speech,
                     possibleAgreement = new { from = previousReading.Speaker, text = previousReading.Words } }));
         }
-        var ownTurn = testimony.Count == 0;
-        var reply = await writer.ContinueAsync(messages, ct, speakers: testimony.Select(t => t.Speaker).Distinct().ToArray());
+        var originalInstruction = messages[^1].Content;
+        var speakers = testimony.Select(t => t.Speaker).Distinct().ToArray();
+        var ownTurn = speakers.Length == 0;
+        var reply = await writer.ContinueAsync(messages, ct, speakers: speakers);
         var (line, result, appendReport) = await CheckAsync(reply);
         var verifiedFirst = result == "flat_delivery" ? line : null;
-        if ((result == "fallback" && reply.Outcome is ("reply" or "token_limit")) || result is "invalid_length" or "flat_delivery" or "missing_detail" or "missing_links" or "card_refs_mismatch" or "table_echo" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact")
+        string? lastFailure = null;
+        for (var retry = 0; retry < 2; retry++)
         {
+            var temporary = reply.Outcome is "timeout" or "network_error" or "http_408" or "http_500" or "http_502" or "http_503" or "http_504";
+            var repairable = result == "fallback" && reply.Outcome is ("reply" or "token_limit" or "invalid_envelope" or "empty")
+                || result is "invalid_length" or "flat_delivery" or "missing_detail" or "missing_links" or "card_refs_mismatch" or "table_echo" or "unsupported_attribution" or "unheard_player" or "invented_position" or "off_topic" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact";
+            var failure = temporary ? "transport" : result;
+            if ((!temporary && !repairable) || failure == lastFailure || retry > 0 && (verifiedFirst is not null || result == "flat_delivery")) break;
+            lastFailure = failure;
             if (view is not null) Trace(view, bot, "speech_retry", reply.Outcome, result);
+            if (temporary)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(350), ct);
+                reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : speakers);
+                (line, result, appendReport) = await CheckAsync(reply);
+                continue;
+            }
             var correction = result switch {
                 "fallback" or "invalid_length" => "Верни законченную короткую реплику в поле text. Умести её в 600 знаков без учёта указателей.",
                 "flat_delivery" => $"Факты годятся, но так мог бы сказать любой игрок. Сыграй ту же реплику заново. {bot.Dossier.Speech} Сохрани каждую связь. Предыдущий текст: " + Describe(line),
@@ -349,11 +365,20 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 if (detail.Length > 0)
                     correction += " В твоей попытке уже есть продолжение. Возьми из него конкретную деталь для нового вступления: " + Describe(detail);
             }
-            var repair = Describe(new { rejectedText = line, pairs, check = focus.OwnMiss,
+            var repair = Describe(new { rejectedText = line, pairs, references, depictedParts, check = focus.OwnMiss,
                 checkCards = references.Where(r => focus.OwnMissCards.Contains(r.Id)).Select(r => r.name) });
-            messages[^1] = new("user", correction + "\nДанные для исправления (отклонённый текст может содержать ошибку): " + repair + "\n" + messages[^1].Content);
             ownTurn = ownTurn || result is not ("flat_delivery" or "table_echo" or "repeated_line" or "copied_opening" or "card_list_opening" or "unsupported_card_fact");
-            reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : testimony.Select(t => t.Speaker).Distinct().ToArray());
+            // An own-turn repair cannot cite someone: repeating possibleAgreement here
+            // would require attribution fields that this attempt's schema cannot return.
+            var instruction = ownTurn
+                ? $"Сыграй собственный ход в манере {profile.Name}. {bot.Dossier.Speech} Говори от себя. " +
+                  "Назови обе карты каждой пары. Если была своя проверка, сообщи исход. Если связь идёт через деталь, назови её. " +
+                  "Сохрани направление от письма к карте поля. У названных карт поставь доступные метки позиций. " +
+                  "Храни тайну роли. До 600 знаков. " +
+                  Describe(new { draft = point, focusFacts, delivery, recentOpenings = openings })
+                : originalInstruction;
+            messages[^1] = new("user", correction + "\nДанные для исправления: " + repair + "\n" + instruction);
+            reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : speakers);
             (line, result, appendReport) = await CheckAsync(reply);
         }
         // A stylistic retry must never displace an already verified move with a worse reading.
