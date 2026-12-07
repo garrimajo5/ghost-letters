@@ -280,7 +280,7 @@
   "orig_0279": ["pistol", "weapon", "hold-in-hand", "shoot", "hard", "aim", "handle", "metal", "shape-handle-plus-head", "dominant-black"],
   "orig_0280": ["can", "container", "open-close", "store", "hard", "metal", "food", "kitchen", "shape-container", "shape-cylinder", "dominant-red"],
   "orig_0281": ["voice-recorder", "sound", "play", "record", "hard", "device", "plastic", "hold-in-hand", "shape-box", "dominant-gray"],
-  "orig_0282": ["ice", "water", "cold", "hard", "melt", "wet", "transparent", "sharp", "shape-cone", "dominant-blue"],
+  "orig_0282": ["glass-shard", "glass", "broken", "fragile", "hard", "sharp", "transparent", "cut", "shape-flat", "dominant-gray", "dominant-blue"],
   "orig_0283": ["note", "read", "hold-in-hand", "paper", "light-weight", "information", "number", "subject-paper-sheet", "shape-flat", "dominant-white"],
   "orig_0284": ["footprints", "trace", "follow", "look-at", "fragile", "evidence", "walk", "wet", "shape-pair", "dominant-blue"],
   "orig_0285": ["deer-skull", "anatomy", "touch", "biological", "medical", "bone", "hard", "sharp", "shape-animal", "dominant-brown"],

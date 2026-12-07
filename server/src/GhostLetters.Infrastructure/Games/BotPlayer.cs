@@ -368,14 +368,10 @@ public static partial class BotPlayer
         /// <summary>Имя игрока, как его называют за столом: без «Бот».</summary>
         private string? NameOf(Guid id) => mind?.Names.GetValueOrDefault(id) is { } name ? BotNames.Bare(name) : null;
 
-        /// <summary>
-        /// Память: насколько игрок подозрителен по прошлым партиям с этим ботом (0 — как все, до +1.5).
-        /// Доля партий в команде Убийцы сверх средней (~25%), умноженная на спектр памяти.
-        /// </summary>
+        // A previous deal can break a close tie. KillerRate already smooths short histories.
         private double PastSuspicion(Guid id) =>
-            Classic || mind!.History.GetValueOrDefault(id) is not { Games: > 0 } h ? 0 : P.Memory * Math.Max(0, h.KillerRate - 0.25) * 2;
+            Classic || mind!.History.GetValueOrDefault(id) is not { Games: > 0 } h ? 0 : .13 * P.Memory * Math.Max(0, h.KillerRate - .25);
 
-        // PastSuspicion can exceed one. Distrust may discard a statement, never reverse its meaning.
         private double HistoryTrust(Guid id) => Math.Clamp(1 - PastSuspicion(id) * (1 - P.Compromise), 0, 1);
 
         private double PastInformed(Guid id) =>
@@ -531,11 +527,6 @@ public static partial class BotPlayer
 
         private string Connection(string from, string to) => _reading.Explain(from, to);
 
-        private string BehaviourReason(Guid id) => ReportSuspicion(id) > 0 || UnclearLetters(id) > 0 ? RoleReason(id) : ChatContrarian(id) > 0
-            ? "его версия хуже объясняет открытые подсказки, чем соседние карты"
-            : Contrarian(id) > 0 ? "его голоса расходятся с моим чтением подсказок"
-            : "пока опираюсь на подозрения стола и прошлые встречи, прямой улики нет";
-
         public (string Text, IReadOnlyList<string> Cards, IReadOnlyList<string> Notes)? Reply()
         {
             if (Classic) return null;
@@ -556,8 +547,8 @@ public static partial class BotPlayer
             _accused = null;
             if (suspect is not null && SuspectScore(suspect.Id) >= 1.3 - 0.9 * P.Risk && NameOf(suspect.Id) is { } target)
             {
-                text += $"Подозреваю, что {target} из чёрных: {BehaviourReason(suspect.Id)}. Предлагаю вместе голосовать против него.";
-                _accused = new Thought(ThoughtKind.Accuse, Who: BotNames.Bare(target), Why: BehaviourReason(suspect.Id), Strength: .6);
+                text += $"Подозреваю, что {target} из чёрных: {RoleReason(suspect.Id)}. Предлагаю вместе голосовать против него.";
+                _accused = new Thought(ThoughtKind.Accuse, Who: BotNames.Bare(target), Why: RoleReason(suspect.Id), Strength: .6);
                 thoughts.AddRange([_accused, new Thought(ThoughtKind.VoteAgainst, Who: BotNames.Bare(target))]);
             }
             else

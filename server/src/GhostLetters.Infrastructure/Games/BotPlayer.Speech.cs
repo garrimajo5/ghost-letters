@@ -62,7 +62,7 @@ public static partial class BotPlayer
                 // Свидетель не выдаёт знание раньше улик: обвинение без повода в первом раунде — прямая
                 // подсказка Убийце, кого назвать на охоте. Говорит, только когда у стола есть повод:
                 // кто-то уже подозревает Убийцу или его ход сам по себе подозрителен, — и с этой причиной.
-                var reason = ChatContrarian(killer.Id) > 0 || Contrarian(killer.Id) > 0 ? BehaviourReason(killer.Id) : null;
+                var reason = ChatContrarian(killer.Id) > 0 || Contrarian(killer.Id) > 0 ? RoleReason(killer.Id) : null;
                 var backed = Accused(killer.Id) >= .3 || reason is not null;
                 var late = view.Round >= Math.Max(2, view.TotalRounds - 1);
                 if (view.Round <= 1 || (!backed && !late))
@@ -145,10 +145,10 @@ public static partial class BotPlayer
 
             if (top.s > 2)
             {
-                return Accused($" Думаю, Убийца — {who}: {BehaviourReason(top.Id)}.", who, 1, BehaviourReason(top.Id));
+                return Accused($" Думаю, Убийца — {who}: {RoleReason(top.Id)}.", who, 1, RoleReason(top.Id));
             }
 
-            return Accused($" Подозреваю, что {who} из чёрных: {BehaviourReason(top.Id)}.", who, .6, BehaviourReason(top.Id));
+            return Accused($" Подозреваю, что {who} из чёрных: {RoleReason(top.Id)}.", who, .6, RoleReason(top.Id));
         }
 
         private bool HasCurrentEvidence(Guid id) => mind is not null &&
