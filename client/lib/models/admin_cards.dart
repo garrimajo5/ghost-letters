@@ -2,15 +2,16 @@ import 'models.dart';
 
 class CardFeature {
   const CardFeature(
-      {required this.tag, required this.label, required this.weight});
+      {required this.tag, required this.label, required this.weight, this.depictedPart});
   factory CardFeature.fromJson(Json j) => CardFeature(
       tag: j['tag'] as String,
       label: j['label'] as String,
-      weight: (j['weight'] as num).toDouble());
+      weight: (j['weight'] as num).toDouble(), depictedPart: j['depictedPart'] as String?);
   final String tag;
   final String label;
   final double weight;
-  Json toJson() => {'tag': tag, 'label': label, 'weight': weight};
+  final String? depictedPart;
+  Json toJson() => {'tag': tag, 'label': label, 'weight': weight, if (depictedPart != null) 'depictedPart': depictedPart};
 }
 
 class AdminCard {
@@ -23,6 +24,7 @@ class AdminCard {
       this.title,
       this.tags = const [],
       this.colors,
+      this.colorCues,
       this.shapes,
       this.meanings = const [],
       this.details = const [],
@@ -43,6 +45,7 @@ class AdminCard {
         version: j['version'] as int,
         tags: (a['tags'] as List).cast<String>(),
         colors: weights('colors'),
+        colorCues: weights('colorCues'),
         shapes: weights('shapes'),
         meanings: features('meanings'),
         details: features('details'),
@@ -55,7 +58,7 @@ class AdminCard {
   final bool isActive;
   final int version;
   final List<String> tags;
-  final Map<String, double>? colors, shapes;
+  final Map<String, double>? colors, shapes, colorCues;
   final List<CardFeature> meanings;
   final List<CardFeature> details;
 
@@ -71,6 +74,7 @@ class AdminCard {
         'annotation': {
           'tags': tags,
           if (colors != null) 'colors': colors,
+          if (colorCues != null) 'colorCues': colorCues,
           if (shapes != null) 'shapes': shapes,
           'meanings': meanings.map((m) => m.toJson()).toList(),
           'details': details.map((d) => d.toJson()).toList(),

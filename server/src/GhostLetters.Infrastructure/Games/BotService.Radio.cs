@@ -11,6 +11,53 @@ namespace GhostLetters.Infrastructure.Games;
 
 public sealed partial class BotService
 {
+    // One invited exchange in a public discussion round. The persisted floor event is also
+    // the budget after a reconnect or a worker restart. Human requests go through first.
+    private async Task<bool> TryInviteScenePartnerAsync(GameState state, Guid holder, HashSet<Guid> bots, CancellationToken ct)
+    {
+        var candidates = state.Investigators.Where(p => p.Id != holder && bots.Contains(p.Id))
+            .Select(p => SummonedBot.Find(p.Id)).OfType<SummonedBot>().ToArray();
+        if (candidates.Length == 0) return false;
+        var lines = db.ChatMessages.AsNoTracking().Where(m => m.GameId == state.Id && m.Round == state.Round && m.Channel == ChatChannels.Public);
+        var last = await lines.OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id).FirstOrDefaultAsync(ct);
+        if (last?.AuthorId != holder) return false;
+        var words = SummonedSpeech.HeardWords(holder,last.Text);
+        var addressed = candidates.Where(p => words.Contains('?') && SpeechCues.NamesCard(words, p.Name)).Take(2).ToArray();
+        SummonedBot? partner = addressed.Length == 1 ? addressed[0] : null;
+        if (addressed.Length == 0 && words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length >= 30)
+        {
+            var opening = string.Join(" ", words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(15));
+            if (!last.CardIds.Any(id => tags.NamesOf(id).Any(name => SpeechCues.NamesCard(opening,name))))
+                partner = candidates.MaxBy(b => b.Traits.Strictness - .4 * b.Traits.Compromise);
+        }
+        if (partner is null || time.GetUtcNow() - last.CreatedAt < await ReadingTimeAsync(last,ct)) return false;
+        var first = await lines.MinAsync(m => m.CreatedAt, ct);
+        if (await db.GameEvents.AnyAsync(e => e.GameId == state.Id && e.Type == "FloorGiven" && e.CreatedAt >= first, ct)) return false;
+        await games.ExecuteAsync(state.Id, holder, Request(new GiveFloor(partner.Id), state.Version), ct);
+        return true;
+    }
+
+    private async Task<bool> TrySceneAnswerAsync(GameState state, Guid actor, Guid holder, CancellationToken ct)
+    {
+        var message = await db.ChatMessages.AsNoTracking().Where(m => m.GameId == state.Id && m.Round == state.Round &&
+            m.Channel == ChatChannels.Public && m.AuthorId == holder).OrderByDescending(m => m.CreatedAt).FirstOrDefaultAsync(ct);
+        if (message is null) return false;
+        var view = GameProjection.For(state, actor);
+        var mind = await MindAsync(state,actor,ct);
+        if (mind is null) return false;
+        var words = SummonedSpeech.HeardWords(holder,message.Text);
+        var caller = BotNames.Bare(mind.Names.GetValueOrDefault(holder,"Игрок"));
+        if (SummonedBot.Find(actor) is { } character && !(words.Contains('?') && SpeechCues.NamesCard(words,character.Name)))
+        {
+            await SayAsync(state,actor,new SendChatRequest(ChatChannels.Public,$"{caller}, какую карту ты выбираешь?",null,[],[]),ct);
+            return true;
+        }
+        var answer = BotPlayer.Answer(view,new Random(HashCode.Combine(state.Seed,state.Version)),tags,mind,
+            caller,words,message.CardIds);
+        if (answer is null) return false;
+        await SayAsync(state,actor,new SendChatRequest(ChatChannels.Public,answer.Value.Text,null,answer.Value.Cards,answer.Value.Notes),ct,answering:true);
+        return true;
+    }
     private sealed record Opening(string Signature, PreparedSpeech Speech, Guid? LastMessage);
     private sealed record RadioWork(int Round, Guid Bot, Task<Opening?> Draft);
     private static readonly ConcurrentDictionary<Guid, RadioWork> RadioDrafts = new();

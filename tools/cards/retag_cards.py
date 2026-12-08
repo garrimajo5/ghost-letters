@@ -178,7 +178,7 @@ def write_vocabulary(tags, associations, labels):
                     cards.append(card)
     if (ROOT/'weights.json').exists():
         for card, row in load('weights.json').items():
-            for tag in [*row['meanings'], *row.get('details', {}),
+            for tag in [*row['meanings'], *row.get('materials', {}), *row.get('details', {}),
                         *('shape-'+s for s in row['shapes']), *('dominant-'+c for c in row['colors'])]:
                 cards = examples.setdefault(tag, [])
                 if card not in cards:

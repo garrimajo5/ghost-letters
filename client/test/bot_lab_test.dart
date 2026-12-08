@@ -131,10 +131,15 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Испытать'));
       await tester.pumpAndSettle();
-      expect(app.api.named('labSummoned').map((call) => call.$2.first), containsAll(['bis', 'ren']));
+      final samples = app.api.named('labSummoned').toList();
+      expect(samples.map((call) => call.$2.first), ['bis', 'ren']);
+      expect((samples.last.$2.last as Map)['discussion'], [
+        {'from': 'Бис', 'text': 'Занавес рано опустили.'}
+      ]);
       expect(find.text('Занавес рано опустили.'), findsWidgets);
 
       // Мысли ботов: голоса и «почему».
+      await tester.scrollUntilVisible(find.byKey(const Key('lab-votes')), 240, scrollable: find.byType(Scrollable).first);
       expect(find.byKey(const Key('lab-votes')), findsOneWidget);
       await tester.scrollUntilVisible(find.byKey(const Key('lab-bot-Пуаро')), 300, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();

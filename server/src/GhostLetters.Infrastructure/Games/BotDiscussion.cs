@@ -105,7 +105,7 @@ public static class BotDiscussion
         }
         var suspicion = BotPlayer.DiscussionSuspicion(view, tags, mind, rng);
         if (string.IsNullOrWhiteSpace(suspicion)) suspicion = " По игрокам пока недостаточно оснований для уверенного обвинения.";
-        var reading = tags.AtBoard(view.Board, mind.Personality);
+        var reading = tags.AtTable(view, mind.Personality);
         var sources = cards.ToDictionary(c => c, c => TableReasoning.SupportingHint(view, reading, mind.Personality, c));
         // No direct hint can still be a sound deduction from vanished letters. Compare
         // posterior odds with the initial 1 : (row size - 1) before labelling it a guess.

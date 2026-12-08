@@ -52,6 +52,8 @@ void main() {
 
       await reveal('card-colors');
       await tester.enterText(find.byKey(const Key('card-colors')), 'красный 50%, белый 50%');
+      await reveal('card-color-cues');
+      await tester.enterText(find.byKey(const Key('card-color-cues')), 'красный+белый 5, полосатый 2.5, красный 1.75, белый 1.75');
       await reveal('card-shapes');
       await tester.enterText(find.byKey(const Key('card-shapes')), 'цилиндр 85%');
       await reveal('add-meaning');
@@ -74,6 +76,7 @@ void main() {
       expect(saved.setCode, 'mirror');
       expect(saved.version, 3);
       expect(saved.colors, {'red': .5, 'white': .5});
+      expect(AdminCard.fromJson(saved.toJson()).colorCues, {'pair-red-white': .5, 'striped': .25, 'red': .175, 'white': .175});
       expect(AdminCard.fromJson(saved.toJson()).shapes, {'cylinder': .85});
       expect(saved.meanings.single.weight, lessThan(1));
       expect(AdminCard.fromJson(saved.toJson()).meanings.single.tag, 'flower');

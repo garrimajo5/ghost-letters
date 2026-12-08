@@ -88,7 +88,7 @@ public static class BotLetterTactics
     private static (string Text, IReadOnlyList<string> Cards, IReadOnlyList<string> Notes)? ExplainClaim(
         CardTags tags, PlayerView view, BotMind mind, IReadOnlyList<string> candidates, string claim, bool bluff)
     {
-        var reading = tags.AtBoard(view.Board, mind.Personality);
+        var reading = tags.AtTable(view, mind.Personality);
         // Risk changes the willingness to lie, but the table must still be able
         // to see why the Ghost would have revealed the claimed letter.
         var minimum = GhostCluePolicy.PlausibleMatch(bluff ? 0 : mind.Personality.Risk);

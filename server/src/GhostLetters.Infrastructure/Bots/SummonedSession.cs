@@ -72,7 +72,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             .DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
         if (proposed is RevealHints plan && choices.Count > 1 && tags is not null && view.Truth is { } truth)
         {
-            var ghost = new LetterReading(view, tags.AtBoard(view.Board, personality).Similarity, view.Round);
+            var ghost = new LetterReading(view, tags.AtTable(view, personality).Similarity, view.Round);
             var real = view.Board.Select((row, r) => row.Cards[truth[r]]).ToHashSet();
             // Keep the planner's strong signals. The character may still withhold a
             // genuinely ambiguous letter, provided it preserves the intended number of rows.
@@ -88,7 +88,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         if (proposed is not SendLetter || choices.Count < 2 || tags is null ||
             view.Me?.Role.IsDetectiveTeam() != true) return choices;
 
-        var reading = tags.AtBoard(view.Board, personality);
+        var reading = tags.AtTable(view, personality);
         var minimum = GhostCluePolicy.PlausibleMatch((personality ?? BotPersonality.Default).Risk);
         var context = new LetterReading(view, reading.Similarity, view.Round);
         var useful = view.Me.Hand.Where(letter => context.Top(letter) >= minimum).ToHashSet();
@@ -267,12 +267,22 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                     messages[i] = new("user", Describe(new { pastSpeech = new { from = profile.Name, text = messages[i].Content } }));
         }
         var delivery = bot.OpeningDirections[Random.Shared.Next(bot.OpeningDirections.Count)];
+        var partner = testimony.LastOrDefault();
+        var scene = new {
+            objective = bot.SceneGoal,
+            partner = partner.Speaker, justHeard = partner.Words,
+            direction = answering ? "Тебя вернули к вопросу. Сначала отреагируй на обращение и дай ответ, сохрани характер." :
+                partner.Words is not null ? "Продолжи услышанное как участник разговора. Выбери один конкретный повод отозваться, поддразнить, уступить или согласиться." :
+                "Открой сцену своим поступком за столом. Другие ещё ничего не сказали.",
+            lastOpening = recentLines.Length == 0 ? null : string.Join(" ", recentLines[^1].Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(3))
+        };
         var openings = recentLines.Concat(testimony.TakeLast(3).Select(t => t.Words))
             .Select(line => string.Join(" ", line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(3))).Distinct();
         // Keep the delivery cue, requested game action and its evidence in the same turn.
         messages.Add(new("user", $"Продолжи диалог настольной игры «Письма призрака». Персонаж — {profile.Name}. " +
             (team ? "Сейчас разговор с союзниками. " : "Сейчас слово перед всем столом. ") +
             $"Твоя манера за столом: {bot.Dossier.Speech} " +
+            "В scene переданы партнёр и твоя сценическая задача. Можешь чуть помедлить с разгадкой, заинтересовать другого игрока или закончить без вопроса. Играй только свою реплику. Не сочиняй ответа или жеста другого человека. Вслух произносятся только слова, без ремарок и звёздочек. " +
             "Даже если убрать имя, по тому, как ты держишься с людьми, тебя должны узнать. Донеси игровой ход одним маленьким выступлением. Черновик и подписи к картам передают смысл хода. Найди свои первые слова, отличные от недавних начал за столом (recentOpenings). " +
             (answering ? "Тебя спросили. Дай конкретное основание выбора своими словами. " :
                 "Если пара кажется очевидной, иногда просто покажи письмо и назови свой выбор. Можно оставить основание для вопроса из зала. ") +
@@ -305,7 +315,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Сыграй игровую мысль из draft в своей манере. По имени обращайся только к участнику нынешнего стола. Delivery — возможный заход. Придумай, кому и с каким чувством говоришь; обращение, смешок, заминка или пауза должны быть слышны в самих словах. Пользуйся ими по характеру и меняй приём от хода к ходу. " +
             "Названия обеих карт и общую категорию можно назвать дальше. Если уже выступал, зайди с другой стороны и смени первые три слова. " +
             (leadWithObservation ? "Первое предложение посвяти наблюдению об одном предмете. Второй введи, когда будешь объяснять связь. " : "") +
-            Describe(new { draft = point, ownMiss = focus.OwnMiss, readings = focus.Readings, pairs, references, focusFacts, cards = focusedReport ? null : request.CardIds, notes = focusedReport ? null : request.CardNotes, delivery, recentOpenings = openings })));
+            Describe(new { draft = point, scene, ownMiss = focus.OwnMiss, readings = focus.Readings, pairs, references, focusFacts, cards = focusedReport ? null : request.CardIds, notes = focusedReport ? null : request.CardNotes, delivery, recentOpenings = openings })));
         if (previousReading.Words is not null)
         {
             // A response to an already stated reading has a different purpose from an
@@ -518,7 +528,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         return new { id, name = tags.NameOf(id) ?? id, aliases = a.Names?.Skip(1),
             meanings = a.Meanings.Select(m => new { m.Label, m.Weight }), details = a.Details.Select(d => new { d.Label, d.Weight }),
             depictedParts = a.Meanings.Where(m => m.DepictedPart is not null).Select(m => new { meaning = m.Label, part = m.DepictedPart }),
-            a.Colors, a.Shapes, visualTags = a.Colors is null || a.Shapes is null ? a.Tags : null };
+            a.Colors, a.Shapes, a.ColorCues, materials = a.Meanings.Where(m => CardTags.IsMaterial(m.Tag)).Select(m => new {m.Label, m.Weight}),
+            visualTags = a.Colors is null || a.Shapes is null ? a.Tags : null };
     }), PromptJson);
 
     private async Task<(List<SessionMessage> Messages, JsonElement Cards)> ContextAsync(SummonedBot bot, PlayerView view, CardTags tags, bool privateTurn,

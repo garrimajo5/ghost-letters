@@ -19,7 +19,7 @@ public static class GhostDebrief
         if (state.Result is null || state.Truth is null) return [];
         var ending = female ? "а" : "";
         var view = GameProjection.For(state, state.Ghost.Id);
-        var reading = tags.AtBoard(view.Board, mind.Personality);
+        var reading = tags.AtTable(view, mind.Personality);
         var truth = view.Board.Select((r, i) => r.Cards[state.Truth[i]]).ToList();
         var letters = state.Hints.Where(h => h.Round == 0).SelectMany(h => h.Cards)
             .Select(c => (Card: c, Round: 0, Revealed: true, From: (Guid?)null))

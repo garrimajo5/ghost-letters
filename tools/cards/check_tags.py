@@ -59,6 +59,7 @@ def features(tags, details, associations, secondary=.35, scale=.5, reviewed=None
         own.graded = reviewed is not None and card in reviewed
         if own.graded:
             row = reviewed[card]
+            row = {**row, 'meanings': {**row['meanings'], **row.get('materials', {})}}
             own.subject = next(iter(row['meanings']))
             own.clear()
             own.update({t: w * (w + (1-w) * min(1, secondary * 2 * scale)) for t,w in row['meanings'].items()})
@@ -187,10 +188,18 @@ def main():
     errors=validate(a.root,tags,details,manual,assoc)
     reviewed = read('weights.json')
     for card, row in reviewed.items():
-        if card not in tags or set(row)-{'details','depictedParts'} != {'meanings','colors','shapes'}:
+        if card not in tags or set(row)-{'details','depictedParts','materials','colorCues'} != {'meanings','colors','shapes'}:
             errors.append(f'{card}: unknown card or feature group')
             continue
         colors, meanings = row['colors'], row['meanings']
+        cues = row.get('colorCues', {})
+        for cue in cues:
+            parts = cue.split('-')
+            pair = len(parts) == 3 and parts[0] == 'pair' and parts[1] < parts[2] and set(parts[1:]) <= colors.keys()
+            if not (cue in colors or cue in {'striped','spotted','checked'} or pair):
+                errors.append(f'{card}: invalid colour cue {cue}')
+        if not cues or any(not is_material(t) for t in row.get('materials', {})):
+            errors.append(f'{card}: missing colour cues or invalid material')
         if not 1 <= len(colors) <= 3 or set(colors)-COLORS or abs(sum(colors.values())-1) > 1e-8:
             errors.append(f'{card}: invalid palette')
         if not row['shapes'] or not meanings or max(meanings.values()) != 1 or list(meanings.values()) != sorted(meanings.values(), reverse=True):
@@ -198,7 +207,7 @@ def main():
         if any(not math.isfinite(w) or not 0 < w <= 1 for kind,marks in row.items() if kind != 'depictedParts' for w in marks.values()):
             errors.append(f'{card}: invalid weight')
         for tag, part in row.get('depictedParts', {}).items():
-            if tag not in meanings or not isinstance(part, str) or not part.strip() or len(part) > 80:
+            if tag not in meanings and tag not in row.get('materials', {}) or not isinstance(part, str) or not part.strip() or len(part) > 80:
                 errors.append(f'{card}: invalid depicted part for {tag}')
         if any(t in meanings or group(t) != 0 or w > .15 for t,w in row.get('details',{}).items()):
             errors.append(f'{card}: details must have distinct keys and small weights')

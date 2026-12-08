@@ -9,7 +9,7 @@ namespace GhostLetters.Infrastructure.Games;
 /// <param name="Names">Как карту называют вслух: основное название и синонимы (пусто — из names.json).</param>
 public sealed record CardAnnotation(IReadOnlyList<string> Tags, IReadOnlyList<CardTags.Detail> Meanings, IReadOnlyList<CardTags.Detail> Details,
     IReadOnlyList<string>? Names = null, IReadOnlyDictionary<string, double>? Colors = null,
-    IReadOnlyDictionary<string, double>? Shapes = null);
+    IReadOnlyDictionary<string, double>? Shapes = null, IReadOnlyDictionary<string, double>? ColorCues = null);
 public sealed record AdminCardDto(Guid Id, string ImageKey, string? Title, string SetCode, bool IsActive, int Version, CardAnnotation Annotation);
 public sealed record CardSetDto(string Code, string Title, IReadOnlyList<string> Cards);
 public sealed record AdminCardPage(IReadOnlyList<AdminCardDto> Cards, int Total, IReadOnlyList<CardSetDto> Sets);
@@ -188,6 +188,9 @@ public sealed class CardAdminService(GhostLettersDbContext db, BotAdminService a
             tags = tags.Where(t => CardTags.Group(t) is not (1 or 2))
                 .Concat(colors.Keys.Select(t => "dominant-" + t)).Concat(shapes.Keys.Select(t => "shape-" + t)).ToList();
         }
-        return new(tags, meanings.OrderByDescending(m => m.Weight).ToList(), details, names, value.Colors, value.Shapes);
+        if (value.ColorCues is { } cues && (cues.Count > 16 || cues.Any(c =>
+            !CardTags.ValidColorCue(c.Key) || !double.IsFinite(c.Value) || c.Value <= 0 || c.Value > 1)))
+            throw AppException.Validation("Проверьте сочетания цветов, рисунок и их заметность.");
+        return new(tags, meanings.OrderByDescending(m => m.Weight).ToList(), details, names, value.Colors, value.Shapes, value.ColorCues);
     }
 }
