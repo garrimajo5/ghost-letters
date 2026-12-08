@@ -468,6 +468,9 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         SummonedSpeech.HasSource(Reply("Вея", "Миркалла"), table).Should().BeFalse();
         SummonedSpeech.HasSource(Reply("Вея", "Вея"), table).Should().BeFalse();
         SummonedSpeech.HasSource(Reply("Миркалла", "Миркалла"), table).Should().BeTrue();
+        const string objection = "Флешка хранит информацию, а доска нужна для записи.";
+        var attributed = JsonSerializer.Serialize(new { text = "Вея, ты права — флешка и менора связаны.", speaker = "Вея", quote = objection });
+        SummonedSpeech.HasSource(attributed, [("Миркалла",quote),("Вея",objection)], cardNames:["флешка","менора","доска"]).Should().BeFalse();
     }
 
     [Fact]

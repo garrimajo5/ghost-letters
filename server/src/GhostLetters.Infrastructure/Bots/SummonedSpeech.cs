@@ -232,10 +232,11 @@ public static partial class SummonedSpeech
     public static bool IsRefusal(string line) => ProviderRefusal().IsMatch(line);
 
     // Only the words visible in this character's current conversation can support an attribution.
-    public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn = false) =>
-        HasSource(response, testimony, ownTurn, out _, out _);
+    public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn = false, IEnumerable<string>? cardNames = null) =>
+        HasSource(response, testimony, ownTurn, out _, out _, cardNames);
 
-    internal static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn, out string? citedWords, out string? citedSpeaker)
+    internal static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn, out string? citedWords, out string? citedSpeaker,
+        IEnumerable<string>? cardNames)
     {
         citedWords = null;
         citedSpeaker = null;
@@ -244,9 +245,8 @@ public static partial class SummonedSpeech
         var line = FromModel(payload);
         if (string.IsNullOrWhiteSpace(line)) return false;
         var plain = SpeechCues.Plain(line);
-        var addressee = testimony.Select(t => t.Speaker).Distinct().FirstOrDefault(name =>
-            Regex.IsMatch(plain, @"(?:^|[.!?…,]\s*)" + Regex.Escape(name) +
-                @"\s*[,—]\s*(?:ты\s+прав(?:а)?|вы\s+правы|я\s+(?:с\s+тобой|с\s+вами)\s+соглас(?:ен|на))\b", RegexOptions.IgnoreCase));
+        var agreement = NamedAgreement().Match(plain);
+        var addressee = agreement.Success ? agreement.Groups["name"].Value : null;
         var needsSource = addressee is not null || AttributedStatement().IsMatch(plain);
         if (!payload.StartsWith('{')) return ownTurn && !needsSource;
         try
@@ -267,12 +267,17 @@ public static partial class SummonedSpeech
             static string FoldSpaces(string s) => string.Join(" ", s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             if (ownTurn || quote.Length == 0 || !testimony.Any(t => t.Speaker == speaker &&
                 FoldSpaces(t.Words).Contains(FoldSpaces(quote), StringComparison.OrdinalIgnoreCase))) return false;
+            if (addressee is not null && cardNames is not null && cardNames.Any(card =>
+                SpeechCues.NamesCard(agreement.Groups["claim"].Value, card) && !SpeechCues.NamesCard(quote, card))) return false;
             citedWords = quote;
             citedSpeaker = speaker;
             return true;
         }
         catch (JsonException) { return false; }
     }
+
+    [GeneratedRegex(@"(?:^|[.!?…,]\s*)(?<name>[\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+){0,2})\s*[,—]\s*(?:ты\s+прав(?:а)?|вы\s+правы|я\s+(?:с\s+тобой|с\s+вами)\s+соглас(?:ен|на))\b(?<claim>[^.!?…]*)", RegexOptions.IgnoreCase)]
+    private static partial Regex NamedAgreement();
 
     public const string ReportSeparator = "\n\nРазбор карт:\n";
 
