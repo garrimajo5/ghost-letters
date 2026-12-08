@@ -386,16 +386,20 @@ public sealed class CardTags
                     }
                 }
             }
-            foreach (var feature in (tags._meanings.GetValueOrDefault(letter) ?? []).Where(m => m.DepictedPart is not null && m.Weight >= .75 && !IsMaterial(m.Tag)))
+            foreach (var feature in (tags._meanings.GetValueOrDefault(letter) ?? []).Where(m => m.Weight >= .75 && !IsMaterial(m.Tag)))
             {
                 if (!_objects.TryGetValue(feature.Tag, out var targets)) continue;
                 foreach (var (card, strength) in targets)
                 {
                     if (!matches.TryGetValue(card, out var old)) continue;
                     var rivals = targets.Where(x => x.Card != card).Sum(x => x.Weight * uncertainty.GetValueOrDefault(x.Card,1));
-                    var signal = .55 * feature.Weight * strength / (1 + .45 * rivals);
+                    // For a shared subject or purpose, increase the existing semantic evidence
+                    // only. A visible, named part can independently identify the object.
+                    var signal = feature.DepictedPart is null
+                        ? old.MeaningOverlap * (1 + .22 * feature.Weight * strength / (1 + rivals))
+                        : .55 * feature.Weight * strength / (1 + .45 * rivals);
                     if (signal > old.Score)
-                        matches[card] = old with { Meaning = signal, HasStructure = true, SubjectCue = feature, Context = ContextOf(targets.Count-1,rivals) };
+                        matches[card] = old with { Meaning = Math.Min(1, signal), HasStructure = true, SubjectCue = feature, Context = ContextOf(targets.Count-1,rivals) };
                 }
             }
             foreach (var detail in tags._details.GetValueOrDefault(letter) ?? [])
@@ -424,8 +428,16 @@ public sealed class CardTags
                     var strongest = matches.Where(m => m.Key != card && m.Value.HasStructure)
                         .Select(m => m.Value.Score * uncertainty.GetValueOrDefault(m.Key,1)).DefaultIfEmpty().Max();
                     var room = 1 - Math.Clamp((strongest - .12) / .22, 0, 1);
-                    // Common surface colours (wood, unpainted metal) carry little information even on a sparse board.
-                    var surface = cue is "cue-gray" or "cue-brown" ? .06 : 1;
+                    // A plain surface (paper, bone, wood, metal) or two incidental colours
+                    // makes a weaker statement than a saturated hue or a repeated pattern.
+                    var sharedPattern = cue.StartsWith("cue-pair-") && tags.Of(letter).Any(t =>
+                        (t is "cue-striped" or "cue-spotted" or "cue-checked") && tags.Of(card).Contains(t));
+                    var surface = cue switch {
+                        "cue-gray" or "cue-brown" => .06,
+                        "cue-white" or "cue-black" => .22,
+                        _ when cue.StartsWith("cue-pair-") && !sharedPattern => .32,
+                        _ => 1
+                    };
                     var signal = surface * (.42 + Math.Min(.18,attention.Color)) * room * Math.Min(salience,tags.Salience(card,cue,secondary)) / Math.Sqrt(1 + rivals);
                     if (signal > matches[card].Score)
                         matches[card] = new(0,0,0,0,signal,0,false,cue, Context:ContextOf(targets.Length - 1, rivals));
@@ -527,7 +539,7 @@ public sealed class CardTags
         public LinkKind Kind(string letter, string target) => For(letter, target).Kind;
 
         public string Explain(string letter, string target, bool bluff = false) => Similarity(letter, target) <= 0 ? "явной связи не вижу"
-            : For(letter, target).SubjectCue is { } subject ? $"на карте «{tags.NameOf(letter) ?? letter}» — {subject.DepictedPart}; {For(letter,target).Context}"
+            : For(letter, target).SubjectCue is { } subject ? $"на карте «{tags.NameOf(letter) ?? letter}» — {subject.DepictedPart ?? subject.Label}; {For(letter,target).Context}"
             : For(letter, target).DetailCue is { } d ? $"на карте «{tags.NameOf(letter) ?? letter}» — {d.Label}; {For(letter,target).Context}"
             : For(letter, target).ColorCue is { } hue ? "по цвету: " + FeatureLabel(hue) + (For(letter,target).Context is { } why ? "; " + why : "")
             : For(letter, target).MaterialPair is { } pair ? "по материалам: " + string.Join("; ", new[] {letter, target}.Select(card =>
