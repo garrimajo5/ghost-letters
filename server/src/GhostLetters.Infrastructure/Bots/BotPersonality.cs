@@ -165,6 +165,9 @@ public sealed record BotMind(
     /// <summary>Кто какую карту назвал своим письмом (вслух, по подписи «кидал эту»).</summary>
     public IReadOnlyList<ClaimedLetter> ClaimList => Claims ?? [];
 
+    // Board choices actually shown while discussing one's own letter, across public turns.
+    public IReadOnlyDictionary<ClaimedLetter, string[]> DiscussedTargets { get; init; } = new Dictionary<ClaimedLetter, string[]>();
+
     /// <summary>Что этот бот сам показывал вслух («думаю, эта») в прошлых репликах — чтобы чёрный не твердил одну ложь.</summary>
     public IReadOnlyList<ChatOpinion> OwnSaid => Own ?? [];
 

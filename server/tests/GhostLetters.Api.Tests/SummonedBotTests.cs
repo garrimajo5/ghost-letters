@@ -227,6 +227,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         string? firstFailure = null) : HttpMessageHandler
     {
         public int Attempts { get; private set; }
+        public int Reviews { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
@@ -234,6 +235,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             const string complete = "Запись связывает диктофон с кассетой. У колёсного блокиратора пара — домкрат.";
             var text = omitDetail ? complete : "Колёсный блокиратор ведёт к домкрату.";
             if (!reviewing) Attempts++;
+            if (reviewing && ++Reviews == 1 && firstFailure == "review_timeout")
+                return new(HttpStatusCode.GatewayTimeout);
             if (!reviewing && Attempts == 1 && firstFailure is "unavailable" or "unauthorized")
                 return new(firstFailure == "unavailable" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Unauthorized);
             if (!reviewing && Attempts == (firstFailure == "attribution" ? 3 : 2) && correctOnRetry)
@@ -263,6 +266,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     [InlineData(true, false, true)]
     [InlineData(true, false, false, "attribution")]
     [InlineData(true, false, false, "unavailable")]
+    [InlineData(true, false, false, "review_timeout")]
     [InlineData(false, false, false, "unauthorized")]
     public async Task SpokenRoundMustCoverThePlannedPairsAndTheirDepictedParts(bool correctOnRetry, bool omitDetail, bool tooLong = false, string? firstFailure = null)
     {
@@ -286,6 +290,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         result.Words.Should().ContainEquivalentOf("диктофон").And.Contain("домкрат");
         if (omitDetail) result.Words.Should().Contain("катушк");
         model.Attempts.Should().Be(firstFailure switch { "attribution" => 3, "unauthorized" => 1, _ => 2 });
+        if (firstFailure == "review_timeout") model.Reviews.Should().Be(2);
     }
 
     [Theory]

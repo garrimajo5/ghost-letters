@@ -161,6 +161,22 @@ public static partial class BotPlayer
             return _baseBlack is not null ? Math.Max(0, updated - _baseBlack.GetValueOrDefault(id)) * 4 : 0;
         }
 
+        private double UnexplainedReveal(Guid author)
+        {
+            if (Classic || KillerTeam || mind is null) return 0;
+            var weight = 0d;
+            foreach (var (letter, targets) in mind.DiscussedTargets)
+            {
+                if (letter.Author != author || !view.Hints.Any(h => h.Round == letter.Round && h.Cards.Contains(letter.Card))) continue;
+                var top = HintTop(letter.Card);
+                var explained = targets.Concat(mind.Opinions.Where(o => o.Public && o.Author == author && o.SourceCard == letter.Card)
+                    .Select(o => o.CardId)).Select(c => Sim(letter.Card, c)).DefaultIfEmpty().Max();
+                // A player can have a different reading. Only a clear, overlooked connection carries weight.
+                weight += Math.Max(0, top - Math.Max(explained, RevealThreshold)) * Recall(letter.Round, .6);
+            }
+            return Math.Min(.85, 2 * weight);
+        }
+
         /// <summary>Самая весомая причина подозрения — для реплики «из чёрных: …».</summary>
         private string RoleReason(Guid id)
         {
@@ -171,6 +187,7 @@ public static partial class BotPlayer
                 (RepeatedClaim(id) ? 3.1 : 0, "дважды назвал своим одно и то же письмо — брошенное письмо в руку не возвращается"),
                 (ClaimConflict(id), "назвал своим письмо, которое было не его"),
                 (UnclearLetters(id), "я не вижу, какую карту поля можно было проверить таким письмом"),
+                (UnexplainedReveal(id), "назвал открытое письмо своим, но не показал, какую карту им проверял"),
                 (.6 * Useless(id), "проверяет уже ясные ряды — пользы от него мало"),
                 ((0.5 + P.Strictness) * ChatContrarian(id), "его версия хуже объясняет открытые подсказки, чем соседние карты"),
                 (Contrarian(id), "его голоса расходятся с моим чтением подсказок"),
