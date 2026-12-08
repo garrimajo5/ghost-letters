@@ -42,7 +42,10 @@ public static partial class SpeechCues
             if (word.Length < 3 || !word.All(c => c is >= 'а' and <= 'я' or 'ё')) return Regex.Escape(m.Value);
             var (stem, endings) = word switch
             {
-                _ when word.EndsWith("ый") || word.EndsWith("ой") => (word[..^2], "(?:ый|ой|ого|ому|ым|ом)"),
+                _ when word.EndsWith("ый") || word.EndsWith("ой") => (word[..^2], "(?:ый|ой|ого|ому|ым|им|ом)"),
+                _ when word.EndsWith("ий") => (word[..^2], "(?:ий|его|ого|ему|ому|им|ем|ом)"),
+                _ when word.Length > 4 && word.EndsWith("ок") => (word[..^2], "(?:ок(?:а|у|е|ом|и)?|к(?:а|у|е|ом|и))"),
+                _ when word.Length > 4 && word.EndsWith("ёк") => (word[..^2], "(?:[её]к|ьк(?:а|у|е|ом|и))"),
                 _ when word.EndsWith("ая") => (word[..^2], "(?:ая|ую|ой|ою)"),
                 _ when word.EndsWith('а') => (word[..^1], "(?:а|у|е|ы|и|ой|ою)"),
                 _ when word.EndsWith('я') => (word[..^1], "(?:я|ю|е|и|ей)"),

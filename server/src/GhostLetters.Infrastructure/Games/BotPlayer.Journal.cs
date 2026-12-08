@@ -183,6 +183,7 @@ public static partial class BotPlayer
                     Add(ClueKind.Lied, BotTuning.Current.LieDetect * LiedChecks(p.Id), .9, "отверг карту, на которую ясно указывает открытое письмо");
                     Add(ClueKind.ClaimConflict, ClaimConflict(p.Id), 1, "назвал своим письмо, которое было не его");
                     Add(ClueKind.Useless, UnclearLetters(p.Id), .3, "в сообщённом письме не видно проверки ни одной карты поля");
+                    Add(ClueKind.Useless, UnexplainedReveal(p.Id), .5, "назвал открытое письмо своим, но не объяснил его связь с полем");
                     Add(ClueKind.Useless, .6 * Useless(p.Id), .4, "проверяет уже ясные ряды");
                 }
 

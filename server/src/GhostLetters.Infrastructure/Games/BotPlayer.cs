@@ -230,7 +230,7 @@ public static partial class BotPlayer
         /// </summary>
         private IEnumerable<ChatOpinion> PublicCuts() =>
             mind!.Opinions.Where(o => o.Public && o.Author != me.Id && !view.Players.Any(p => p.Id == o.Author && p.IsGhost))
-                .Where(o => !o.IsCheck || o.SourceCard is { } source &&
+                .Where(o => !o.IsCheck || o.ExplicitCut || o.SourceCard is { } source &&
                     ReportedMisses().Any(m => m.Author == o.Author && m.Card == source && (o.Round is null || m.Round == o.Round)))
                 .GroupBy(o => (o.Author, o.CardId))
                 .Select(g => g.OrderBy(o => o.Round).Last())
@@ -260,17 +260,20 @@ public static partial class BotPlayer
             var sum = 0.0;
             foreach (var o in PublicCuts().Where(o => o.Author == id))
             {
-                // An actually plausible missed letter already contributes in ClaimLogic.
-                // Its author's stated target still matters when the letter scarcely supports it.
-                if (BotTuning.Current.ClaimLogicBlack && o.IsCheck && (o.Round is null || o.SourceCard is { } src &&
-                    VanishWeight(src, o.CardId, o.Round ?? view.Round) >= BotTuning.Current.VanishBar)) continue;
+                if (o.IsCheck && o.Round is null) continue;
                 // Подсказка указывает именно на эту карту: она — единственное явное лучшее совпадение, а не одна из равных.
                 var matches = view.Hints.Where(h => !o.IsCheck || h.Round <= o.Round).SelectMany(h => h.Cards)
                     .Where(h => h != o.SourceCard && Rank(h, o.CardId) == 0)
                     .Select(h => (Weight: HintWeight(h, o.CardId), Lead: Sim(h, o.CardId) - TopOtherThan(h, o.CardId)))
                     .Where(x => x.Lead > .1).Select(x => x.Weight).OrderDescending().ToArray();
                 var support = matches.Sum();
-                if (support > .3) sum += Math.Min(1, support) + Math.Min(1, matches.Skip(1).Sum());
+                if (support <= .3) continue;
+                // Compare the claimed test with independent public signals already available when it was made.
+                // A plausible missed letter is accounted for by ClaimLogic; a much weaker test explains little.
+                var mismatch = BotTuning.Current.ClaimLogicBlack && o.IsCheck && o.SourceCard is { } src
+                    ? Math.Clamp(1 - VanishWeight(src, o.CardId, o.Round!.Value) / matches[0], 0, 1)
+                    : 1;
+                sum += mismatch * (Math.Min(1, support) + Math.Min(1, matches.Skip(1).Sum()));
             }
             return _lies[id] = sum;
         }
@@ -510,7 +513,7 @@ public static partial class BotPlayer
         /// <summary>Итоговое подозрение к игроку: память, чужие обвинения и странные советы в чате.</summary>
         private double Suspicion(Guid id) => 3 * PastSuspicion(id) + 1.5 * Accused(id) +
             (0.5 + P.Strictness) * ChatContrarian(id) + Contrarian(id) - .25 * (mind?.AffinityBias(id) ?? 0) +
-            (KillerTeam ? 0 : BotTuning.Current.LieDetect * LiedChecks(id) + ClaimConflict(id) + UnclearLetters(id));
+            (KillerTeam ? 0 : BotTuning.Current.LieDetect * LiedChecks(id) + ClaimConflict(id) + UnclearLetters(id) + UnexplainedReveal(id));
 
         /// <summary>
         /// Два игрока назвали своим одно письмо — один из них точно врёт: подозрение обоим. Если назвали моё письмо —

@@ -831,6 +831,7 @@ class ChatMessage {
     this.cardNotes = const [],
     this.cues = const [],
     this.botTextSource,
+    this.botTextReason,
   });
 
   factory ChatMessage.fromJson(Json j) => ChatMessage(
@@ -846,6 +847,7 @@ class ChatMessage {
         durationMs: (j['durationMs'] as num?)?.toInt(),
         cardNotes: _strings(j['cardNotes']),
         botTextSource: j['botTextSource'] as String?,
+        botTextReason: j['botTextReason'] as String?,
         cues: [for (final c in (j['cues'] as List? ?? const []).whereType<Map>())
           if (c['target'] is String && c['offset'] is int)
             (target: c['target'] as String, offset: c['offset'] as int, atMs: c['atMs'] as int?)],
@@ -853,10 +855,22 @@ class ChatMessage {
       );
 
   final String? botTextSource;
+  final String? botTextReason;
   String? get sourceLabel => switch (botTextSource) {
     'model' => 'Текст ИИ',
     'game_line' => 'Подготовленная',
-    'fallback' => 'Подготовленная · ИИ не дал реплику',
+    'fallback' => 'Подготовленная · ${switch (botTextReason) {
+      'missing_links' || 'missing_detail' || 'card_refs_mismatch' => 'пропущена карта или связь',
+      'unsupported_card_fact' || 'off_topic' => 'ошибка в объяснении',
+      'unheard_player' || 'invented_position' || 'unsupported_attribution' => 'неверная ссылка на игрока',
+      'repeated_line' || 'table_echo' || 'copied_opening' || 'card_list_opening' => 'повтор реплики',
+      'invalid_length' || 'token_limit' => 'неверная длина ответа',
+      'daily_limit' => 'дневной лимит',
+      'timeout' || 'review_timeout' => 'истекло время ожидания',
+      'provider_refusal' => 'отказ модели',
+      String reason => reason,
+      null => 'ИИ не дал реплику',
+    }}',
     _ => null,
   };
 

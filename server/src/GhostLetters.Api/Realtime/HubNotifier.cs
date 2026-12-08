@@ -40,13 +40,13 @@ public sealed class HubNotifier(IHubContext<PlayHub> hub, Infrastructure.Voice.V
     {
         foreach (var group in recipients.GroupBy(id => Infrastructure.Bots.BotAdminService.IsAdmin(configuration, id)))
         {
-            var visible = group.Key ? message : message with { BotTextSource = null };
+            var visible = group.Key ? message : message.WithoutDiagnostics();
             await hub.Clients.Users(group.Select(id => id.ToString()).ToList()).SendAsync("ChatMessage", visible, ct);
         }
         if (toTable)
         {
             await hub.Clients.Group(PlayHub.ObserverChatGroup(message.GameId, false))
-                .SendAsync("ChatMessage", message with { BotTextSource = null }, ct);
+                .SendAsync("ChatMessage", message.WithoutDiagnostics(), ct);
             await hub.Clients.Group(PlayHub.ObserverChatGroup(message.GameId, true)).SendAsync("ChatMessage", message, ct);
         }
     }

@@ -32,6 +32,34 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void KnittingAndNeckwearKeepTheScarfDespiteAStripedTentReport()
+    {
+        LabRow[] board = [
+            new("Motive", ["zhizha_0055","orig_0423","zhizha_0007","orig_0103","zhizha_0115"]),
+            new("Place", ["orig_0662","orig_0141","orig_0636","orig_0234","orig_0498"]),
+            new("Method", ["orig_0270","orig_0419","zhizha_0009","orig_0223","orig_0280"]),
+            new("Secret", ["orig_0286","orig_0242","zhizha_0195","orig_0628","orig_0707"])];
+        LabHint[] hints = [new(0,["orig_0458"]), new(1,["orig_0404","orig_0258","orig_0724","zhizha_0053"]),
+            new(2,["zhizha_0046","zhizha_0181"]), new(3,["orig_0640"]), new(4,["orig_0149","zhizha_0177"])];
+        var players = new[] { "Ивра","Бис","Миркалла","Савватий","Вельсар" }
+            .ToDictionary(n => SummonedBot.All.Single(b => b.Name == n).Id, n => n);
+        var author = players.Single(p => p.Value == "Савватий").Key;
+        var tags = Catalog();
+        LabThought Replay(string choice, bool cut)
+        {
+            List<BotService.MindMessage> reports = [new(author, 1, "Моё письмо открылось.", ["orig_0724",choice], ["кидал эту","думаю, эта"], true)];
+            if (cut) reports.Add(new(author, 3, "Проверял шарф.", ["zhizha_0191","orig_0141"], ["кидал эту","проверял эту, исчезла:0"], true));
+            return BotLabService.Think(new(board, hints, Bots: ["Ивра"], Evidence: new(players, reports)), tags).Bots.Single();
+        }
+        var explained = Replay("orig_0141", false);
+        var diverted = Replay("orig_0103", false);
+        var challenged = Replay("orig_0103", true);
+        challenged.Rows.Select(r => r.Vote).Should().Equal(2, 1, 2, 0);
+        diverted.Suspects["Савватий"].Should().BeGreaterThan(explained.Suspects["Савватий"]);
+        challenged.Suspects["Савватий"].Should().BeGreaterThan(diverted.Suspects["Савватий"]);
+    }
+
+    [Fact]
     public void RoundTwoGlobeWouldLeadToTheSnowGlobeInTheWrongRow()
     {
         LabRow[] board = [

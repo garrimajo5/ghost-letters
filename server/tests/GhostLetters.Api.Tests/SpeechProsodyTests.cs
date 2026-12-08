@@ -7,6 +7,12 @@ namespace GhostLetters.Api.Tests;
 
 public sealed class SpeechProsodyTests
 {
+    [Theory]
+    [InlineData("Клубком можно связать шарф.", "клубок")]
+    [InlineData("Эта карта с морским коньком.", "морской конёк")]
+    public void NamedCardsSurviveInflectionDuringDialogueReview(string line, string name) =>
+        Assert.True(SpeechCues.NamesCard(line, name));
+
     [Fact]
     public void IvrasInflectedRowAndRoundResolveToDifferentCardsBeforeSynthesis()
     {

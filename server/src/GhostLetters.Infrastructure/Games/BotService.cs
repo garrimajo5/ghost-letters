@@ -79,8 +79,8 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             {
                 if (request.Text is { } draft) request = request with { Text = Speech.RussianGender.Speaker(draft, !male) };
                 var viewer = request.Channel == ChatChannels.KillerTeam ? botId : (Guid?)null;
-                var (written, fromModel) = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct, answering);
-                source = fromModel ? "model" : "fallback";
+                var (written, origin) = await sessions.SpeakAsync(summoned, GameProjection.For(state, viewer), tags, request, ct, answering);
+                source = origin;
                 if (written is not null) request = request with { Text = written };
             }
         }
@@ -1023,7 +1023,14 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             messages.Where(m => m.Public)
                 .SelectMany(m => m.Cards.Select((c, i) => (Card: c, Note: i < m.Notes.Count ? m.Notes[i] : "")).Where(x => x.Note.StartsWith("кидал", StringComparison.Ordinal))
                     .Select(x => new ClaimedLetter(m.Author, x.Card, m.Round))).ToList(),
-            opinions.Concat(own).Where(o => o.Public && o.ExplicitCut).ToList());
+            opinions.Concat(own).Where(o => o.Public && o.ExplicitCut).ToList())
+        {
+            DiscussedTargets = others.Where(m => m.Public && !string.IsNullOrWhiteSpace(m.Text) && m.Cards.Any(board.Contains))
+                .SelectMany(m => m.Cards.Select((card, i) => (card, i))
+                    .Where(x => m.Notes.ElementAtOrDefault(x.i)?.StartsWith("кидал", StringComparison.Ordinal) == true)
+                    .Select(x => (Letter: new ClaimedLetter(m.Author, x.card, m.Round), Targets: m.Cards.Where(board.Contains))))
+                .GroupBy(x => x.Letter).ToDictionary(g => g.Key, g => g.SelectMany(x => x.Targets).Distinct().ToArray())
+        };
     }
 
     /// <summary>

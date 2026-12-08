@@ -424,9 +424,12 @@ public static partial class BotPlayer
                 // Карту, которую уже кто-то (и я сам) называл своим письмом, второй раз не называю: одно письмо дважды не кидают —
                 // повтор сразу выдаёт ложь.
                 var claimed = (mind?.ClaimList ?? []).Select(c => c.Card).ToHashSet();
+                var context = ReadingBefore(view.Round);
+                var publicSupport = view.Hints.SelectMany(h => h.Cards).Select(h => HintWeight(h, real)).DefaultIfEmpty().Max();
                 var cover = me.Hand.Where(h => !view.Board.Any(b => b.Cards.Contains(h)) && !claimed.Contains(h))
-                    .OrderByDescending(h => Sim(h, real)).FirstOrDefault();
-                if (cover is not null && Sim(cover, real) > .1)
+                    .Where(h => GhostCluePolicy.WouldReveal(context.Match(h, real), context.Top(h)))
+                    .OrderByDescending(h => VanishWeight(h, real, view.Round)).FirstOrDefault();
+                if (cover is not null && VanishWeight(cover, real, view.Round) >= publicSupport * (1 - .5 * P.Risk))
                 {
                     claimCard = cover;
                     checkedCards = [(row, lieTruth[row])];
