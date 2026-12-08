@@ -24,6 +24,16 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         Assert.Equal(expected, SummonedSpeech.FromModel(input));
 
     [Fact]
+    public void SameIntroductoryVerbIsARepeatedOpeningEvenWithNewEvidence()
+    {
+        Assert.True(SummonedSpeech.CopiesClueOpening("Позвольте отметить, Савватий, ваш довод.", "",
+            ["Позвольте выразить восхищение этой связью."]));
+        Assert.False(SummonedSpeech.CopiesClueOpening("Солнечные часы напомнили мне про сад.", "",
+            ["Солнечные часы показывают время."]));
+        Assert.False(SummonedSpeech.CopiesClueOpening("Ивра, я согласен.", "", ["Ивра, какие у тебя основания?"]));
+    }
+
+    [Fact]
     public void AModelAddressCannotTurnAnOpenedLetterIntoABoardCard()
     {
         const string line = "Солнечные часы{подсказка 1 1} — ряд 1, карта 0. Мой выбор — ряд 0, карта 2.";
