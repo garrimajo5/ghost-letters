@@ -119,7 +119,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         {
             var reportAt = text.IndexOf(SummonedSpeech.ReportSeparator, StringComparison.Ordinal);
             var words = reportAt < 0 ? text : text[..reportAt];
-            var delivered = Speech.SpeechWords.SpokenLabels(words, summoned?.ReasonLead);
+            var delivered = Speech.SpeechWords.SpokenLabels(SummonedSpeech.SilentPauses(words), summoned?.ReasonLead);
             var spoken = Speech.RussianGender.Speaker(delivered +
                 (reportAt < 0 ? "" : text[reportAt..]), !male);
             request = request with { Text = spoken };

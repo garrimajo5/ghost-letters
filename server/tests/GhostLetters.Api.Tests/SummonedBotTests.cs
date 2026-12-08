@@ -16,6 +16,22 @@ namespace GhostLetters.Api.Tests;
 [Collection(DbCollection.Name)]
 public sealed class SummonedBotTests(PostgresFixture postgres)
 {
+    [Theory]
+    [InlineData("Ивра, старый узел сложнее круга. Пауза. Мотив 4 — ремешок.", "Ивра, старый узел сложнее круга… Мотив 4 — ремешок.")]
+    [InlineData("Узел [короткая пауза] выдержит.", "Узел… выдержит.")]
+    [InlineData("Пауза в споре пошла на пользу.", "Пауза в споре пошла на пользу.")]
+    public void StageDirectionsStayOutOfSpokenWords(string input, string expected) =>
+        Assert.Equal(expected, SummonedSpeech.FromModel(input));
+
+    [Fact]
+    public void AModelAddressCannotTurnAnOpenedLetterIntoABoardCard()
+    {
+        const string line = "Солнечные часы{подсказка 1 1} — ряд 1, карта 0. Мой выбор — ряд 0, карта 2.";
+        var clean = SummonedSpeech.OmitAddressesAfterNames(line, ["солнечные часы"]);
+        Assert.Equal("Солнечные часы{подсказка 1 1}. Мой выбор — ряд 0, карта 2.", clean);
+        Assert.Matches(SummonedSpeech.NumberedRow(), clean);
+    }
+
     private static SpeechWriter TestWriter(IServiceProvider services, HttpMessageHandler model)
     {
         var config = services.GetRequiredService<IConfiguration>();

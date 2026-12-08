@@ -375,11 +375,22 @@ public sealed class CardTags
                     var targets = matches.Keys.Where(c => tags.Of(c).Contains(tag) && tags.Salience(c,tag,secondary) >= .78).ToArray();
                     foreach (var card in targets)
                     {
+                        var shape = tag.StartsWith("shape-");
+                        // A sphere on a base has a different silhouette from a loose ball.
+                        // Compare the support as part of the silhouette, across the open rows.
+                        var support = shape && tag != "shape-stand" && tags.Of(letter).Contains("shape-stand") &&
+                            tags.Of(card).Contains("shape-stand")
+                            ? Math.Min(tags.Salience(letter,"shape-stand",secondary), tags.Salience(card,"shape-stand",secondary)) : 0;
                         var rivals = targets.Where(c => c != card).Sum(c => uncertainty.GetValueOrDefault(c,1));
                         var old = matches[card];
                         var strength = Math.Min(tags.Salience(letter,tag,secondary),tags.Salience(card,tag,secondary));
-                        var shape = tag.StartsWith("shape-");
                         var signal = strength * (shape ? Math.Min(.19,attention.Shape) : BotTuning.Current.MaterialWeight) / (1 + rivals);
+                        if (support > 0)
+                        {
+                            var similar = targets.Where(c => c != card && tags.Of(c).Contains("shape-stand"))
+                                .Sum(c => uncertainty.GetValueOrDefault(c,1));
+                            signal = Math.Max(signal, strength * support * Math.Min(.35, 3 * attention.Shape) / (1 + similar));
+                        }
                         if (signal > old.Score)
                             matches[card] = shape ? old with {Shape=signal, HasStructure=true, Context=ContextOf(targets.Length-1,rivals)} :
                                 new(0,0,0,0,0,signal,false,MaterialPair:[tag], Context:ContextOf(targets.Length-1,rivals));

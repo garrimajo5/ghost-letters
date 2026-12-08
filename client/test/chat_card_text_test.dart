@@ -14,6 +14,14 @@ const board = [BoardRow('Motive', ['orig_2']), BoardRow('Method', ['orig_3'])];
 const hints = [HintGroup(1, ['orig_4'])];
 
 void main() {
+  test('названное письмо важнее придуманного адреса на поле', () {
+    const line = 'Солнечные часы — ряд 1, карта 0. Второй выбор (ряд 0, карта 0).';
+    final m = ChatMessage(id: 'old', channel: 'public', authorId: 'bot', kind: 'text', text: line,
+      cardIds: const [], cues: const [(target: 'orig_4', offset: 0, atMs: null)], createdAt: DateTime(2026), round: 1);
+    final parts = ChatCardText.parse(m, board, hints);
+    expect(parts.map((p) => p.cardId).whereType<String>(), ['orig_4','orig_2']);
+    expect(parts.map((p) => p.text).join(), 'Солнечные часы. Второй выбор Мотив.');
+  });
   test('проверки, варианты формулировок, версия и подсказки ссылаются на верные карты', () {
     final m = message('Моё письмо — вот это. Проверял: мотив 1.\n'
         '• мотив 1 — по деталям: цветок. Версия: Способ — карта 1.\n'

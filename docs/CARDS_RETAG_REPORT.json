@@ -4,19 +4,19 @@
       "kind": "rank",
       "source": "orig_0706",
       "target": "orig_0628",
-      "rank": 1,
-      "tied_rank": 1,
+      "rank": 2,
+      "tied_rank": 2,
       "limit": 3,
       "passed": true,
-      "score": 0.44450710142751676
+      "score": 0.4319232999648323
     },
     {
       "kind": "comparison",
       "source": "orig_0706",
       "target": "orig_0628",
       "distractor": "orig_0339",
-      "score": 0.44450710142751676,
-      "distractor_score": 0.40050631635812856,
+      "score": 0.4319232999648323,
+      "distractor_score": 0.39443479195203746,
       "passed": true
     },
     {
@@ -82,8 +82,8 @@
       "source": "orig_0523",
       "target": "orig_0015",
       "distractor": "orig_0268",
-      "score": 0.3616674465193315,
-      "distractor_score": 0.0,
+      "score": 0.33624016470886314,
+      "distractor_score": 0.04126345512088495,
       "passed": true
     },
     {
@@ -91,7 +91,7 @@
       "source": "orig_0523",
       "target": "orig_0015",
       "distractor": "orig_0628",
-      "score": 0.3616674465193315,
+      "score": 0.33624016470886314,
       "distractor_score": 0.0,
       "passed": true
     },
@@ -100,8 +100,8 @@
       "source": "orig_0106",
       "target": "orig_0015",
       "distractor": "orig_0268",
-      "score": 0.36671675346582716,
-      "distractor_score": 0.0,
+      "score": 0.33947215892536187,
+      "distractor_score": 0.04214338577589588,
       "passed": true
     },
     {
@@ -109,7 +109,7 @@
       "source": "orig_0106",
       "target": "orig_0015",
       "distractor": "orig_0628",
-      "score": 0.36671675346582716,
+      "score": 0.33947215892536187,
       "distractor_score": 0.0,
       "passed": true
     },
@@ -171,54 +171,54 @@
   "top10": {
     "orig_0706": [
       {
+        "card": "orig_0022",
+        "name": "конёк",
+        "score": 0.43570427
+      },
+      {
         "card": "orig_0628",
         "name": "ракетка",
-        "score": 0.4445071
+        "score": 0.4319233
+      },
+      {
+        "card": "zhizha_0023",
+        "name": "Снегоступ",
+        "score": 0.42390451
       },
       {
         "card": "orig_0565",
         "name": "боксёрская перчатка",
-        "score": 0.40336226
+        "score": 0.40834994
       },
       {
         "card": "orig_0339",
         "name": "боулинг",
-        "score": 0.40050632
+        "score": 0.39443479
+      },
+      {
+        "card": "orig_0431",
+        "name": "кеды",
+        "score": 0.39279558
       },
       {
         "card": "orig_0575",
         "name": "нунчаки",
-        "score": 0.39751946
+        "score": 0.39261781
       },
       {
-        "card": "orig_0022",
-        "name": "конёк",
-        "score": 0.38589598
-      },
-      {
-        "card": "zhizha_0043",
-        "name": "Камень для кёрлинга",
-        "score": 0.3723557
+        "card": "zhizha_0008",
+        "name": "Ласты",
+        "score": 0.38405099
       },
       {
         "card": "orig_0015",
         "name": "куртка",
-        "score": 0.37152726
+        "score": 0.37798435
       },
       {
-        "card": "orig_0471",
-        "name": "скакалка",
-        "score": 0.36593499
-      },
-      {
-        "card": "orig_0426",
-        "name": "мяч",
-        "score": 0.35319353
-      },
-      {
-        "card": "orig_0267",
-        "name": "гольф",
-        "score": 0.34757458
+        "card": "orig_0544",
+        "name": "чулки",
+        "score": 0.37688277
       }
     ],
     "orig_0575": [
@@ -245,7 +245,7 @@
       {
         "card": "orig_0706",
         "name": "лыжи",
-        "score": 0.39751946
+        "score": 0.39261781
       },
       {
         "card": "orig_0603",
@@ -265,7 +265,7 @@
       {
         "card": "orig_0405",
         "name": "кастет",
-        "score": 0.37301943
+        "score": 0.36678557
       },
       {
         "card": "orig_0471",
@@ -433,104 +433,104 @@
       {
         "card": "orig_0376",
         "name": "платье",
-        "score": 0.4859305
+        "score": 0.53133553
+      },
+      {
+        "card": "orig_0662",
+        "name": "смирительная рубашка",
+        "score": 0.48157412
+      },
+      {
+        "card": "orig_0540",
+        "name": "свитер",
+        "score": 0.48012208
+      },
+      {
+        "card": "orig_0713",
+        "name": "шуба",
+        "score": 0.48012208
+      },
+      {
+        "card": "orig_0626",
+        "name": "бушлат",
+        "score": 0.47272868
+      },
+      {
+        "card": "zhizha_0041",
+        "name": "Фартук пекаря",
+        "score": 0.4407603
       },
       {
         "card": "orig_0537",
         "name": "галстук",
-        "score": 0.47781965
+        "score": 0.41189579
       },
       {
         "card": "orig_0259",
         "name": "бабочка",
-        "score": 0.46778364
+        "score": 0.40864768
+      },
+      {
+        "card": "zhizha_0050",
+        "name": "Дождевик-пончо",
+        "score": 0.40116065
       },
       {
         "card": "orig_0729",
         "name": "ремень",
-        "score": 0.44833393
-      },
-      {
-        "card": "orig_0544",
-        "name": "чулки",
-        "score": 0.44263174
-      },
-      {
-        "card": "orig_0108",
-        "name": "балаклава",
-        "score": 0.43868159
-      },
-      {
-        "card": "orig_0141",
-        "name": "шарф",
-        "score": 0.43706033
-      },
-      {
-        "card": "orig_0171",
-        "name": "тюрбан",
-        "score": 0.43706033
-      },
-      {
-        "card": "orig_0363",
-        "name": "джинсы",
-        "score": 0.43706033
-      },
-      {
-        "card": "orig_0118",
-        "name": "трусики",
-        "score": 0.43443672
+        "score": 0.38862506
       }
     ],
     "orig_0106": [
       {
         "card": "orig_0023",
         "name": "шляпа",
-        "score": 0.57120039
+        "score": 0.59150442
       },
       {
         "card": "orig_0207",
         "name": "шляпа шерлока",
-        "score": 0.57120039
-      },
-      {
-        "card": "orig_0540",
-        "name": "свитер",
-        "score": 0.5116502
-      },
-      {
-        "card": "orig_0713",
-        "name": "шуба",
-        "score": 0.5116502
-      },
-      {
-        "card": "orig_0141",
-        "name": "шарф",
-        "score": 0.47470579
-      },
-      {
-        "card": "orig_0659",
-        "name": "каска",
-        "score": 0.4606078
-      },
-      {
-        "card": "zhizha_0054",
-        "name": "Меховая муфта",
-        "score": 0.45747599
+        "score": 0.59150442
       },
       {
         "card": "orig_0171",
         "name": "тюрбан",
-        "score": 0.45660436
+        "score": 0.50824512
       },
       {
-        "card": "orig_0108",
-        "name": "балаклава",
-        "score": 0.45536258
+        "card": "orig_0620",
+        "name": "фата",
+        "score": 0.49482512
       },
       {
-        "card": "orig_0363",
-        "name": "джинсы",
-        "score": 0.45536258
+        "card": "orig_0476",
+        "name": "шапочка выпускника",
+        "score": 0.48608413
+      },
+      {
+        "card": "orig_0659",
+        "name": "каска",
+        "score": 0.48460102
+      },
+      {
+        "card": "orig_0495",
+        "name": "лавровый венок",
+        "score": 0.4765525
+      },
+      {
+        "card": "orig_0475",
+        "name": "шлем",
+        "score": 0.44479811
+      },
+      {
+        "card": "orig_0218",
+        "name": "водолазный шлем",
+        "score": 0.44225767
+      },
+      {
+        "card": "orig_0168",
+        "name": "корона",
+        "score": 0.4329929
       }
     ],
     "orig_0427": [

@@ -283,7 +283,7 @@ void main() {
     // Реплика печатается по буквам — даём ей допечататься.
     await tester.pump(const Duration(seconds: 6));
 
-    expect(find.byKey(const Key('say-shown-orig_0100')), findsOneWidget);
+    expect(find.byKey(const Key('say-shown-orig_0100')), findsNothing);
     expect(find.byKey(const Key('say-mark-orig_0001')), findsOneWidget);
     expect(find.byKey(const Key('say-mark-orig_0007')), findsOneWidget);
     expect(find.textContaining('Марпл: эта улика'), findsOneWidget);
@@ -880,7 +880,7 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('say-mark-orig_0001')), findsOneWidget);
     expect(find.byKey(const Key('say-mark-orig_0002')), findsNothing);
-    expect(find.byKey(const Key('say-shown-orig_0001')), findsOneWidget);
+    expect(find.byKey(const Key('say-shown-orig_0001')), findsNothing);
     expect(find.byKey(const Key('say-shown-orig_0002')), findsNothing);
     final border1 = tester.widget<DecoratedBox>(find.byKey(const Key('speech-focus-orig_0001'))).decoration as BoxDecoration;
     expect((border1.border! as Border).top.color, AppColors.redBright);
@@ -888,7 +888,8 @@ void main() {
     voice.position!(const Duration(milliseconds: 1750));
     await tester.pump();
     expect(find.byKey(const Key('say-mark-orig_0002')), findsOneWidget);
-    expect(find.byKey(const Key('say-shown-orig_0002')), findsOneWidget);
+    expect(find.byKey(const Key('say-shown-orig_0002')), findsNothing);
+    expect(find.byKey(const Key('say-inline-timed-1')), findsOneWidget);
     final border2 = tester.widget<DecoratedBox>(find.byKey(const Key('speech-focus-orig_0002'))).decoration as BoxDecoration;
     expect((border2.border! as Border).top.color, AppColors.believed);
     voice.ended!();

@@ -58,6 +58,9 @@ public static partial class SpeechCues
     public static bool NamesCard(string line, string name) => name.Length > 0 && Regex.IsMatch(line,
         @"(?<![\p{L}\d])(?:" + NamePattern(name) + @")(?![\p{L}\d])", RegexOptions.IgnoreCase);
 
+    internal static bool EndsWithCard(string line, string name) => name.Length > 0 && Regex.IsMatch(line,
+        @"(?<![\p{L}\d])(?:" + NamePattern(name) + @")[»""]?\s*$", RegexOptions.IgnoreCase);
+
     // The full planner report can stay in the chat foldout. Only gestures made in the
     // spoken line become public claims that other players can see and reason about.
     public static SendChatRequest SpokenAttachments(SendChatRequest request, IReadOnlyList<SpeechCue> cues)
@@ -127,7 +130,7 @@ public static partial class SpeechCues
         }
         foreach (var row in state.Board)
             for (var c = 0; c < row.Cards.Count; c++)
-                Find(SpeechText.CategoryWord(row.Category).Replace("тайна", "тайн[ау]") + @"\s*[:—,]?\s*(?:карт[ау]\s*)?" + (c + 1), row.Cards[c]);
+                Find(SpeechText.CategoryWord(row.Category).Replace("тайна", "тайн[ауеы]") + @"\s*[:—,]?\s*(?:карт[ау]\s*)?" + (c + 1), row.Cards[c]);
         foreach (var hint in state.Hints)
             for (var h = 0; h < hint.Cards.Count; h++)
                 Find($@"подсказка р\.{hint.Round} №{h + 1}" + (hint.Round == 0 && h == 0 ? "|зацепка" : ""), hint.Cards[h]);
