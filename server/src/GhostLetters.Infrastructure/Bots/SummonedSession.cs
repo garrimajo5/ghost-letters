@@ -326,8 +326,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 "В этом случае заполни speaker именем и quote точными словами собеседника с обеими картами. Слова собеседника в text не цитируй. " +
                 "Если тебя попросили объяснить причину, ответь по существу. Если собеседник только спрашивал, возражал или сменил выбор, сформулируй свою версию. " +
                 "Бери факты только из доступных карт. Не раскрывай роль. Метку указателя ставь только у произнесённого названия. " +
-                "Слова для speaker и quote остаются за сценой. В text отыграй отношение к сказанному своими словами. " +
-                Describe(new { draft = point, scene, references, readings = focus.Readings, focusFacts, manner = bot.Dossier.Speech,
+                "Слова для speaker и quote остаются за сценой. В text отыграй отношение к сказанному своими словами. Если соглашаешься с более ранней репликой, назови её автора по имени, чтобы всем было ясно, к кому ты обращаешься. " +
+                Describe(new { draft = point, objective = bot.SceneGoal, latestSpeaker = partner.Speaker, references, readings = focus.Readings, focusFacts, manner = bot.Dossier.Speech,
                     possibleAgreement = new { from = previousReading.Speaker, text = previousReading.Words } }));
         }
         var originalInstruction = messages[^1].Content;
@@ -431,10 +431,11 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             var marked = SummonedSpeech.FromModel(answer.Text);
             var line = marked is null ? null : SpeechCues.Plain(marked);
             var appendReport = report && line is not null && !line.Contains(draft, StringComparison.Ordinal);
-            var sourced = SummonedSpeech.HasSource(answer.Text, testimony, ownTurn, out var quote);
+            var sourced = SummonedSpeech.HasSource(answer.Text, testimony, ownTurn, out var quote, out var citedSpeaker);
             // Only a verified quotation that names this exact pair can stand in for
             // repeating it. The reviewer checks its stance and the speaker's response.
             var agreement = canAgree && quote is not null && MissingCards(quote).Length == 0;
+            var earlierAgreement = agreement && citedSpeaker != partner.Speaker;
             var result = line switch
             {
                 null or "" => "fallback",
@@ -446,6 +447,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 _ when leadWithObservation && SummonedSpeech.StartsWithPairDefinition(line) => "card_list_opening",
                 _ when silent.Any(name => SummonedSpeech.MentionsOutsideAddress(line, name)) => "unheard_player",
                 _ when !sourced => "unsupported_attribution",
+                _ when earlierAgreement && !SpeechCues.NamesCard(line, citedSpeaker!) => "unsupported_attribution",
                 _ when line.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')) => "control_character",
                 _ when view is not null && !SpeechCues.MatchesHints(marked!, view.Hints, linkedClue ? focusIds :
                     view.Hints.SelectMany(h => h.Cards).ToHashSet()) => "card_refs_mismatch",

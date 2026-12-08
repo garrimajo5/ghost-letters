@@ -460,6 +460,17 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public void NamedAgreementNeedsWordsFromThePlayerAddressed()
+    {
+        const string quote = "Флешка показывает на менору.";
+        (string, string)[] table = [("Миркалла",quote),("Вея","Мне ближе доска.")];
+        string Reply(string name, string source) => JsonSerializer.Serialize(new { text = $"{name}, ты права — у меня тоже менора.", speaker = source, quote });
+        SummonedSpeech.HasSource(Reply("Вея", "Миркалла"), table).Should().BeFalse();
+        SummonedSpeech.HasSource(Reply("Вея", "Вея"), table).Should().BeFalse();
+        SummonedSpeech.HasSource(Reply("Миркалла", "Миркалла"), table).Should().BeTrue();
+    }
+
+    [Fact]
     public void AgreementCanNameThePairButCannotReciteThePreviousSpeakersClause()
     {
         const string previous = "Флешка с её жёлтым блеском и менора, что не просто металл, а светильник с историей — вот пара, что меня убедила.";
