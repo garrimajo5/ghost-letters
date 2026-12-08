@@ -31,7 +31,7 @@ public sealed record LabThinkRequest(IReadOnlyList<LabRow> Board, IReadOnlyList<
     IReadOnlyList<string>? Bots = null, int Rounds = 4, IReadOnlyList<LabStatement>? Discussion = null, LabEvidence? Evidence = null, IReadOnlyList<string>? Summoned = null);
 
 /// <summary>Как подсказка связана с картой глазами бота.</summary>
-public sealed record LabLink(string Hint, double Similarity, string Why);
+public sealed record LabLink(string Hint, double Similarity, string Why, double? BaseSimilarity = null, string? Competition = null);
 
 /// <param name="Belief">Итоговая вероятность истины (как бот видит ряд).</param>
 /// <param name="Rowwise">По каждому ряду отдельно — до общей теории.</param>
@@ -206,7 +206,8 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         SummonedSpeech.Focus? plannedFocus = null;
         if (links.Count > 1)
         {
-            var reading = tags.AtBoard(Board(request.Board), bot.Traits);
+            var reading = tags.AtBoard(Board(request.Board), bot.Traits, request.Hints.Select(h => new HintGroupView(h.Round,h.Cards)).ToList(),
+                current?.Round ?? 0);
             draft = string.Join("\n", links.Select(e => $"Письмо «{lab.Names[e.Hint]}» подсказывает «{lab.Names[e.Card!]}»: {reading.Explain(e.Hint, e.Card!)}."));
             var refs = links.SelectMany(e => new SummonedSpeech.ReferencedCard[] {
                 new(e.Hint, lab.Names[e.Hint], e.Round), new(e.Card!, lab.Names[e.Card!], null)
@@ -301,7 +302,7 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
             var view = new PlayerView(evidence?.GameId ?? Guid.Empty, 1, Phase.Discussion, round, Math.Max(round, request.Rounds), DiscussionMode.FreeChat,
                 board, hints, 0, players, new MeView(me, Role.Detective, [], own), null, 0, null, null, null, null, [], [], null);
             var mind = BotService.BuildMind(me, p, new Dictionary<Guid, PlayerHistory>(), reports, boardSet, seatNames);
-            var reading = tags.AtBoard(board, p);
+            var reading = tags.AtTable(view, p);
             var journal = BotPlayer.Journal(view, tags, mind)!;
             var theory = BotPlayer.Theory(view, tags, mind);
             var privateVotes = new List<int>();
@@ -312,9 +313,9 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
                 var cards = r.Cards.Select(c => new LabCard(c, journal.Truth.GetValueOrDefault(c),
                     theory?.Before.GetValueOrDefault(c) ?? journal.Truth.GetValueOrDefault(c), theory?.Truth.GetValueOrDefault(c),
                     journal.Evidence.GetValueOrDefault(c),
-                    hintCards.Select(h => new LabLink(h, reading.Similarity(h, c),
-                            reading.Explain(h, c)))
-                        .Where(l => l.Similarity >= .05).OrderByDescending(l => l.Similarity).Take(3).ToList())).ToList();
+                    hintCards.Select(h => (Hint:h, Score:reading.Similarity(h,c))).Where(l => l.Score >= .05)
+                        .OrderByDescending(l => l.Score).Take(3).Select(l => new LabLink(l.Hint,l.Score,reading.Explain(l.Hint,c),
+                            reading.BaseSimilarity(l.Hint,c),reading.Competition(l.Hint,c))).ToList())).ToList();
                 return new LabRowThought(r.Category.ToString(), votes[i], ok, cards) { VoteBeforeTableOpinions = privateVotes[i] };
             }).ToList();
             thoughts.Add(new LabThought(preset.Name, preset.Color, preset.About, rows, theory?.Best ?? [], theory?.Unexplained ?? [],

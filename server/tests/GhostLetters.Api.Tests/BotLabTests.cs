@@ -32,6 +32,39 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void SkullOnFlashDriveGetsMoreWeightWhenItHasOnePlausibleDestination()
+    {
+        var catalog = Catalog();
+        const string drive = "orig_0346", skull = "orig_0438", pirate = "orig_0410";
+        BoardRowView first = new(Category.Motive,[skull,"orig_0488"]);
+        BoardRowView[] board = [first,new(Category.Place,[pirate,"orig_0251"])];
+        var attention = new BotPersonality { Details = .8 };
+        var unique = catalog.AtBoard([first],attention);
+        var contested = catalog.AtBoard(board,attention);
+        var earlier = new[] {new HintGroupView(1, ["orig_0138"]), new HintGroupView(2, ["orig_0289","orig_0217"])};
+        var closed = catalog.AtBoard(board,attention,earlier,3);
+        unique.Explain(drive,skull).Should().Contain("череп").And.Contain("единственное");
+        unique.Similarity(drive,skull).Should().BeGreaterThan(contested.Similarity(drive,skull));
+        closed.Similarity(drive,skull).Should().BeGreaterThan(contested.Similarity(drive,skull));
+        var later = catalog.AtBoard(board,attention,[new(0,[drive]),..earlier],3);
+        later.Similarity(drive,skull).Should().Be(contested.Similarity(drive,skull),"later reveals cannot clarify an earlier choice retrospectively");
+    }
+
+    [Fact]
+    public void StripedTentSharesAnArrangementRatherThanFourIndependentVotesForRed()
+    {
+        var catalog = Catalog();
+        const string tent = "zhizha_0191", striped = "zhizha_0140", balloon = "orig_0667";
+        var reading = catalog.AtBoard([new(Category.Motive,[striped,balloon])], new BotPersonality { Color=.7 });
+        var cues = catalog.AnnotationOf(tent).ColorCues!;
+        cues["pair-red-white"].Should().Be(.5);
+        cues["striped"].Should().Be(.25);
+        cues["red"].Should().Be(.175);
+        reading.Similarity(tent,striped).Should().BeGreaterThan(reading.Similarity(tent,balloon));
+        catalog.AnnotationOf("orig_0350").ColorCues!["black"].Should().Be(1);
+    }
+
+    [Fact]
     public void StrongAndWeakCluesAreDistinguishedOnTheFbc189ddBoard()
     {
         BoardRowView[] board = [

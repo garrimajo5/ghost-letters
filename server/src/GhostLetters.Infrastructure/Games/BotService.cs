@@ -172,7 +172,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             var latest = GameStore.Read(await db.Games.AsNoTracking().FirstAsync(g => g.Id == state.Id, ct));
             if (latest.Round != state.Round || latest.CurrentSpeaker != state.CurrentSpeaker ||
                 latest.FloorGrantedTo != state.FloorGrantedTo ||
-                botId == latest.CurrentSpeaker && latest.RaisedHands.Count > 0) return;
+                latest.RaisedHands.Count > 0 && (botId == latest.CurrentSpeaker || botId == latest.FloorGrantedTo && SummonedBot.Find(botId) is not null)) return;
         }
         if (draft.Audio is { } audio)
         {
@@ -334,6 +334,21 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                 await games.ExecuteAsync(gameId, holder, Request(new GiveFloor(hand), state.Version), ct);
                 return 1;
             }
+            if (state.FloorGrantedTo is { } actor && bots.Contains(actor))
+            {
+                var granted = await db.GameEvents.AsNoTracking().Where(e => e.GameId == gameId && e.Type == "FloorGiven")
+                    .OrderByDescending(e => e.Seq).Select(e => e.CreatedAt).FirstAsync(ct);
+                if (hand == Guid.Empty && now - granted < TimeSpan.FromSeconds(35) &&
+                    !await db.ChatMessages.AnyAsync(m => m.GameId == gameId && m.Round == state.Round &&
+                        m.Channel == ChatChannels.Public && m.AuthorId == actor && m.CreatedAt >= granted, ct))
+                {
+                    if (await TrySceneAnswerAsync(state, actor, holder, ct)) return 1;
+                }
+                await games.ExecuteAsync(gameId, holder, Request(new ReturnFloor(), state.Version), ct);
+                return 1;
+            }
+            if (state.FloorGrantedTo is null && !humansReady && SummonedBot.Find(holder) is not null &&
+                await TryInviteScenePartnerAsync(state, holder, bots, ct)) return 1;
         }
         foreach (var botId in bots.OrderBy(_ => rng.Next()))
         {

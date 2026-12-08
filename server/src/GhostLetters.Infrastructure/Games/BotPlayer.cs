@@ -160,7 +160,7 @@ public static partial class BotPlayer
     private sealed partial class Brain(PlayerView view, MeView me, Random rng, CardTags tags, BotMind? mind)
     {
         // One immutable role projection per decision: never share scores between players or turns.
-        private readonly CardTags.BoardReading _reading = tags.AtBoard(view.Board, mind?.Personality);
+        private readonly CardTags.BoardReading _reading = tags.AtTable(view, mind?.Personality);
         private readonly Dictionary<string, double> _evidence = new();
         private readonly Dictionary<string, Dictionary<string, int>> _ranks = new();
         private readonly Dictionary<(int Row, int Column), ulong> _cardPreferences = new();

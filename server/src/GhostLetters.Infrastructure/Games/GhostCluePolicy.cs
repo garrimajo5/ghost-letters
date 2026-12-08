@@ -16,7 +16,7 @@ public static class GhostCluePolicy
     }
 
     public static Assessment Assess(PlayerView view, CardTags tags, BotMind mind, string letter)
-        => Assess(view, new LetterReading(view, tags.AtBoard(view.Board, mind.Personality).Similarity, view.Round), mind, letter);
+        => Assess(view, new LetterReading(view, tags.AtTable(view, mind.Personality).Similarity, view.Round), mind, letter);
 
     private static Assessment Assess(PlayerView view, LetterReading context, BotMind mind, string letter)
     {
@@ -53,14 +53,14 @@ public static class GhostCluePolicy
         if (view.Me?.Role != Role.Ghost || view.Truth is not { } truth) return [];
         var tuning = BotTuning.Current;
         if (tuning.GhostModel) return ModelChoose(view, tags, mind, cards.Distinct().ToList(), truth, letters);
-        var ownReading = tags.AtBoard(view.Board, mind.Personality);
+        var ownReading = tags.AtTable(view, mind.Personality);
         var ownContext = new LetterReading(view, ownReading.Similarity, view.Round);
         if (!tuning.GhostPlans)
             return cards.Select(c => (Card: c, Value: Assess(view, ownContext, mind, c))).Where(x => x.Value.Reveal)
                 .OrderByDescending(x => x.Value.TrueMatch - x.Value.FalseMatch * (1 - x.Value.Risk)).Select(x => x.Card).ToList();
         var candidates = cards.Distinct().Select(c => (Card: c, Value: Assess(view, ownContext, mind, c))).ToList();
         if (candidates.Count == 0) return [];
-        var reading = tuning.GhostTableDefault ? tags.AtBoard(view.Board) : ownReading;
+        var reading = tuning.GhostTableDefault ? tags.AtTable(view) : ownReading;
         var context = tuning.GhostTableDefault ? new LetterReading(view, reading.Similarity, view.Round) : ownContext;
         double Sim(string a, string b) => context.Match(a, b);
         var shown = view.Hints.SelectMany(h => h.Cards).ToList();
@@ -125,7 +125,7 @@ public static class GhostCluePolicy
     {
         if (cards.Count == 0) return [];
         var tuning = BotTuning.Current;
-        var reading = tags.AtBoard(view.Board);
+        var reading = tags.AtTable(view);
         var context = new LetterReading(view, reading.Similarity, view.Round);
         var shown = view.Hints.SelectMany(h => h.Cards).ToHashSet();
         double Sim(string a, string b) => shown.Contains(a) ? reading.Similarity(a, b) : context.Match(a, b);

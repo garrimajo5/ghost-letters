@@ -342,15 +342,18 @@ class _FeatureDraft {
   _FeatureDraft(CardFeature feature)
       : tag = TextEditingController(text: feature.tag),
         label = TextEditingController(text: feature.label),
+        part = TextEditingController(text: feature.depictedPart),
         weight = feature.weight;
   final key = UniqueKey();
-  final TextEditingController tag, label;
+  final TextEditingController tag, label, part;
   double weight;
   CardFeature get value => CardFeature(
-      tag: tag.text.trim(), label: label.text.trim(), weight: weight);
+      tag: tag.text.trim(), label: label.text.trim(), weight: weight,
+      depictedPart: part.text.trim().isEmpty ? null : part.text.trim());
   void dispose() {
     tag.dispose();
     label.dispose();
+    part.dispose();
   }
 }
 
@@ -378,6 +381,8 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
     'purple': 'фиолетовый'
   };
   static const _silhouettes = {
+    'stand': 'на подставке',
+    'round': 'круг',
     'flat': 'плоская',
     'box': 'коробка',
     'container': 'сосуд',
@@ -401,14 +406,19 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
     'triangle': 'треугольник',
     'curved': 'изгиб'
   };
-  late final TextEditingController _title, _tags, _names, _colors, _shapes;
+  late final TextEditingController _title, _tags, _names, _colors, _shapes, _cues;
+  static const _materialKeys = {'bone','ceramic','clay','fabric','fur','glass','leather','metal','paper','plastic','rubber','stone','straw','wax','wood','wool','gold','silver','steel'};
+  static final _cueNames = {
+    ..._palette, 'striped':'полосатый', 'spotted':'пятнистый', 'checked':'клетчатый',
+    for (final a in _palette.keys) for (final b in _palette.keys)
+      if (a.compareTo(b) < 0) 'pair-$a-$b': '${_palette[a]}+${_palette[b]}'
+  };
   late final String _initialColors, _initialShapes;
 
-  String _describe(Map<String, double> values, Map<String, String> names) => values
+  String _describe(Map<String, double> values, Map<String, String> names, {bool percent = false}) => values
       .entries
       .map((e) =>
-          '${names[e.key] ?? e.key} ${double.parse((100 * e.value).toStringAsFixed(3))}%'
-              .replaceFirst('.0%', '%'))
+          '${names[e.key] ?? e.key} ${double.parse(((percent ? 100 : 10) * e.value).toStringAsFixed(4))}${percent ? '%' : ''}')
       .join(', ');
 
   Map<String, double>? _weights(String text, Map<String, String> names,
@@ -422,7 +432,7 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
       if (match == null) return null;
       final raw = match[1]!;
       final key = keys[raw] ?? raw;
-      final weight = double.parse(match[2]!) / 100;
+      final weight = double.parse(match[2]!) / (color || entry.trim().endsWith('%') ? 100 : 10);
       if (weight <= 0 ||
           weight > 1 ||
           result.containsKey(key) ||
@@ -440,7 +450,7 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
     return result;
   }
 
-  late final List<_FeatureDraft> _meanings, _details;
+  late final List<_FeatureDraft> _meanings, _details, _materials;
   late String _set;
   late bool _active;
   bool _busy = false;
@@ -458,7 +468,7 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
       legacyColors.addAll(c.tags.where(_palette.containsKey));
     _initialColors = _describe(
         c.colors ?? {for (final t in legacyColors) t: 1 / legacyColors.length},
-        _palette);
+        _palette, percent: true);
     _initialShapes = _describe(
         c.shapes ??
             {
@@ -468,10 +478,12 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
         _silhouettes);
     _colors = TextEditingController(text: _initialColors);
     _shapes = TextEditingController(text: _initialShapes);
+    _cues = TextEditingController(text: _describe(c.colorCues ?? {}, _cueNames));
     _tags = TextEditingController(
         text: c.tags.where((t) => t.startsWith('material-accent-')).join(', '));
     _names = TextEditingController(text: c.names.join(', '));
-    _meanings = c.meanings.map(_FeatureDraft.new).toList();
+    _meanings = c.meanings.where((f) => !_materialKeys.contains(f.tag)).map(_FeatureDraft.new).toList();
+    _materials = c.meanings.where((f) => _materialKeys.contains(f.tag)).map(_FeatureDraft.new).toList();
     _details = c.details.map(_FeatureDraft.new).toList();
     _set = c.setCode;
     _active = c.isActive;
@@ -483,8 +495,9 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
     _tags.dispose();
     _colors.dispose();
     _shapes.dispose();
+    _cues.dispose();
     _names.dispose();
-    for (final f in [..._meanings, ..._details, ..._removed]) {
+    for (final f in [..._meanings, ..._materials, ..._details, ..._removed]) {
       f.dispose();
     }
     super.dispose();
@@ -496,7 +509,7 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
     final c = widget.card;
     final weighted = c.colors != null ||
         _colors.text != _initialColors ||
-        _shapes.text != _initialShapes;
+        _shapes.text != _initialShapes || _cues.text.trim().isNotEmpty;
     final saved = await runAction(
         context,
         () => ref.read(apiProvider).saveCard(AdminCard(
@@ -509,6 +522,7 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
             colors:
                 weighted ? _weights(_colors.text, _palette, color: true) : null,
             shapes: weighted ? _weights(_shapes.text, _silhouettes) : null,
+            colorCues: weighted ? _weights(_cues.text, _cueNames) : null,
             tags: [
               if (!weighted)
                 ...c.tags.where((t) => !t.startsWith('material-accent-')),
@@ -517,7 +531,7 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
                   .map((t) => t.trim())
                   .where((t) => t.isNotEmpty)
             ],
-            meanings: _meanings.map((m) => m.value).toList(),
+            meanings: [..._meanings, ..._materials].map((m) => m.value).toList()..sort((a,b) => b.weight.compareTo(a.weight)),
             details: _details.map((d) => d.value).toList(),
             names: _names.text
                 .split(',')
@@ -551,6 +565,8 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
                             ? 'Добавьте подпись'
                             : null),
                     const SizedBox(height: 6),
+                    TextFormField(controller: f.part, maxLength: 80,
+                        decoration: const InputDecoration(labelText: 'Что именно видно на карте', counterText: '')),
                     Row(children: [
                       Expanded(
                           child: TextFormField(
@@ -560,8 +576,8 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
                                   labelText: 'Ключ связи, например weapon',
                                   counterText: ''),
                               validator: (v) => v == null || v.trim().isEmpty
-                                  ? 'Добавьте ключ'
-                                  : null)),
+                                  ? 'Добавьте ключ' : id == 'material' && !_materialKeys.contains(v.trim())
+                                      ? 'Укажите ключ материала, например wood или metal' : null)),
                       IconButton(
                           tooltip: 'Удалить признак',
                           onPressed: _busy
@@ -573,7 +589,7 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
                           icon: const Icon(Icons.delete_outline)),
                     ]),
                     Row(children: [
-                      Text('Вес ${f.weight.toStringAsFixed(2)}'),
+                      Text('Вес ${(10*f.weight).toStringAsFixed(2)} / 10'),
                       Expanded(
                           child: Slider(
                               value: f.weight,
@@ -669,15 +685,25 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
                           : null),
               const SizedBox(height: 16),
               TextFormField(
+                  key: const Key('card-color-cues'),
+                  controller: _cues,
+                  decoration: const InputDecoration(labelText: 'Цветовые указания и рисунок',
+                      helperMaxLines: 3, helperText: 'Пример: красный+белый 5, полосатый 2.5, красный 1.75, белый 1.75.'),
+                  validator: (v) {
+                    final cues = _weights(v ?? '', _cueNames);
+                    return cues == null || cues.keys.any((key) => !_cueNames.containsKey(key)) ? 'Проверьте цвета, рисунок и веса до 10' : null;
+                  }),
+              const SizedBox(height: 16),
+              TextFormField(
                   key: const Key('card-shapes'),
                   controller: _shapes,
                   decoration: const InputDecoration(
                       labelText: 'Форма предмета',
                       helperMaxLines: 2,
                       helperText:
-                          'Укажите заметность каждого силуэта. Например, кольцо 95%, цилиндр 20%.'),
+                          'Заметность от 0 до 10. Например, шар 9.5, круг 7, на подставке 5.'),
                   validator: (v) => _weights(v ?? '', _silhouettes) == null
-                      ? 'Укажите форму и заметность от 0 до 100%'
+                      ? 'Укажите форму и заметность до 10'
                       : null),
               const SizedBox(height: 16),
               TextFormField(
@@ -695,7 +721,9 @@ class _CardEditorScreenState extends ConsumerState<CardEditorScreen> {
                   'Смыслы перечислены от главного к второстепенным. Мелкие детали слабо влияют на выбор бота.',
                   style: TextStyle(color: AppColors.muted)),
               const SizedBox(height: 12),
-              _features('Смыслы', 'meaning', _meanings),
+              _features('Айсберг смыслов', 'meaning', _meanings),
+              const SizedBox(height: 16),
+              _features('Материалы', 'material', _materials),
               const SizedBox(height: 16),
               _features('Мелкие детали', 'detail', _details),
               const SizedBox(height: 20),

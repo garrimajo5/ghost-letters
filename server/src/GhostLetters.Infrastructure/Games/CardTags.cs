@@ -114,7 +114,7 @@ public sealed class CardTags
 
     public CardAnnotation AnnotationOf(string card) => new(Of(card).Where(t => Group(t) != 0).Order().ToList(),
         _meanings.GetValueOrDefault(card) ?? Of(card).Where(t => Group(t) == 0).Order().Select(t => new Detail(t, 1, t)).ToList(),
-        _details.GetValueOrDefault(card) ?? [], NamesOf(card), Visuals(card, "dominant-"), Visuals(card, "shape-"));
+        _details.GetValueOrDefault(card) ?? [], NamesOf(card), Visuals(card, "dominant-"), Visuals(card, "shape-"), Visuals(card, "cue-"));
 
     private Dictionary<string, double>? Visuals(string card, string prefix) => !_graded.Contains(card) ? null :
         Of(card).Where(t => t.StartsWith(prefix, StringComparison.Ordinal))
@@ -123,6 +123,13 @@ public sealed class CardTags
     public CardAnnotation ResolveAnnotation(string card, CardAnnotation saved, CardAnnotation? previous = null)
     {
         var result = saved.Names is { Count: > 0 } ? saved : saved with { Names = NamesOf(card) };
+        if (result.ColorCues is null && (result.Colors ?? Visuals(card, "dominant-")) is { } paletteForCues)
+        {
+            var baselineColors = Visuals(card, "dominant-");
+            result = result with { ColorCues = baselineColors is not null && baselineColors.Count == paletteForCues.Count &&
+                baselineColors.All(c => paletteForCues.GetValueOrDefault(c.Key) == c.Value) ? Visuals(card, "cue-") :
+                paletteForCues.ToDictionary(c => c.Key, c => c.Value * paletteForCues.Values.Max()) };
+        }
         // Existing editor snapshots have weights and labels but no attribution to a depicted object.
         var known = previous?.Meanings ?? _meanings.GetValueOrDefault(card);
         if (known?.Any(m => m.DepictedPart is not null) == true)
@@ -147,7 +154,8 @@ public sealed class CardTags
     }
 
     private sealed record Reviewed(Dictionary<string, double> Meanings, Dictionary<string, double> Colors,
-        Dictionary<string, double> Shapes, Dictionary<string,double>? Details, Dictionary<string, string>? DepictedParts);
+        Dictionary<string, double> Shapes, Dictionary<string,double>? Details, Dictionary<string, string>? DepictedParts,
+        Dictionary<string,double>? Materials, Dictionary<string,double>? ColorCues);
 
     public CardTags WithReviewedWeights(string json)
     {
@@ -155,15 +163,19 @@ public sealed class CardTags
         return WithAnnotations(rows.ToDictionary(e => e.Key, e =>
         {
             var a = AnnotationOf(e.Key);
-            var meanings = e.Value.Meanings.OrderByDescending(m => m.Value).Select(m =>
+            var features = new Dictionary<string, double>(e.Value.Meanings);
+            foreach (var (tag, weight) in e.Value.Materials ?? []) features.TryAdd(tag, weight);
+            var meanings = features.OrderByDescending(m => m.Value).Select(m =>
                 new Detail(m.Key, m.Value, CatalogLabels.GetValueOrDefault(m.Key) ?? FeatureLabel(m.Key) ?? m.Key,
                     e.Value.DepictedParts?.GetValueOrDefault(m.Key))).ToList();
             // Legacy accent-* details include smoke and background reflections. Only the reviewed palette describes colour.
-            var details = a.Details.Where(d => Group(d.Tag) == 0 && !e.Value.Meanings.ContainsKey(d.Tag))
+            var details = a.Details.Where(d => Group(d.Tag) == 0 && !features.ContainsKey(d.Tag))
                 .Select(d => d with { Weight = Math.Round(d.Weight * .15, 3) }).Where(d => d.Weight > 0).ToDictionary(d => d.Tag);
             foreach (var (tag, weight) in e.Value.Details ?? [])
                 details[tag] = new(tag, weight, CatalogLabels[tag]);
-            return new CardAnnotation(a.Tags, meanings, details.Values.OrderByDescending(d => d.Weight).ToList(), a.Names, e.Value.Colors, e.Value.Shapes);
+            if (e.Value.ColorCues?.ContainsKey("striped") == true) details.Remove("stripe");
+            if (e.Value.ColorCues?.ContainsKey("spotted") == true) details.Remove("dots");
+            return new CardAnnotation(a.Tags, meanings, details.Values.OrderByDescending(d => d.Weight).ToList(), a.Names, e.Value.Colors, e.Value.Shapes, e.Value.ColorCues);
         }));
     }
 
@@ -185,7 +197,8 @@ public sealed class CardTags
                 graded.Add(key);
                 tags[key].RemoveWhere(t => Group(t) is 1 or 2);
                 foreach (var (tag, weight) in colors.Select(c => ("dominant-" + c.Key, c.Value))
-                    .Concat(shapes.Select(s => ("shape-" + s.Key, s.Value))))
+                    .Concat(shapes.Select(s => ("shape-" + s.Key, s.Value)))
+                    .Concat((value.ColorCues ?? new Dictionary<string,double>()).Select(c => ("cue-" + c.Key, c.Value))))
                 {
                     tags[key].Add(tag);
                     weights[key][tag] = weight;
@@ -289,7 +302,7 @@ public sealed class CardTags
 
     public enum LinkKind { None, Surface, Shape, Detail, Meaning }
 
-    private readonly record struct Match(double Meaning, double MeaningOverlap, double Details, double Shape, double Color, double Material, bool HasStructure, string? ColorCue = null, string[]? MaterialPair = null)
+    private readonly record struct Match(double Meaning, double MeaningOverlap, double Details, double Shape, double Color, double Material, bool HasStructure, string? ColorCue = null, string[]? MaterialPair = null, Detail? DetailCue = null, string? Context = null, Detail? SubjectCue = null)
     {
         public Match WithoutAssociationBonus => this with { Meaning = MeaningOverlap };
         private double Subject => Meaning + (1 - Meaning) * Details;
@@ -319,11 +332,109 @@ public sealed class CardTags
 
     /// <summary>Reads both subject matter and distinctive visual signals in the context of the whole board.</summary>
     public sealed class BoardReading(CardTags tags, IReadOnlyList<Domain.Game.BoardRowView> rows,
-        (double Meaning, double Shape, double Color) attention, double details, double secondary)
+        (double Meaning, double Shape, double Color) attention, double details, double secondary,
+        IReadOnlyList<Domain.Game.HintGroupView>? history = null, int currentRound = 0)
     {
         private readonly HashSet<string> _board = rows.SelectMany(r => r.Cards).ToHashSet();
         private readonly Dictionary<string, Dictionary<string, Match>> _letters = new();
         private readonly Dictionary<string, double> _top = new();
+        private readonly Dictionary<int, IReadOnlyDictionary<string,double>> _attentionBefore = new();
+        private readonly Dictionary<string, List<(string Card, double Weight)>> _objects = rows.SelectMany(r => r.Cards)
+            .SelectMany(c => tags.Of(c).Where(t => Group(t) == 0 && !IsMaterial(t)).Select(t => (Tag:t, Card:c, Weight:tags.Salience(c,t,secondary))))
+            .Where(x => x.Weight >= .85 || x.Weight >= .45 && tags._meanings.GetValueOrDefault(x.Card)?.Any(m => m.Tag == x.Tag && m.DepictedPart is not null) == true)
+            .GroupBy(x => x.Tag)
+            .ToDictionary(g => g.Key, g => g.Select(x => (x.Card,x.Weight)).ToList());
+
+        private IReadOnlyDictionary<string,double> AttentionBefore(string letter)
+        {
+            var round = history?.FirstOrDefault(h => h.Cards.Contains(letter))?.Round ?? currentRound;
+            if (_attentionBefore.TryGetValue(round, out var cached)) return cached;
+            var result = new Dictionary<string,double>();
+            if (history?.Any(h => h.Round < round) == true)
+            {
+                var table = Bots.TableModel.Uniform(rows.Select(r => r.Cards).ToArray(), Similarity);
+                foreach (var group in history.Where(h => h.Round < round).OrderBy(h => h.Round))
+                    foreach (var hint in group.Cards.Distinct()) table = table.With(hint, true);
+                for (int r = 0; r < rows.Count; r++)
+                {
+                    var confidence = table.P(r, table.Best(r));
+                    var doubt = 1 - .8 * Math.Clamp((confidence - .55) / .4, 0, 1);
+                    foreach (var card in rows[r].Cards) result[card] = doubt;
+                }
+            }
+            return _attentionBefore[round] = result;
+        }
+
+        private void ReadDistinctiveCues(string letter, Dictionary<string,Match> matches)
+        {
+            var uncertainty = AttentionBefore(letter);
+            if (tags._graded.Contains(letter))
+            {
+                foreach (var tag in tags.Of(letter).Where(t => (t.StartsWith("shape-") || Materials.Contains(t)) && tags.Salience(letter,t,secondary) >= .85))
+                {
+                    var targets = matches.Keys.Where(c => tags.Of(c).Contains(tag) && tags.Salience(c,tag,secondary) >= .78).ToArray();
+                    foreach (var card in targets)
+                    {
+                        var rivals = targets.Where(c => c != card).Sum(c => uncertainty.GetValueOrDefault(c,1));
+                        var old = matches[card];
+                        var strength = Math.Min(tags.Salience(letter,tag,secondary),tags.Salience(card,tag,secondary));
+                        var shape = tag.StartsWith("shape-");
+                        var signal = strength * (shape ? Math.Min(.19,attention.Shape) : BotTuning.Current.MaterialWeight) / (1 + rivals);
+                        if (signal > old.Score)
+                            matches[card] = shape ? old with {Shape=signal, HasStructure=true, Context=ContextOf(targets.Length-1,rivals)} :
+                                new(0,0,0,0,0,signal,false,MaterialPair:[tag], Context:ContextOf(targets.Length-1,rivals));
+                    }
+                }
+            }
+            foreach (var feature in (tags._meanings.GetValueOrDefault(letter) ?? []).Where(m => m.DepictedPart is not null && m.Weight >= .75 && !IsMaterial(m.Tag)))
+            {
+                if (!_objects.TryGetValue(feature.Tag, out var targets)) continue;
+                foreach (var (card, strength) in targets)
+                {
+                    if (!matches.TryGetValue(card, out var old)) continue;
+                    var rivals = targets.Where(x => x.Card != card).Sum(x => x.Weight * uncertainty.GetValueOrDefault(x.Card,1));
+                    var signal = .55 * feature.Weight * strength / (1 + .45 * rivals);
+                    if (signal > old.Score)
+                        matches[card] = old with { Meaning = signal, HasStructure = true, SubjectCue = feature, Context = ContextOf(targets.Count-1,rivals) };
+                }
+            }
+            foreach (var detail in tags._details.GetValueOrDefault(letter) ?? [])
+            {
+                if (detail.Weight < .08 || details <= 0 || !_objects.TryGetValue(detail.Tag, out var targets)) continue;
+                foreach (var (card, strength) in targets)
+                {
+                    if (!matches.TryGetValue(card, out var old)) continue;
+                    var rivals = targets.Where(x => x.Card != card).Sum(x => x.Weight * uncertainty.GetValueOrDefault(x.Card,1));
+                    var signal = Math.Min(.48, detail.Weight * (1.7 + 2.5 * details)) * strength / (1 + rivals);
+                    if (signal > old.Score)
+                        matches[card] = new(0,0,signal,0,0,0,true, DetailCue:detail, Context:ContextOf(targets.Count - 1, rivals));
+                }
+            }
+            if (attention.Color <= 0) return;
+            foreach (var cue in tags.Of(letter).Where(t => t.StartsWith("cue-")))
+            {
+                var salience = tags.Salience(letter,cue,secondary);
+                var composition = cue.StartsWith("cue-pair-") || cue is "cue-striped" or "cue-spotted" or "cue-checked";
+                if (!composition && salience < .85) continue;
+                var targets = matches.Keys.Where(c => tags.Of(c).Contains(cue) && tags.Salience(c,cue,secondary) >= (composition ? .18 : .7)).ToArray();
+                foreach (var card in targets)
+                {
+                    var rivals = targets.Where(c => c != card).Sum(c => uncertainty.GetValueOrDefault(c,1));
+                    if (rivals > 1.5) continue;
+                    var strongest = matches.Where(m => m.Key != card && m.Value.HasStructure)
+                        .Select(m => m.Value.Score * uncertainty.GetValueOrDefault(m.Key,1)).DefaultIfEmpty().Max();
+                    var room = 1 - Math.Clamp((strongest - .12) / .22, 0, 1);
+                    // Common surface colours (wood, unpainted metal) carry little information even on a sparse board.
+                    var surface = cue is "cue-gray" or "cue-brown" ? .06 : 1;
+                    var signal = surface * (.42 + Math.Min(.18,attention.Color)) * room * Math.Min(salience,tags.Salience(card,cue,secondary)) / Math.Sqrt(1 + rivals);
+                    if (signal > matches[card].Score)
+                        matches[card] = new(0,0,0,0,signal,0,false,cue, Context:ContextOf(targets.Length - 1, rivals));
+                }
+            }
+        }
+
+        private static string ContextOf(int rivals, double weighted) => rivals == 0 ? "единственное совпадение на поле" :
+            weighted < .6 * rivals ? "конкурирующие совпадения слабее или в почти закрытом ряду" : $"других совпадений: {rivals}";
 
         // Two different open letters can independently evoke one subject. Count the strongest
         // recurring theme once, discounted when many other cards on the board evoke it too.
@@ -373,7 +484,7 @@ public sealed class CardTags
                 }
                 // A nearly uniform field of colour can point across unrelated objects. A small
                 // accent on a third card is not a rival, but clear semantic alternatives are.
-                if (attention.Color > 0 && tags._graded.Contains(letter))
+                if (attention.Color > 0 && tags._graded.Contains(letter) && !tags.Of(letter).Any(t => t.StartsWith("cue-")))
                 {
                     var hue = tags.Of(letter).FirstOrDefault(t => t.StartsWith("dominant-")
                         && t is not ("dominant-gray" or "dominant-black" or "dominant-white" or "dominant-brown")
@@ -394,12 +505,15 @@ public sealed class CardTags
                             }
                     }
                 }
+                ReadDistinctiveCues(letter, matches);
                 _letters[letter] = matches;
             }
             return matches.GetValueOrDefault(target);
         }
 
         public double Similarity(string letter, string target) => letter == target ? 1 : For(letter, target).Score;
+        public double BaseSimilarity(string letter,string target) => tags.Read(letter,target,attention,details,secondary).Score;
+        public string? Competition(string letter,string target) => For(letter,target).Context;
 
         // A bluff has to stand up to a listener's scrutiny. Use the actual overlap
         // without the single-association bonus used to explore possible readings.
@@ -413,20 +527,25 @@ public sealed class CardTags
         public LinkKind Kind(string letter, string target) => For(letter, target).Kind;
 
         public string Explain(string letter, string target, bool bluff = false) => Similarity(letter, target) <= 0 ? "явной связи не вижу"
-            : For(letter, target).ColorCue is { } hue ? "по цвету: " + FeatureLabel(hue)
+            : For(letter, target).SubjectCue is { } subject ? $"на карте «{tags.NameOf(letter) ?? letter}» — {subject.DepictedPart}; {For(letter,target).Context}"
+            : For(letter, target).DetailCue is { } d ? $"на карте «{tags.NameOf(letter) ?? letter}» — {d.Label}; {For(letter,target).Context}"
+            : For(letter, target).ColorCue is { } hue ? "по цвету: " + FeatureLabel(hue) + (For(letter,target).Context is { } why ? "; " + why : "")
             : For(letter, target).MaterialPair is { } pair ? "по материалам: " + string.Join("; ", new[] {letter, target}.Select(card =>
                 $"«{tags.NameOf(card) ?? card}» — " + string.Join(", ", pair.Select(tag =>
-                    tags._meanings[card].First(m => m.Tag == tag).DepictedPart ?? FeatureLabel(tag) ?? tag))))
+                    tags._meanings.GetValueOrDefault(card)?.FirstOrDefault(m => m.Tag == tag)?.DepictedPart ?? FeatureLabel(tag) ?? tag))))
             : tags.Explain(letter, target, attention, details, secondary, bluff);
 
         public string? ReasonChip(string letter, string target) => Similarity(letter, target) <= 0 ? null
-            : For(letter, target).ColorCue is not null ? "цвет" : For(letter, target).MaterialPair is not null ? "материал"
+            : For(letter, target).DetailCue is not null ? "деталь" : For(letter, target).ColorCue is not null ? "цвет" : For(letter, target).MaterialPair is not null ? "материал"
             : tags.ReasonChip(letter, target, attention, secondary, details);
     }
 
-    public BoardReading AtBoard(IReadOnlyList<Domain.Game.BoardRowView> rows, Bots.BotPersonality? personality = null) =>
-        personality is { } p ? new(this, rows, p.Attention, p.Details, p.SecondaryMeanings)
-            : new(this, rows, (.8, .15, .05), 0, .35);
+    public BoardReading AtBoard(IReadOnlyList<Domain.Game.BoardRowView> rows, Bots.BotPersonality? personality = null,
+        IReadOnlyList<Domain.Game.HintGroupView>? history = null, int round = 0) =>
+        new(this,rows,personality?.Attention ?? (.8,.15,.05),personality?.Details ?? 0,personality?.SecondaryMeanings ?? .35,history,round);
+
+    public BoardReading AtTable(Domain.Game.PlayerView view, Bots.BotPersonality? p = null) =>
+        new(this, view.Board, p?.Attention ?? (.8,.15,.05), p?.Details ?? .25, p?.SecondaryMeanings ?? .35, view.Hints, view.Round);
 
     /// <summary>Причины из тех же признаков, по которым бот действительно сравнил карты.</summary>
     public string Explain(string a, string b, (double Meaning, double Shape, double Color) attention, double details, double secondaryMeanings = 0.35, bool bluff = false)
@@ -490,6 +609,13 @@ public sealed class CardTags
 
     private static string? FeatureLabel(string tag)
     {
+        if (tag.StartsWith("cue-"))
+        {
+            var cue = tag[4..];
+            return cue switch { "striped" => "полосы", "spotted" => "пятна", "checked" => "клетка",
+                _ when cue.StartsWith("pair-") => string.Join(" и ", cue[5..].Split('-').Select(t => FeatureLabel("dominant-" + t))),
+                _ => FeatureLabel("dominant-" + cue) };
+        }
         var key = tag.StartsWith("dominant-", StringComparison.Ordinal) ? tag[9..] :
             tag.StartsWith("accent-", StringComparison.Ordinal) ? tag[7..] : tag;
         return FeatureLabels.GetValueOrDefault(key) ?? CatalogLabels.GetValueOrDefault(tag);
@@ -820,12 +946,16 @@ public sealed class CardTags
     /// <summary>0 — смысл, 1 — форма, 2 — цвет, 3 — явно отмеченный акцент материала.</summary>
     public static int Group(string tag)
     {
+        if (tag.StartsWith("cue-")) return 2;
         if (tag.StartsWith("shape-", StringComparison.Ordinal)) return 1;
         if (tag.StartsWith(MaterialAccent, StringComparison.Ordinal) && IsMaterial(tag)) return 3;
         if (Colors.Contains(tag) || tag.StartsWith("accent-", StringComparison.Ordinal) && Colors.Contains(tag[7..]) ||
             tag.StartsWith("dominant-", StringComparison.Ordinal) && Colors.Contains(tag[9..])) return 2;
         return 0;
     }
+
+    public static bool ValidColorCue(string cue) => IsColor(cue) || cue is "striped" or "spotted" or "checked" ||
+        cue.Split('-') is ["pair", var a, var b] && IsColor(a) && IsColor(b) && string.CompareOrdinal(a,b) < 0;
 
     public static CardTags Parse(string json)
     {

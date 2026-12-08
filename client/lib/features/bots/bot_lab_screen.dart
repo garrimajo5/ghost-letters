@@ -34,6 +34,9 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
   String? _error;
   int _thinking = 0;
   bool _testingVoice = false;
+  bool _scene = true;
+  bool _hideNames = false;
+  String _opening = '';
   final _samples = <Json>[];
   final _characters = <String>{};
   List<String> _selectedNames = [];
@@ -50,7 +53,13 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
       final confirmed = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(
         builder: (c, update) => AlertDialog(title: const Text('Выберите Призванных'),
           content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SwitchListTile(title: const Text('Сыграть одну сцену'), value: _scene,
+                subtitle: const Text('Персонажи говорят в порядке выбора и слышат предыдущие реплики.'),
+                onChanged: (v) => update(() => _scene = v)),
+            TextFormField(initialValue: _opening, maxLength: 600, decoration: const InputDecoration(labelText: 'Первая реплика игрока'),
+                onChanged: (v) => _opening = v),
             for (final p in characters.entries) CheckboxListTile(value: selected.contains(p.key), title: Text(p.value),
+              secondary: _scene && selected.contains(p.key) ? Text('${selected.toList().indexOf(p.key)+1}') : null,
               onChanged: (on) => update(() { if (on == true) { selected.add(p.key); } else { selected.remove(p.key); } })),
           ])),
           actions: [TextButton(onPressed: selected.isEmpty ? null : () => Navigator.pop(c, true), child: const Text('Испытать'))],
@@ -65,10 +74,15 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
       await _think();
       if (!mounted || revision != _thinking) return;
       final request = _request();
+      final discussion = <Json>[if (_opening.trim().isNotEmpty) {'from':'Игрок', 'text':_opening.trim()}];
       for (final id in selected) {
         if (!mounted || revision != _thinking) return;
         try {
-          final response = await api.labSummoned(id, request);
+          final response = await api.labSummoned(id, {...request, 'discussion': discussion.toList()});
+          final words = response['text'] as String?;
+          if (_scene && words != null && words.isNotEmpty) {
+            discussion.add({'from':characters[id], 'text':words.length > 600 ? words.substring(0,600) : words});
+          }
           if (mounted && revision == _thinking) setState(() => _samples.add(response));
         } catch (e) {
           if (mounted && revision == _thinking) setState(() => _samples.add({'name': characters[id], 'version': [], 'text': ApiError.from(e).message}));
@@ -397,8 +411,11 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
             key: const Key('lab-test-summoned'), onPressed: _testingVoice ? null : _testSummoned,
             icon: const Icon(Icons.cyclone_outlined), label: Text(_testingVoice ? 'Ждём ответ…' : 'Испытать Призванных'),
           )),
-          for (final sample in _samples)
-            ListTile(title: Text('${sample['name']} · ${(sample['version'] as List).join(' · ')}'),
+          if (_samples.isNotEmpty)
+            SwitchListTile(title: const Text('Скрыть имена для сравнения реплик'), value: _hideNames,
+                onChanged: (v) => setState(() => _hideNames = v)),
+          for (final (index, sample) in _samples.indexed)
+            ListTile(title: Text(_hideNames ? 'Реплика ${index + 1}' : '${sample['name']} · ${(sample['version'] as List).join(' · ')}'),
               subtitle: SelectableText(sample['outcome'] == 'planner_links'
                   ? 'Резервная реплика по версии бота\n${sample['text']}'
                   : sample['text'] as String? ?? 'Модель не дала реплику (${sample['provider']}, ${sample['outcome']}).')),
@@ -646,7 +663,11 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
                             contentPadding: EdgeInsets.zero,
                             leading: CardImage(cardId: l['hint'] as String, size: 40),
                             title: Text('${_name(l['hint'] as String)} · сходство ${_pct(l['similarity'])}'),
-                            subtitle: Text(l['why'] as String? ?? '', style: const TextStyle(fontSize: 12))),
+                            subtitle: Text([
+                              l['why'] as String? ?? '',
+                              if (l['baseSimilarity'] != null) 'До учёта стола — ${_pct(l['baseSimilarity'])}',
+                              if (l['competition'] != null && !(l['why'] as String).contains(l['competition'] as String)) l['competition'] as String,
+                            ].join('\n'), style: const TextStyle(fontSize: 12))),
                     ])),
                 actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Закрыть'))]));
   }

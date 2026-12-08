@@ -46,7 +46,7 @@ public static class TableReasoning
             return new(ChatChannels.Public, line.Text, null, line.Cards, line.Notes);
         var target = line.Cards[0];
         var personality = mind?.Personality ?? BotPersonality.Default;
-        var source = SupportingHint(view, tags.AtBoard(view.Board, personality), personality, target).Id;
+        var source = SupportingHint(view, tags.AtTable(view, personality), personality, target).Id;
         if (source is null || line.Cards.Contains(source)) return new(ChatChannels.Public, line.Text, null, line.Cards, line.Notes);
         // Only the first hypothesis was actually explained by this clue. Other
         // rows retain standalone attachments, without invented links to them.

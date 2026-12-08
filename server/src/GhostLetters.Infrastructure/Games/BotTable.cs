@@ -37,7 +37,7 @@ public static class BotTable
         if (view.Me is not { } me || me.Role == Role.Ghost || view.Table is not { CanPost: true } table) return null;
         if (plan.Count < view.Board.Count) return null;
         var p = mind?.Personality ?? BotPersonality.Default;
-        var reading = tags.AtBoard(view.Board, p);
+        var reading = tags.AtTable(view, p);
         double Sim(string a, string b) => reading.Similarity(a, b);
         string Name(Guid id) => mind?.Names.GetValueOrDefault(id) ?? "Игрок";
         // Имя без «Бот »: «Пуаро: р.1 — это мотив 2. Согласен.»
