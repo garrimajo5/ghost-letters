@@ -39,8 +39,7 @@ public static partial class SummonedSpeech
                 }
                 else if (m.Groups[4].Success)
                 {
-                    var name = m.Groups[4].Value.ToLowerInvariant();
-                    var row = board.FirstOrDefault(b => SpeechText.CategoryWord(b.Category) == (name.StartsWith("тайн") ? "тайна" : name));
+                    var row = board.FirstOrDefault(b => SpeechText.MatchesRow(b.Category, m.Groups[4].Value));
                     if (row?.Cards.ElementAtOrDefault(int.Parse(m.Groups[5].Value) - 1) is { } candidate)
                         cards.Add(new(candidate, m.Value, null));
                 }

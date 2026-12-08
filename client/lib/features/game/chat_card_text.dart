@@ -86,7 +86,7 @@ class ChatCardText extends StatelessWidget {
       ChatMessage message, List<BoardRow> board, List<HintGroup> hints, String text) {
     // Карты по названию («место 2», «Подсказка р.1 №2») подставляются картинками в любой реплике.
     final pattern = RegExp(
-      r'(?<![а-яёa-z])(Подсказка р\.(\d+) №(\d+)|(мотив|место|способ|тайн[ауеы])(?:\s*[,—:]\s*(?:карт[ау]\s*)?|\s+)(\d+(?!\d)|один|два|три|четыре|пять|шесть|семь|перв[а-яё]*|втор[а-яё]*|трет[а-яё]*|четв[её]рт[а-яё]*|пят[а-яё]+|шест[а-яё]+|седьм[а-яё]*)|вот эт[оу]|(Зацепка))(?![а-яёa-z])',
+      r'(?<![а-яёa-z])(подсказк(?:а|у|е|и|ой|ою)\s+р\.\s*(\d+)\s*№\s*(\d+)|(мотив(?:а|у|ом|е)?|мест(?:о|а|у|ом|е)|способ(?:а|у|ом|е)?|тайн(?:а|у|е|ы|ой|ою))(?:\s*[,—:]\s*(?:карт[ау]\s*)?|\s+)(\d+(?!\d)|один|два|три|четыре|пять|шесть|семь|перв[а-яё]*|втор[а-яё]*|трет[а-яё]*|четв[её]рт[а-яё]*|пят[а-яё]+|шест[а-яё]+|седьм[а-яё]*)|вот эт[оу]|(Зацепка))(?![а-яёa-z])',
       caseSensitive: false,
     );
     final refs = <({int start, int end, String label, String cardId})>[];
@@ -99,15 +99,16 @@ class ChatCardText extends StatelessWidget {
         for (final hint in hints) {
           if (hint.round == round && index >= 0 && index < hint.cards.length) {
             cardId = hint.cards[index];
-            label = round == 0 ? 'Зацепка' : 'Подсказка р.$round';
+            final word = match[0]!.split(RegExp(r'\s+')).first;
+            label = round == 0 ? word.replaceFirst(RegExp('подсказк', caseSensitive: false), 'зацепк') : '$word из раунда $round';
             break;
           }
         }
       } else if (match[4] != null) {
         final index = (int.tryParse(match[5]!) ?? _number(match[5]!)) - 1;
         for (final row in board) {
-          final word = match[4]!.toLowerCase().startsWith('тайн') ? 'тайна' : match[4]!.toLowerCase();
-          if (T.categories[row.category]?.toLowerCase() == word && index >= 0 && index < row.cards.length) {
+          final category = T.categories[row.category]?.toLowerCase();
+          if (category != null && match[4]!.toLowerCase().startsWith(category.substring(0, 4)) && index >= 0 && index < row.cards.length) {
             cardId = row.cards[index];
             label = match[4]!;
             break;

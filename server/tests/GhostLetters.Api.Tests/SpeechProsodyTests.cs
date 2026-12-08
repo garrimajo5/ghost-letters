@@ -8,6 +8,21 @@ namespace GhostLetters.Api.Tests;
 public sealed class SpeechProsodyTests
 {
     [Fact]
+    public void IvrasInflectedRowAndRoundResolveToDifferentCardsBeforeSynthesis()
+    {
+        const string line = "Ведут к способу 3, подтверждённому подсказкой р.1 №4.";
+        var state = new GameState {
+            Board = [new() { Category = Category.Method, Cards = ["a","b","crab"] }],
+            Hints = [new() { Round = 1, Cards = ["c","d","e","seahorse"] }] };
+        var tags = CardTags.Empty.WithNames("""{"crab":["рак-отшельник"],"seahorse":["морской конёк"]}""");
+        var (_, cues) = SpeechCues.Read(line, state, tags, new Dictionary<Guid,string>(), [], []);
+        Assert.Equal(new[] { "crab", "seahorse" }, cues.Select(c => c.Target));
+        Assert.Equal("Ведут к способу — рак-отшельник, подтверждённому подсказкой первого раунда — морской конёк.",
+            SpeechText.For(line, [], [], state.Board, state.Hints, tags));
+        Assert.Equal("После подсказки первого раунда.", SpeechText.For("После подсказки р. 1.", [], [], [], [], tags));
+    }
+
+    [Fact]
     public void VelsarsCardAnnotationsNeverReachChatOrSpeechSynthesis()
     {
         const string model = "Отправлял «Кухонную тёрку» (zhizha_0070) и проверял «миксер» (orig_0419). " +

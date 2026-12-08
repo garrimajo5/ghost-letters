@@ -14,6 +14,16 @@ const board = [BoardRow('Motive', ['orig_2']), BoardRow('Method', ['orig_3'])];
 const hints = [HintGroup(1, ['orig_4'])];
 
 void main() {
+  test('ссылка Ивры в падеже показывает карту способа и четвёртое письмо раунда', () {
+    const text = 'К способу 3, подтверждённому подсказкой р.1 №4.';
+    final parts = ChatCardText.parse(message(text), const [BoardRow('Method', ['a', 'b', 'crab'])],
+        const [HintGroup(1, ['c', 'd', 'e', 'seahorse'])]);
+    expect(parts.where((p) => p.cardId != null).toList(), [
+      (text: 'способу', cardId: 'crab'),
+      (text: 'подсказкой из раунда 1', cardId: 'seahorse'),
+    ]);
+  });
+
   test('названное письмо важнее придуманного адреса на поле', () {
     const line = 'Солнечные часы — ряд 1, карта 0. Второй выбор (ряд 0, карта 0).';
     final m = ChatMessage(id: 'old', channel: 'public', authorId: 'bot', kind: 'text', text: line,

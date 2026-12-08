@@ -130,12 +130,17 @@ public static partial class SpeechCues
             foreach (Match match in Regex.Matches(words, @"(?<![\p{L}\d])(?:" + pattern + @")(?![\p{L}\d])", RegexOptions.IgnoreCase))
                 if (!cues.Any(c => c.Offset == match.Index)) cues.Add(new(match.Index, target, player));
         }
-        foreach (var row in state.Board)
-            for (var c = 0; c < row.Cards.Count; c++)
-                Find(SpeechText.CategoryWord(row.Category).Replace("тайна", "тайн[ауеы]") + @"\s*[:—,]?\s*(?:карт[ау]\s*)?" + (c + 1), row.Cards[c]);
-        foreach (var hint in state.Hints)
-            for (var h = 0; h < hint.Cards.Count; h++)
-                Find($@"подсказка р\.{hint.Round} №{h + 1}" + (hint.Round == 0 && h == 0 ? "|зацепка" : ""), hint.Cards[h]);
+        foreach (Match m in SpeechText.CardRef().Matches(words))
+        {
+            string? target = null;
+            if (m.Groups[2].Success)
+                target = state.Hints.FirstOrDefault(h => h.Round == int.Parse(m.Groups[2].Value))?.Cards.ElementAtOrDefault(int.Parse(m.Groups[3].Value) - 1);
+            else if (m.Groups[4].Success)
+                target = state.Board.FirstOrDefault(r => SpeechText.MatchesRow(r.Category, m.Groups[4].Value))?.Cards.ElementAtOrDefault(int.Parse(m.Groups[5].Value) - 1);
+            else if (m.Groups[6].Success)
+                target = state.Hints.FirstOrDefault(h => h.Round == 0)?.Cards.FirstOrDefault();
+            if (target is not null && !cues.Any(c => c.Offset == m.Index)) cues.Add(new(m.Index, target));
+        }
         var claimed = Enumerable.Range(0, Math.Min(attached.Count, notes.Count)).FirstOrDefault(i => notes[i].StartsWith("кидал"), -1);
         if (claimed >= 0) Find("вот эт[уоа]", attached[claimed]);
         foreach (var (id, name) in players.Where(p => p.Value.Length > 0))

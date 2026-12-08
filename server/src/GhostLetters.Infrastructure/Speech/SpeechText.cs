@@ -17,9 +17,21 @@ public static partial class SpeechText
     private static readonly string[] Ordinals =
         ["нулевого", "первого", "второго", "третьего", "четвёртого", "пятого", "шестого", "седьмого", "восьмого", "девятого", "десятого"];
 
-    [GeneratedRegex(@"(?<![а-яёa-z])(Подсказка р\.(\d+) №(\d+)|(мотив|место|способ|тайн[ауеы])(?:\s*[,—:]\s*(?:карт[ау]\s*)?|\s+)(\d+)(?!\d)|вот эт[оу]|(Зацепка))(?![а-яёa-z])",
+    private const string HintRound = @"(?<hint>подсказк(?:а|у|е|и|ой|ою))\s+р\.\s*([0-9]{1,3})(?!\d)";
+
+    [GeneratedRegex(@"(?<![а-яёa-z])(" + HintRound + @"\s*№\s*([0-9]{1,3})(?!\d)|(мотив(?:а|у|ом|е)?|мест(?:о|а|у|ом|е)|способ(?:а|у|ом|е)?|тайн(?:а|у|е|ы|ой|ою))(?:\s*[,—:]\s*(?:карт[ау]\s*)?|\s+)([0-9]{1,3})(?!\d)|вот эт[оу]|(Зацепка))(?![а-яёa-z])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     internal static partial Regex CardRef();
+
+    [GeneratedRegex(@"(?<![а-яёa-z])" + HintRound, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UnnumberedHint();
+
+    private static string HintLabel(string word, int round) => round == 0
+        ? "зацепк" + word["подсказк".Length..]
+        : $"{word} {(round < Ordinals.Length ? Ordinals[round] + " раунда" : "из раунда " + round)}";
+
+    internal static bool MatchesRow(Category category, string word) =>
+        word.StartsWith(CategoryWord(category)[..4], StringComparison.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"[\p{Cs}\p{So}‍️•№]")]
     private static partial Regex Symbols();
@@ -51,7 +63,7 @@ public static partial class SpeechText
                 var index = int.Parse(m.Groups[3].Value) - 1;
                 var hint = hints.FirstOrDefault(h => h.Round == round);
                 var name = hint is not null && index >= 0 && index < hint.Cards.Count ? tags.NameOf(hint.Cards[index]) : null;
-                var which = round == 0 ? "зацепка" : $"подсказка {(round < Ordinals.Length ? Ordinals[round] : round.ToString())} раунда";
+                var which = HintLabel(m.Groups["hint"].Value.ToLowerInvariant(), round);
                 if (name is not null) namesUsed?.Add(name);
                 return name is null ? which : $"{which} — {name}{Named}";
             }
@@ -60,7 +72,7 @@ public static partial class SpeechText
             {
                 var word = m.Groups[4].Value;
                 var column = int.Parse(m.Groups[5].Value) - 1;
-                var row = board.FirstOrDefault(r => string.Equals(CategoryWord(r.Category), word.StartsWith("тайн", StringComparison.OrdinalIgnoreCase) ? "тайна" : word, StringComparison.OrdinalIgnoreCase));
+                var row = board.FirstOrDefault(r => MatchesRow(r.Category, word));
                 var name = row is not null && column >= 0 && column < row.Cards.Count ? tags.NameOf(row.Cards[column]) : null;
                 if (name is not null) namesUsed?.Add(name);
                 return name is null ? m.Value : $"{word} — {name}{Named}";
@@ -79,6 +91,7 @@ public static partial class SpeechText
             return own is null ? m.Value : $"{m.Value} — {own}{Named}";
         });
 
+        spoken = UnnumberedHint().Replace(spoken, m => HintLabel(m.Groups["hint"].Value.ToLowerInvariant(), int.Parse(m.Groups[1].Value)));
         spoken = spoken.Replace("→", " указывает на ").Replace("\n", ". ");
         // «тайна — клетка — это оно»: два тире подряд — две паузы, фраза рвётся. Второе тире — запятая.
         spoken = spoken.Replace(Named + " — ", ", ").Replace(Named, "");
