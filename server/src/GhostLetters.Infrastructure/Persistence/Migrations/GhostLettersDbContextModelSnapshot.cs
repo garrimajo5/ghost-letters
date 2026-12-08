@@ -262,6 +262,65 @@ namespace GhostLetters.Infrastructure.Persistence.Migrations
                     b.ToTable("bot_relationship_games", "public");
                 });
 
+            modelBuilder.Entity("GhostLetters.Infrastructure.Persistence.Entities.BotSpeechLogEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("action");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<Guid>("BotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bot_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("GameId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("game_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("integer")
+                        .HasColumnName("round");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("stage");
+
+                    b.Property<Guid>("TurnId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("turn_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bot_speech_log");
+
+                    b.HasIndex("GameId", "Id")
+                        .HasDatabaseName("ix_bot_speech_log_game_id_id");
+
+                    b.ToTable("bot_speech_log", "public");
+                });
+
             modelBuilder.Entity("GhostLetters.Infrastructure.Persistence.Entities.Card", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1601,6 +1660,16 @@ namespace GhostLetters.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_bot_relationship_games_games_game_id");
+                });
+
+            modelBuilder.Entity("GhostLetters.Infrastructure.Persistence.Entities.BotSpeechLogEntry", b =>
+                {
+                    b.HasOne("GhostLetters.Infrastructure.Persistence.Entities.Game", null)
+                        .WithMany()
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_speech_log_games_game_id");
                 });
 
             modelBuilder.Entity("GhostLetters.Infrastructure.Persistence.Entities.Card", b =>

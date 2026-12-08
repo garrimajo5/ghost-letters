@@ -55,6 +55,24 @@ class _GameReviewState extends ConsumerState<GameReviewScreen> {
         if (review != null) ...[
           const SizedBox(height: 16),
           Text('${T.sides[review['winner']] ?? review['winner']} · угадано рядов ${review['correctRows']} из ${(review['board'] as List).length}'),
+          if (review['speechLog'] case final List events)
+            ExpansionTile(
+              title: const Text('Журнал отказов ИИ'),
+              children: [
+                if (events.isEmpty) const ListTile(title: Text('Записей об отказах нет')),
+                for (final event in events.cast<Json>())
+                  ListTile(
+                    title: Text('${event['bot']} · раунд ${event['round']} · ${_actions[event['action']] ?? event['action']}'),
+                    subtitle: SelectableText([
+                      TimeOfDay.fromDateTime(DateTime.parse(event['at'] as String).toLocal()).format(context),
+                      _stages[event['stage']] ?? event['stage'],
+                      if ((event['attempt'] as int) > 0) 'попытка ${event['attempt']}',
+                      _reason(event['reason'] as String),
+                      'реплика ${(event['turn'] as String).split('-').first}',
+                    ].join(' · ')),
+                  ),
+              ],
+            ),
           for (final row in (review['board'] as List).cast<Json>())
             Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(T.category(row['category'] as String)),
@@ -95,4 +113,17 @@ class _GameReviewState extends ConsumerState<GameReviewScreen> {
     return source < (message['cards'] as List).length
         ? '${note.substring(0, ref.start)} (${name(message['cards'][source])})' : note.substring(0, ref.start);
   }
+
+  String _reason(String code) {
+    final label = ChatMessage.failureLabel(code);
+    return label == code ? code : '$label ($code)';
+  }
+
+  static const _actions = {
+    'retry_generation': 'повтор генерации', 'retry_review': 'повтор проверки',
+    'fallback': 'переход на заготовку', 'recovered': 'ответ принят', 'use_verified': 'выбрана проверенная реплика',
+  };
+  static const _stages = {
+    'archive': 'из истории чата', 'generation': 'генерация', 'validation': 'проверка игры', 'review': 'проверка моделью',
+  };
 }

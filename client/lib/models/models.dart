@@ -859,7 +859,11 @@ class ChatMessage {
   String? get sourceLabel => switch (botTextSource) {
     'model' => 'Текст ИИ',
     'game_line' => 'Подготовленная',
-    'fallback' => 'Подготовленная · ${switch (botTextReason) {
+    'fallback' => 'Подготовленная · ${failureLabel(botTextReason)}',
+    _ => null,
+  };
+
+  static String failureLabel(String? code) => switch (code) {
       'missing_links' || 'missing_detail' || 'card_refs_mismatch' => 'пропущена карта или связь',
       'unsupported_card_fact' || 'off_topic' => 'ошибка в объяснении',
       'unheard_player' || 'invented_position' || 'unsupported_attribution' => 'неверная ссылка на игрока',
@@ -868,10 +872,15 @@ class ChatMessage {
       'daily_limit' => 'дневной лимит',
       'timeout' || 'review_timeout' => 'истекло время ожидания',
       'provider_refusal' => 'отказ модели',
+      'content_filter' => 'провайдер отфильтровал ответ',
+      'network_error' => 'ошибка сети',
+      'reason_not_recorded' => 'причина не была записана',
+      'accepted' => 'проверка пройдена',
+      'flat_delivery' => 'реплика не передаёт характер',
+      'empty' => 'пустой ответ',
+      'invalid_envelope' => 'некорректный формат ответа',
       String reason => reason,
       null => 'ИИ не дал реплику',
-    }}',
-    _ => null,
   };
 
   static const _reportSeparator = '\n\nРазбор карт:\n';

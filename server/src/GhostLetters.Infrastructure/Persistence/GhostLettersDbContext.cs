@@ -36,6 +36,7 @@ public sealed class GhostLettersDbContext(DbContextOptions<GhostLettersDbContext
     public DbSet<GameEventRecord> GameEvents => Set<GameEventRecord>();
 
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<BotSpeechLogEntry> BotSpeechLog => Set<BotSpeechLogEntry>();
 
     public DbSet<Media> MediaFiles => Set<Media>();
 
@@ -69,6 +70,13 @@ public sealed class GhostLettersDbContext(DbContextOptions<GhostLettersDbContext
     {
         modelBuilder.HasDefaultSchema("public");
         modelBuilder.Entity<SummonedPersona>().ToTable("summoned_personas");
+        modelBuilder.Entity<BotSpeechLogEntry>(e =>
+        {
+            e.ToTable("bot_speech_log");
+            e.HasIndex(x => new { x.GameId, x.Id });
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
+            e.HasOne<Game>().WithMany().HasForeignKey(x => x.GameId).OnDelete(DeleteBehavior.Cascade);
+        });
         ConfigureAccounts(modelBuilder);
         ConfigureCatalog(modelBuilder);
         ConfigureLobbies(modelBuilder);

@@ -15,7 +15,7 @@ namespace GhostLetters.Infrastructure.Games;
 
 /// <summary>Ходы ботов: за такт — по одному ходу в каждой партии, где боту есть что делать.</summary>
 public sealed partial class BotService(GhostLettersDbContext db, GameService games, ChatService chat, CardTags baselineTags, CardTagStore tagStore, ILogger<BotService> logger, TimeProvider time, ReactionService reactions, IServiceScopeFactory scopes,
-    Speech.SpeechKit speech, Speech.SpeechWriter writer, Speech.PhraseLearner phrases, SummonedSession sessions)
+    Speech.SpeechKit speech, Speech.SpeechWriter writer, Speech.PhraseLearner phrases, SummonedSession sessions, Speech.SpeechFailureLog failures)
 {
     private CardTags tags = baselineTags;
     /// <summary>Сколько бот-Убийца в партии без таймеров ждёт подсказку живого Сообщника после последнего хода.</summary>
@@ -106,11 +106,19 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             {
                 var passport = await PassportAsync(state, botId, request.Text!, intent, persona, manner,
                     new Speech.Speaker(BotNames.Bare(profile?.Nickname ?? "").Trim(), profile?.About ?? "", male), genders, earlier, ct);
-                source = "fallback";
-                if ((await writer.WriteAsync(passport, ct)).Text is { } written)
+                var (written, _, failure) = await writer.WriteAsync(passport, ct);
+                if (written is not null)
                 {
                     source = "model";
                     request = request with { Text = written };
+                }
+                else
+                {
+                    var reason = failure ?? "invalid_text";
+                    var stage = reason.StartsWith("http_", StringComparison.Ordinal) || reason is "timeout" or "network_error" or "invalid_envelope" or "daily_limit" or "disabled" or "provider_refusal" or "content_filter" or "token_limit" or "empty"
+                        ? "generation" : "validation";
+                    source = $"fallback:{reason}";
+                    await failures.RecordAsync(state.Id, botId, state.Round, Guid.NewGuid(), 1, stage, reason, "fallback", ct);
                 }
             }
         }

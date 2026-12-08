@@ -66,16 +66,24 @@ public sealed partial class SpeechWriter
                 return new(null, $"http_{(int)response.StatusCode}");
             }
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-            var choice = json.RootElement.GetProperty("choices")[0];
-            var content = choice.GetProperty("message").GetProperty("content").GetString()?.Trim();
-            var truncated = choice.TryGetProperty("finish_reason", out var finish) &&
-                finish.ValueKind == JsonValueKind.String && finish.GetString() == "length";
-            return new(content, truncated ? "token_limit" : string.IsNullOrEmpty(content) ? "empty" : "reply");
+            return ReadReply(json.RootElement);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
         {
             ct.ThrowIfCancellationRequested();
             return new(null, e is OperationCanceledException ? "timeout" : e is HttpRequestException ? "network_error" : "invalid_envelope");
         }
+    }
+
+    private static SessionReply ReadReply(JsonElement envelope)
+    {
+        var choice = envelope.GetProperty("choices")[0];
+        var finish = choice.TryGetProperty("finish_reason", out var value) ? value.GetString() : null;
+        if (finish == "content_filter") return new(null, "content_filter");
+        var message = choice.GetProperty("message");
+        if (message.TryGetProperty("refusal", out var refusal) && refusal.ValueKind == JsonValueKind.String &&
+            !string.IsNullOrWhiteSpace(refusal.GetString())) return new(null, "provider_refusal");
+        var content = message.GetProperty("content").GetString()?.Trim();
+        return new(content, finish == "length" ? "token_limit" : string.IsNullOrEmpty(content) ? "empty" : "reply");
     }
 }

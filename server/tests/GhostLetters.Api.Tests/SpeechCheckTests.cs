@@ -11,7 +11,7 @@ public sealed class SpeechCheckTests
     [Fact]
     public void LivelierWording_WithSameReferencesNamesAndAccusation_IsAccepted()
     {
-        var (text, why) = SpeechCheck.Accept(
+        var (text, why, _) = SpeechCheck.Accept(
             "«Эх, вот эту я кидал — пропала… Целился в мотив 1, там же оружие! Так что я за место 4. А Ватсон, по-моему, из чёрных.»", Draft, Names);
         why.Should().BeNull();
         text.Should().StartWith("Эх").And.NotContain("«");
@@ -28,8 +28,9 @@ public sealed class SpeechCheckTests
     [InlineData("Вот эта исчезла 😢 мотив 1, место 4, Ватсон из чёрных.", "латиница или разметка")]
     public void ChangedMeaning_IsRejectedWithReason(string text, string reason)
     {
-        var (accepted, why) = SpeechCheck.Accept(text, Draft, Names);
+        var (accepted, why, code) = SpeechCheck.Accept(text, Draft, Names);
         accepted.Should().BeNull();
+        code.Should().MatchRegex("^[a-z_]+$");
         why.Should().Contain(reason);
     }
 
