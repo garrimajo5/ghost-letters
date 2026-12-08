@@ -460,6 +460,15 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public void AgreementCanNameThePairButCannotReciteThePreviousSpeakersClause()
+    {
+        const string previous = "Флешка с её жёлтым блеском и менора, что не просто металл, а светильник с историей — вот пара, что меня убедила.";
+        SummonedSpeech.EchoesTable($"У тебя так же: «{previous}»", [previous]).Should().BeTrue();
+        SummonedSpeech.EchoesTable("Ой… Флешка с её жёлтым блеском и менора — что выбрать?", [previous]).Should().BeTrue();
+        SummonedSpeech.EchoesTable("Миркалла, тут я с тобой: флешка и менора.", [previous]).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task AdminInvitesCharacters_AndTheirSessionsSurviveTwoGamesWithoutSharingPrivateMemory()
     {
         var model = new Model();

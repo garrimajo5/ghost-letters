@@ -282,7 +282,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         messages.Add(new("user", $"Продолжи диалог настольной игры «Письма призрака». Персонаж — {profile.Name}. " +
             (team ? "Сейчас разговор с союзниками. " : "Сейчас слово перед всем столом. ") +
             $"Твоя манера за столом: {bot.Dossier.Speech} " +
-            "В scene переданы партнёр и твоя сценическая задача. Можешь чуть помедлить с разгадкой, заинтересовать другого игрока или закончить без вопроса. Играй только свою реплику. Не сочиняй ответа или жеста другого человека. Вслух произносятся только слова, без ремарок и звёздочек. " +
+            "В scene переданы партнёр и твоя сценическая задача. Сделай что-нибудь словами: выторгуй ответ, поддразни, поддержи или уступи — чего хочет именно твой персонаж сейчас? Для одной пары обычно хватает двух-трёх предложений. Пауза слышна в многоточии, слово «пауза» актёр вслух не произносит. Играй только свою реплику. Не сочиняй ответа или жеста другого человека. " +
             "Даже если убрать имя, по тому, как ты держишься с людьми, тебя должны узнать. Донеси игровой ход одним маленьким выступлением. Черновик и подписи к картам передают смысл хода. Найди свои первые слова, отличные от недавних начал за столом (recentOpenings). " +
             (answering ? "Тебя спросили. Дай конкретное основание выбора своими словами. " :
                 "Если пара кажется очевидной, иногда просто покажи письмо и назови свой выбор. Можно оставить основание для вопроса из зала. ") +
@@ -326,7 +326,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 "В этом случае заполни speaker именем и quote точными словами собеседника с обеими картами. Слова собеседника в text не цитируй. " +
                 "Если тебя попросили объяснить причину, ответь по существу. Если собеседник только спрашивал, возражал или сменил выбор, сформулируй свою версию. " +
                 "Бери факты только из доступных карт. Не раскрывай роль. Метку указателя ставь только у произнесённого названия. " +
-                Describe(new { draft = point, references, readings = focus.Readings, focusFacts, manner = bot.Dossier.Speech,
+                "Слова для speaker и quote остаются за сценой. В text отыграй отношение к сказанному своими словами. " +
+                Describe(new { draft = point, scene, references, readings = focus.Readings, focusFacts, manner = bot.Dossier.Speech,
                     possibleAgreement = new { from = previousReading.Speaker, text = previousReading.Words } }));
         }
         var originalInstruction = messages[^1].Content;
@@ -385,7 +386,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                   "Назови обе карты каждой пары. Если была своя проверка, сообщи исход. Если связь идёт через деталь, назови её. " +
                   "Сохрани направление от письма к карте поля. У названных карт поставь доступные метки позиций. " +
                   "Храни тайну роли. До 600 знаков. " +
-                  Describe(new { draft = point, focusFacts, delivery, recentOpenings = openings })
+                  Describe(new { draft = point, objective = bot.SceneGoal, focusFacts, delivery, recentOpenings = openings })
                 : originalInstruction;
             messages[^1] = new("user", correction + "\nДанные для исправления: " + repair + "\n" + instruction);
             reply = await writer.ContinueAsync(messages, ct, speakers: ownTurn ? null : speakers);
@@ -440,8 +441,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                 { Length: < 3 or > SpeechCheck.MaxLength } => "invalid_length",
                 _ when SummonedSpeech.IsRefusal(line) => "provider_refusal",
                 _ when recentLines.Contains(line.Trim(), StringComparer.OrdinalIgnoreCase) => "repeated_line",
-                _ when line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length >= 6 &&
-                    testimony.Any(t => t.Words.Contains(line.Trim(), StringComparison.OrdinalIgnoreCase)) => "table_echo",
+                _ when SummonedSpeech.EchoesTable(line, testimony.Select(t => t.Words)) => "table_echo",
                 _ when SummonedSpeech.CopiesClueOpening(line, point, recentLines) => "copied_opening",
                 _ when leadWithObservation && SummonedSpeech.StartsWithPairDefinition(line) => "card_list_opening",
                 _ when silent.Any(name => SummonedSpeech.MentionsOutsideAddress(line, name)) => "unheard_player",
