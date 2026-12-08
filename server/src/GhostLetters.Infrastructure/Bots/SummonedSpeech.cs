@@ -201,10 +201,21 @@ public static partial class SummonedSpeech
         var start = OpeningWords(line);
         if (start.Length == 3 && ownHistory.Any(earlier => start.SequenceEqual(OpeningWords(earlier))))
             return true;
+        // An introductory verb is a delivery choice, even when the words following
+        // it change. Names of cards and people remain available on consecutive turns.
+        if (start.Length > 0 && SpeechOpeners.Contains(start[0]) &&
+            ownHistory.TakeLast(2).Any(earlier => OpeningWords(earlier).FirstOrDefault() == start[0]))
+            return true;
         // A single card name is a natural opening. A multi-word annotation is wording for the report.
         return ClueLabel().Matches(point).Select(m => OpeningWords(m.Groups[1].Value))
             .Any(label => label.Length >= 2 && start.Take(label.Length).SequenceEqual(label));
     }
+
+    private static readonly HashSet<string> SpeechOpeners = [
+        "позвольте", "позволь", "разрешите", "осмелюсь", "признаюсь", "предлагаю", "полагаю",
+        "вспоминаю", "вспомнилось", "помню", "замечу", "представьте", "смотрите", "слушайте",
+        "знаете", "погодите", "скажу", "думаю", "кажется", "пожалуй"
+    ];
 
     public static bool MentionsOutsideAddress(string text, string name)
     {
