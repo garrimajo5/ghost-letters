@@ -431,7 +431,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             var marked = SummonedSpeech.FromModel(answer.Text);
             var line = marked is null ? null : SpeechCues.Plain(marked);
             var appendReport = report && line is not null && !line.Contains(draft, StringComparison.Ordinal);
-            var sourced = SummonedSpeech.HasSource(answer.Text, testimony, ownTurn, out var quote, out var citedSpeaker);
+            var sourced = SummonedSpeech.HasSource(answer.Text, testimony, ownTurn, out var quote, out var citedSpeaker,
+                focusFacts.Select(f => f.GetProperty("name").GetString()!));
             // Only a verified quotation that names this exact pair can stand in for
             // repeating it. The reviewer checks its stance and the speaker's response.
             var agreement = canAgree && quote is not null && MissingCards(quote).Length == 0;
