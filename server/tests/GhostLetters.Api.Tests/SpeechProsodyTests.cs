@@ -8,6 +8,52 @@ namespace GhostLetters.Api.Tests;
 public sealed class SpeechProsodyTests
 {
     [Fact]
+    public void IvrasInflectedRowAndRoundResolveToDifferentCardsBeforeSynthesis()
+    {
+        const string line = "Ведут к способу 3, подтверждённому подсказкой р.1 №4.";
+        var state = new GameState {
+            Board = [new() { Category = Category.Method, Cards = ["a","b","crab"] }],
+            Hints = [new() { Round = 1, Cards = ["c","d","e","seahorse"] }] };
+        var tags = CardTags.Empty.WithNames("""{"crab":["рак-отшельник"],"seahorse":["морской конёк"]}""");
+        var (_, cues) = SpeechCues.Read(line, state, tags, new Dictionary<Guid,string>(), [], []);
+        Assert.Equal(new[] { "crab", "seahorse" }, cues.Select(c => c.Target));
+        Assert.Equal("Ведут к способу — рак-отшельник, подтверждённому подсказкой первого раунда — морской конёк.",
+            SpeechText.For(line, [], [], state.Board, state.Hints, tags));
+        Assert.Equal("После подсказки первого раунда.", SpeechText.For("После подсказки р. 1.", [], [], [], [], tags));
+    }
+
+    [Fact]
+    public void VelsarsCardAnnotationsNeverReachChatOrSpeechSynthesis()
+    {
+        const string model = "Отправлял «Кухонную тёрку» (zhizha_0070) и проверял «миксер» (orig_0419). " +
+            "Также связывал «круассан» (orig_0707) с «консервной банкой» (orig_0280).";
+        const string expected = "Отправлял «Кухонную тёрку» и проверял «миксер». Также связывал «круассан» с «консервной банкой».";
+        var tags = CardTags.Empty.WithNames("""
+            {"zhizha_0070":["Кухонная тёрка"],"orig_0419":["миксер"],"orig_0707":["круассан"],"orig_0280":["консервная банка"]}
+            """);
+        var state = new GameState { Board = [new() { Category = Category.Method, Cards = ["orig_0419","orig_0280"] }] };
+        string[] attached = ["zhizha_0070","orig_0419","orig_0707","orig_0280"];
+        var envelope = System.Text.Json.JsonSerializer.Serialize(new { text = model });
+        Assert.Equal(expected, SummonedSpeech.FromModel(envelope, tags.NameOf));
+        var (visible, cues) = SpeechCues.Read(model, state, tags, new Dictionary<Guid,string>(), attached, []);
+        Assert.Equal(expected, visible);
+        Assert.Equal(attached, cues.Select(c => c.Target));
+        Assert.Equal(expected.IndexOf("миксер", StringComparison.Ordinal), cues.Single(c => c.Target == "orig_0419").Offset);
+        Assert.Equal(expected, SpeechText.For(visible, attached, [], state.Board, state.Hints, tags, keepWhole: true));
+    }
+
+    [Fact]
+    public void BareIdsResolveByNameAndLegacyAudioKeepsItsTiming()
+    {
+        const string old = "Беру «тёрку» (zhizha_0070), затем ORIG_0419 и (orig_9999).";
+        List<SpeechCue> cues = [new(old.IndexOf("ORIG_0419", StringComparison.Ordinal), "orig_0419", AtMs: 1250)];
+        var clean = SpeechCardIds.Render(old, id => id == "orig_0419" ? "миксер" : null, cues);
+        Assert.Equal("Беру «тёрку», затем миксер и карта.", clean);
+        Assert.Equal(new SpeechCue(clean.IndexOf("миксер", StringComparison.Ordinal), "orig_0419", AtMs: 1250), Assert.Single(cues));
+        Assert.Equal("Проверяю миксер{способ 2}.", SummonedSpeech.FromModel("Проверяю [orig_0419]{способ 2}.", _ => "миксер"));
+    }
+
+    [Fact]
     public void LexicalStressKeepsCaseAndLogicalEmphasis()
     {
         SpeechProsody.Stress("**Стетоскоп** и улику. Замок?").Should().Be("**Стетоск+оп** и ул+ику. Замок?");

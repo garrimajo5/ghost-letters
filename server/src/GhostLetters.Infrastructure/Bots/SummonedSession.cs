@@ -190,7 +190,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         }
         var silent = SummonedBot.All.Select(b => b.Name).Where(n => n != bot.Name && !testimony.Any(t => t.Speaker == n)).ToList();
         var (words, result) = await WriteLineAsync(bot, profile, messages, cards, table, new SendChatRequest(ChatChannels.Public, draft, null, null), false, silent, testimony, ct, plannedFocus: plannedFocus);
-        return (words is null ? null : RussianGender.Speaker(SpeechCues.Plain(words), !bot.Male), result);
+        return (words is null ? null : RussianGender.Speaker(SpeechCues.Plain(SpeechCardIds.Render(words, tags.NameOf)), !bot.Male), result);
     }
 
     private async Task<(string? Words, (string Provider, string Outcome) Result)> WriteLineAsync(
@@ -302,7 +302,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             "Название тега оставь в разметке. Если связь очень общая, укажи, в чём предметы расходятся. " +
             "Открытыми письмами называй только карты из подсказок Призрака. Свои отправленные или исчезнувшие письма и версии игроков описывай отдельно. Если основание шаткое, дай это понять. " +
             (report ? "Стол слушает тебя, разбор карт откроют потом. Называй предметы вслух и скажи, за какую догадку ручаешься. "
-                    : "Сохрани смысл заявленной проверки, цель, адресата и ссылки на ряд и колонку. ") +
+                    : "Сохрани смысл заявленной проверки, цель и адресата. Карту поля назови по имени, при необходимости добавь название ряда. Письмо Призрака назови по имени, а раунд словами, например «из первого раунда». ") +
             (testimony.Count == 0 ? "Чужих высказываний перед тобой нет. Выскажи свою догадку только от первого лица. " :
                 "Если приписываешь кому-то мысль, укажи в speaker автора из этой беседы, в quote его точные слова, подтверждающие именно эту мысль. Для своей догадки оставь оба поля пустыми. ") +
             (canAgree ? "Если кто-то уже вслух предложил ту же связь, можешь просто согласиться одной короткой репликой в своём характере. В speaker укажи автора, в quote — точную цитату с обеими картами. Сами доказательства и шутку не пересказывай. " :
@@ -317,7 +317,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
              linkedClue ? "Назови открытое письмо из references (openedGhostClue) и скажи, какую карту поля выбираешь. Карта поля (boardCandidate) — твоя версия. " : "") +
             (focus.Cards.Any(c => c.ReportedLetter && !c.RevealRound.HasValue) ? "Объясни своё заявление об исчезнувшем письме (claimedUnrevealedLetter) и свою проверку, не перечисляя всю версию поля. " : "") +
             (view is not null ? "После каждого названия карты или игрока поставь соответствующую метку: эта{мотив 1}, имя{игрок 3}, письмо{подсказка 2 1} (первое открытое письмо раунда 2). Зацепка имеет раунд 0. Номер игрока равен seat + 1. Используй лишь точную позицию. " : "") +
-            "Карту назови по имени. Если нужно назвать ряд, скажи «мотив», «место», «способ» или «тайна». Цифровые координаты допустимы только внутри служебной метки. Не раскрывай секреты роли. Вмести речь в 600 знаков без учёта указателей. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
+            "Карту назови по имени из name. Поле id служит для сверки данных и в реплику не попадает, даже в скобках. Если нужно назвать ряд, скажи «мотив», «место», «способ» или «тайна». Цифровые координаты допустимы только внутри служебной метки. Не раскрывай секреты роли. Вмести речь в 600 знаков без учёта указателей. В поле text помести только произносимые слова от первого лица, без ремарок, подписи и полей истории. " +
             "Сыграй игровую мысль из draft в своей манере. По имени обращайся только к участнику нынешнего стола. Delivery — возможный заход. Придумай, кому и с каким чувством говоришь; обращение, смешок, заминка или пауза должны быть слышны в самих словах. Пользуйся ими по характеру и меняй приём от хода к ходу. " +
             "Названия обеих карт и общую категорию можно назвать дальше. Если уже выступал, зайди с другой стороны и смени первые три слова. " +
             (leadWithObservation ? "Первое предложение посвяти наблюдению об одном предмете. Второй введи, когда будешь объяснять связь. " : "") +
@@ -435,13 +435,14 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
 
         async Task<(string? Line, string Result, bool Append)> CheckAsync(SessionReply answer)
         {
-            var marked = SummonedSpeech.FromModel(answer.Text);
+            var marked = SummonedSpeech.FromModel(answer.Text, id => cardFacts.EnumerateArray()
+                .Where(c => c.GetProperty("id").GetString() == id).Select(c => c.GetProperty("name").GetString()).FirstOrDefault());
             if (marked is not null && SummonedSpeech.NumberedRow().IsMatch(marked))
                 marked = SummonedSpeech.OmitAddressesAfterNames(marked, cardFacts.EnumerateArray().Select(c => c.GetProperty("name").GetString()!));
             var line = marked is null ? null : SpeechCues.Plain(marked);
             var appendReport = report && line is not null && !line.Contains(draft, StringComparison.Ordinal);
             var sourced = SummonedSpeech.HasSource(answer.Text, testimony, ownTurn, out var quote, out var citedSpeaker,
-                focusFacts.Select(f => f.GetProperty("name").GetString()!));
+                focusFacts.Select(f => f.GetProperty("name").GetString()!), marked);
             // Only a verified quotation that names this exact pair can stand in for
             // repeating it. The reviewer checks its stance and the speaker's response.
             var agreement = canAgree && quote is not null && MissingCards(quote).Length == 0;

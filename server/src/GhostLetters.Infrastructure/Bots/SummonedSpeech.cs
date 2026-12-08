@@ -39,8 +39,7 @@ public static partial class SummonedSpeech
                 }
                 else if (m.Groups[4].Success)
                 {
-                    var name = m.Groups[4].Value.ToLowerInvariant();
-                    var row = board.FirstOrDefault(b => SpeechText.CategoryWord(b.Category) == (name.StartsWith("тайн") ? "тайна" : name));
+                    var row = board.FirstOrDefault(b => SpeechText.MatchesRow(b.Category, m.Groups[4].Value));
                     if (row?.Cards.ElementAtOrDefault(int.Parse(m.Groups[5].Value) - 1) is { } candidate)
                         cards.Add(new(candidate, m.Value, null));
                 }
@@ -247,13 +246,13 @@ public static partial class SummonedSpeech
         HasSource(response, testimony, ownTurn, out _, out _, cardNames);
 
     internal static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn, out string? citedWords, out string? citedSpeaker,
-        IEnumerable<string>? cardNames)
+        IEnumerable<string>? cardNames, string? parsedLine = null)
     {
         citedWords = null;
         citedSpeaker = null;
         if (string.IsNullOrWhiteSpace(response)) return false;
         var payload = Unwrap(response);
-        var line = FromModel(payload);
+        var line = parsedLine ?? FromModel(payload);
         if (string.IsNullOrWhiteSpace(line)) return false;
         var plain = SpeechCues.Plain(line);
         var agreement = NamedAgreement().Match(plain);
@@ -303,7 +302,7 @@ public static partial class SummonedSpeech
         return line is null ? text : string.IsNullOrWhiteSpace(tail) ? line : line + ReportSeparator + tail.TrimStart();
     }
 
-    public static string? FromModel(string? response)
+    public static string? FromModel(string? response, Func<string, string?>? cardName = null)
     {
         if (string.IsNullOrWhiteSpace(response)) return null;
         var line = Unwrap(response);
@@ -313,7 +312,7 @@ public static partial class SummonedSpeech
             if (string.IsNullOrWhiteSpace(decoded) || !string.IsNullOrWhiteSpace(tail)) return null;
             line = decoded;
         }
-        line = SilentPauses(line);
+        line = SpeechCardIds.Render(SilentPauses(line), cardName ?? (_ => null));
         return SpeechCues.Plain(line).IndexOfAny(['{','}','[',']','`']) >= 0 ? null : line.Trim();
     }
 
