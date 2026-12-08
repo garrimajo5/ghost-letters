@@ -1810,37 +1810,28 @@ class _SayStrip extends StatelessWidget {
       final m = statement;
       if (m != null) {
         final typing = this.typing;
-        final sources = [
-          for (var i = 0; i < m.cardIds.length; i++)
-            if (m.showsCard(i) && (typing?.current?.id != m.id || typing!.isRevealed(i))) m.cardIds[i],
-        ];
         children.addAll([
           Avatar(nickname: screen.nick(m.authorId), color: screen.colorOf(m.authorId), photoId: screen.photoOf(m.authorId), size: 26),
           const SizedBox(width: 6),
-          if (sources.isNotEmpty) ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .30),
-            child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(mainAxisSize: MainAxisSize.min, children: [
-              for (final source in sources)
-                Padding(padding: const EdgeInsets.only(right: 4), child: GestureDetector(
-                  onTap: () => showCardZoom(context, source, caption: m.noteFor(m.cardIds.indexOf(source))),
-                  child: CardImage(key: Key('say-shown-$source'), cardId: source, size: 36, radius: 6),
-                )),
-            ])),
-          ),
           Expanded(
             child: GestureDetector(
               onTap: typing?.complete,
               child: ListenableBuilder(listenable: typing?.textTicks ?? ValueNotifier(0), builder: (context, _) {
-                final text = typing?.current?.id == m.id ? _Typing.tail(screen, m, typing!.text) : _Typing.fullText(screen, m);
+                final typed = typing?.current?.id == m.id ? typing!.text : _Typing.fullText(screen, m);
+                final text = typing?.current?.id == m.id ? _Typing.tail(screen, m, typed) : typed;
+                final trimmed = typed.trimRight().length - text.trimRight().length;
+                final prefix = _Typing.prefixOf(screen, m).length;
+                final removed = (m.spokenText ?? '').startsWith(tablePostPrefix) ? tablePostPrefix.length : 0;
                 // Карты в реплике («место 2», «Подсказка р.2 №1») — картинками, а не словами.
-                final parts = ChatCardText.parse(m, v.board, v.hints, text: text);
+                final parts = ChatCardText.parse(m, v.board, v.hints, text: text, bodyStart: prefix - trimmed - removed, contentStart: prefix);
                 if (parts.every((p) => p.cardId == null)) {
                   return Text(text, key: const Key('say-statement'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12));
                 }
                 return Text.rich(
                   TextSpan(children: [
                     for (var i = 0; i < parts.length; i++)
-                      if (parts[i].cardId case final id?)
+                      if (parts[i].cardId case final id?) ...[
+                        TextSpan(text: parts[i].text),
                         WidgetSpan(
                           alignment: PlaceholderAlignment.middle,
                           child: Padding(
@@ -1855,7 +1846,7 @@ class _SayStrip extends StatelessWidget {
                             ),
                           ),
                         )
-                      else
+                      ] else
                         TextSpan(text: parts[i].text),
                   ]),
                   key: const Key('say-statement'),

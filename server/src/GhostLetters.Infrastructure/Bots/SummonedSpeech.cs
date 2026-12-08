@@ -40,7 +40,7 @@ public static partial class SummonedSpeech
                 else if (m.Groups[4].Success)
                 {
                     var name = m.Groups[4].Value.ToLowerInvariant();
-                    var row = board.FirstOrDefault(b => SpeechText.CategoryWord(b.Category) == (name == "тайну" ? "тайна" : name));
+                    var row = board.FirstOrDefault(b => SpeechText.CategoryWord(b.Category) == (name.StartsWith("тайн") ? "тайна" : name));
                     if (row?.Cards.ElementAtOrDefault(int.Parse(m.Groups[5].Value) - 1) is { } candidate)
                         cards.Add(new(candidate, m.Value, null));
                 }
@@ -302,8 +302,27 @@ public static partial class SummonedSpeech
             if (string.IsNullOrWhiteSpace(decoded) || !string.IsNullOrWhiteSpace(tail)) return null;
             line = decoded;
         }
-        return GhostLetters.Infrastructure.Speech.SpeechCues.Plain(line).IndexOfAny(['{','}','[',']','`']) >= 0 ? null : line.Trim();
+        line = SilentPauses(line);
+        return SpeechCues.Plain(line).IndexOfAny(['{','}','[',']','`']) >= 0 ? null : line.Trim();
     }
+
+    // A standalone stage direction is silent. Keep ordinary remarks like «Пауза в споре помогла».
+    [GeneratedRegex(@"(?:[. …]*[ \t]*(?:\[(?:короткая |долгая )?пауза\]|\((?:короткая |долгая )?пауза\)|\*(?:короткая |долгая )?пауза\*)[.…]*|(?:^|(?<=[!?»”""])|[.…]+)[ \t]*(?:короткая |долгая )?пауза(?:[.…]+|$))", RegexOptions.IgnoreCase | RegexOptions.Multiline)]
+    private static partial Regex StagePause();
+
+    public static string SilentPauses(string line) => StagePause().Replace(line, m => m.Index == 0 ? "" : "…").Trim();
+
+    [GeneratedRegex(@"(?<![\p{L}\d])ряд(?:у|а|е)?\s+\d+\b", RegexOptions.IgnoreCase)]
+    public static partial Regex NumberedRow();
+
+    [GeneratedRegex(@"\s*(?:\(ряд\s+\d+,\s*карта\s+\d+\)|[—–]\s*ряд\s+\d+,\s*карта\s+\d+\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex AddressAfterName();
+
+    // Models sometimes append coordinates to a correctly named ghost clue. Only the
+    // public card name is evidence. A bare address still needs a fresh, grounded answer.
+    public static string OmitAddressesAfterNames(string line, IEnumerable<string> names) =>
+        AddressAfterName().Replace(line, match => names.Any(name =>
+            SpeechCues.EndsWithCard(SpeechCues.Plain(line[..match.Index]), name)) ? "" : match.Value);
 
     private static string Unwrap(string response)
     {

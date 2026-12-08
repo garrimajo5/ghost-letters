@@ -25,18 +25,57 @@ class ChatCardText extends StatelessWidget {
     List<BoardRow> board,
     List<HintGroup> hints, {
     String? text,
+    int? bodyStart,
+    int contentStart = 0,
   }) {
-    text ??= message.spokenText ?? '';
+    final body = message.spokenText ?? '';
+    final visible = text ?? body;
+    bodyStart ??= body.startsWith(visible) ? 0 : null;
     final parts = <({String text, String? cardId})>[];
     var end = 0;
-    for (final r in _refs(message, board, hints, text)) {
-      parts.add((text: text.substring(end, r.start), cardId: null));
+    final refs = _refs(message, board, hints, visible);
+    if (bodyStart != null) {
+      final cards = {...message.cardIds, for (final r in board) ...r.cards, for (final h in hints) ...h.cards};
+      for (final cue in message.cues) {
+        final start = cue.offset + bodyStart;
+        if (!cards.contains(cue.target) || start < contentStart || start >= visible.length || cue.offset < 0 || cue.offset >= body.length) continue;
+        final word = _word.matchAsPrefix(body, cue.offset);
+        if (word == null || !visible.startsWith(word[0]!, start)) continue;
+        final end = start + word[0]!.length;
+        if (refs.any((r) => start < r.end && end > r.start)) continue;
+        refs.add((start: start, end: end, label: word[0]!, cardId: cue.target));
+      }
+    }
+    // Older model lines sometimes gave an invented board address after a named clue.
+    // A public gesture identifying that name takes precedence over the redundant address.
+    for (final match in _coordinates.allMatches(visible)) {
+      final r = int.tryParse(match[1]!);
+      final c = int.tryParse(match[2]!);
+      final named = refs.where((ref) => ref.end <= match.start &&
+          _addressSuffix.hasMatch(visible.substring(ref.end, match.start)) &&
+          (match[0]!.startsWith('(') || visible.substring(ref.end, match.start).contains('—'))).lastOrNull;
+      if (named != null) {
+        final i = refs.indexOf(named);
+        final label = (named.label + visible.substring(named.end, match.start)).replaceFirst(RegExp(r'[\s—]+$'), '');
+        refs[i] = (start: named.start, end: match.end, label: label, cardId: named.cardId);
+      } else if (r != null && c != null && r < board.length && c < board[r].cards.length) {
+        refs.add((start: match.start, end: match.end, label: T.category(board[r].category), cardId: board[r].cards[c]));
+      }
+    }
+    refs.sort((a, b) => a.start.compareTo(b.start));
+    for (final r in refs) {
+      if (r.start < end) continue;
+      parts.add((text: visible.substring(end, r.start), cardId: null));
       parts.add((text: r.label, cardId: r.cardId));
       end = r.end;
     }
-    parts.add((text: text.substring(end), cardId: null));
+    parts.add((text: visible.substring(end), cardId: null));
     return parts;
   }
+
+  static final _word = RegExp(r'[а-яёa-z0-9-]+', caseSensitive: false);
+  static final _coordinates = RegExp(r'(?<![а-яёa-z0-9])\(?ряд\s+(\d+)\s*,\s*карта\s+(\d+)\)?', caseSensitive: false);
+  static final _addressSuffix = RegExp(r'^\s*(?:[а-яё-]+\s*){0,2}[»"]?\s*[—–-]?\s*$', caseSensitive: false);
 
   /// Где в тексте стоят названия карт, которые станут картинками (позиции в code units).
   /// Печать реплики перескакивает их целиком: картинка появляется сразу, а не «мотив 1» буквами.
@@ -47,7 +86,7 @@ class ChatCardText extends StatelessWidget {
       ChatMessage message, List<BoardRow> board, List<HintGroup> hints, String text) {
     // Карты по названию («место 2», «Подсказка р.1 №2») подставляются картинками в любой реплике.
     final pattern = RegExp(
-      r'(?<![а-яёa-z])(Подсказка р\.(\d+) №(\d+)|(мотив|место|способ|тайн[ау])(?:\s*[,—:]\s*(?:карт[ау]\s*)?|\s+)(\d+(?!\d)|один|два|три|четыре|пять|шесть|семь|перв[а-яё]*|втор[а-яё]*|трет[а-яё]*|четв[её]рт[а-яё]*|пят[а-яё]+|шест[а-яё]+|седьм[а-яё]*)|вот эт[оу]|(Зацепка))(?![а-яёa-z])',
+      r'(?<![а-яёa-z])(Подсказка р\.(\d+) №(\d+)|(мотив|место|способ|тайн[ауеы])(?:\s*[,—:]\s*(?:карт[ау]\s*)?|\s+)(\d+(?!\d)|один|два|три|четыре|пять|шесть|семь|перв[а-яё]*|втор[а-яё]*|трет[а-яё]*|четв[её]рт[а-яё]*|пят[а-яё]+|шест[а-яё]+|седьм[а-яё]*)|вот эт[оу]|(Зацепка))(?![а-яёa-z])',
       caseSensitive: false,
     );
     final refs = <({int start, int end, String label, String cardId})>[];

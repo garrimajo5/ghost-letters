@@ -32,6 +32,44 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void RoundTwoGlobeWouldLeadToTheSnowGlobeInTheWrongRow()
+    {
+        LabRow[] board = [
+            new("Motive", ["orig_0137","zhizha_0041","orig_0667","orig_0697","orig_0197"]),
+            new("Place", ["orig_0472","orig_0358","orig_0618","orig_0135","orig_0105"]),
+            new("Method", ["zhizha_0164","orig_0122","zhizha_0108","orig_0725","orig_0644"]),
+            new("Secret", ["orig_0672","zhizha_0025","zhizha_0106","orig_0733","orig_0115"])];
+        var catalog = Catalog();
+        string[] mailbox = ["orig_0640","zhizha_0019","zhizha_0036","orig_0288","orig_0283"];
+        LabSuggestRequest round = new(board, [2,2,0,0], [new(0,["zhizha_0023"]),new(1,["orig_0395"])], mailbox, 2, 4);
+        var result = BotLabService.Suggest(round, catalog).Single(s => s.Card == "orig_0640");
+        output.WriteLine($"Globe: true={result.TrueMatch:F3} false={result.FalseMatch:F3} pick={result.Pick}");
+        Assert.True(result.FalseMatch > result.TrueMatch * 1.25);
+        Assert.False(result.Pick);
+        var correct = BotLabService.Suggest(round with { Truth = [2,2,1,0] }, catalog).Single(s => s.Card == "orig_0640");
+        Assert.True(correct.TrueMatch > result.TrueMatch);
+        var ghost = SummonedBot.All.Single(b => b.Name == "Миркалла");
+        var view = new PlayerView(Guid.Empty, 1, Phase.GhostPick, 2, 4, DiscussionMode.FreeChat,
+            board.Select(r => new BoardRowView(Enum.Parse<Category>(r.Category),r.Cards)).ToList(),
+            round.Hints.Select(h => new HintGroupView(h.Round,h.Cards)).ToList(), 0, [],
+            new(ghost.Id, Role.Ghost, [], []), round.Truth, mailbox.Length, mailbox, null, null, null, [], [], null);
+        var chosen = GhostCluePolicy.Choose(view, catalog, BotMind.Neutral with { Personality = ghost.Traits }, mailbox);
+        Assert.DoesNotContain("orig_0640", chosen);
+    }
+
+    [Fact]
+    public void WristwearPointsMoreClearlyToAnotherBraceletThanToClothes()
+    {
+        var catalog = Catalog();
+        var reading = catalog.AtBoard([new(Category.Motive, ["orig_0234","orig_0540","orig_0243"])]);
+        var bracelet = reading.Similarity("orig_0697", "orig_0234");
+        Assert.True(bracelet > reading.Similarity("orig_0697", "orig_0540"));
+        Assert.True(bracelet > reading.Similarity("orig_0697", "orig_0243"));
+        Assert.Contains("wear-on-hand", catalog.Of("orig_0697"));
+        Assert.DoesNotContain("wear-on-hand", catalog.Of("orig_0243"));
+    }
+
+    [Fact]
     public void SkullOnFlashDriveGetsMoreWeightWhenItHasOnePlausibleDestination()
     {
         var catalog = Catalog();
