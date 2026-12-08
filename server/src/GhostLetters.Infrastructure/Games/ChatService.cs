@@ -44,7 +44,8 @@ public sealed class ChatService(
     IRealtimeNotifier notifier,
     TimeProvider time,
     Speech.PhraseLearner phrases,
-    Bots.BotAdminService admins)
+    Bots.BotAdminService admins,
+    CardTagStore cardTags)
 {
     public const int MaxTextLength = 1000;
     /// <summary>Карт в одном сообщении: показ на столе может связать все подсказки Призрака с полем.</summary>
@@ -227,7 +228,22 @@ public sealed class ChatService(
             .Take(Math.Clamp(limit, 1, 200))
             .ToListAsync(ct);
         var admin = admins.IsAdmin(userId);
-        return rows.Select(x => Dto(x.m, x.Duration) with { BotTextSource = admin ? x.m.BotTextSource : null }).Reverse().ToList();
+        var messages = new List<ChatMessageDto>(rows.Count);
+        CardTags? tags = null;
+        foreach (var row in rows.AsEnumerable().Reverse())
+        {
+            var m = Dto(row.m, row.Duration);
+            if (Speech.SpeechCardIds.Contains(m.Text) &&
+                (m.BotTextSource is not null || m.AuthorId is Guid id && Bots.SummonedBot.Find(id) is not null))
+            {
+                tags ??= await cardTags.LoadAsync(ct);
+                var cues = m.Cues?.ToList();
+                var text = Speech.SpeechCardIds.Render(m.Text!, tags.NameOf, cues);
+                m = m with { Text = text, Cues = cues };
+            }
+            messages.Add(admin ? m : m with { BotTextSource = null });
+        }
+        return messages;
     }
 
     public async Task<MediaDto> UploadVoiceAsync(Guid userId, Stream content, long length, string? contentType, int durationMs,

@@ -152,12 +152,13 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
             join u in db.Users on m.AuthorId equals u.Id
             where m.GameId == gameId && m.Channel == ChatChannels.Public
             orderby m.CreatedAt, m.Id
-            select new { u.Id, u.Nickname, m.Round, m.Text, m.CardIds, m.CardNotes, m.CreatedAt,
+            select new { u.Id, u.Nickname, m.Round, m.Text, m.CardIds, m.CardNotes, m.CreatedAt, m.BotTextSource,
                 Duration = db.MediaFiles.Where(f => f.Id == m.MediaId).Select(f => (int?)f.DurationMs).FirstOrDefault() }).ToListAsync(ct);
         var roles = state.Players.ToDictionary(p => p.Id, p => p.Role.ToString());
-        var messages = publicMessages.Select(m => new ReviewMessage(m.Round, m.CreatedAt, m.Duration, m.Nickname, roles.GetValueOrDefault(m.Id, ""),
-            Bots.SummonedSpeech.ForDisplay(m.Id, m.Text) ?? "", m.CardIds, m.CardNotes)).ToList();
         var tags = await tagStore.LoadAsync(ct);
+        var messages = publicMessages.Select(m => new ReviewMessage(m.Round, m.CreatedAt, m.Duration, m.Nickname, roles.GetValueOrDefault(m.Id, ""),
+            m.BotTextSource is null && Bots.SummonedBot.Find(m.Id) is null ? m.Text ?? "" :
+                Speech.SpeechCardIds.Render(Bots.SummonedSpeech.ForDisplay(m.Id, m.Text) ?? "", tags.NameOf), m.CardIds, m.CardNotes)).ToList();
         var names = board.SelectMany(r => r.Cards).Concat(hints.SelectMany(h => h.Cards)).Concat(messages.SelectMany(m => m.Cards))
             .Distinct().ToDictionary(c => c, c => tags.NameOf(c) ?? c);
         return new(state.Settings.Discussion.ToString(), result.Side.ToString(), result.CorrectRows, board, hints, messages, names);

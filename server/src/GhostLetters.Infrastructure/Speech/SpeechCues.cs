@@ -103,6 +103,8 @@ public static partial class SpeechCues
     public static (string Text, List<SpeechCue> Cues) Read(string source, GameState state, CardTags tags,
         IReadOnlyDictionary<Guid, string> players, IReadOnlyList<string> attached, IReadOnlyList<string> notes)
     {
+        var visible = state.Board.SelectMany(r => r.Cards).Concat(state.Hints.SelectMany(h => h.Cards)).Concat(attached).ToHashSet();
+        source = SpeechCardIds.Render(source, id => visible.Contains(id) ? tags.NameOf(id) : null);
         var clean = new StringBuilder();
         var cues = new List<SpeechCue>();
         var previous = 0;
@@ -138,7 +140,6 @@ public static partial class SpeechCues
         if (claimed >= 0) Find("вот эт[уоа]", attached[claimed]);
         foreach (var (id, name) in players.Where(p => p.Value.Length > 0))
             Find(Regex.Escape(name), id.ToString(), true);
-        var visible = state.Board.SelectMany(r => r.Cards).Concat(state.Hints.SelectMany(h => h.Cards)).Concat(attached).Distinct();
         foreach (var group in visible.SelectMany(id => tags.NamesOf(id).Select(name => (id, name)))
                      .Where(x => x.name.Length >= 3).GroupBy(x => NamePattern(x.name), StringComparer.OrdinalIgnoreCase)
                      .Where(g => g.Select(x => x.id).Distinct().Count() == 1).OrderByDescending(g => g.Max(x => x.name.Length)))
