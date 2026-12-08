@@ -233,16 +233,21 @@ public static partial class SummonedSpeech
 
     // Only the words visible in this character's current conversation can support an attribution.
     public static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn = false) =>
-        HasSource(response, testimony, ownTurn, out _);
+        HasSource(response, testimony, ownTurn, out _, out _);
 
-    internal static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn, out string? citedWords)
+    internal static bool HasSource(string? response, IReadOnlyList<(string Speaker, string Words)> testimony, bool ownTurn, out string? citedWords, out string? citedSpeaker)
     {
         citedWords = null;
+        citedSpeaker = null;
         if (string.IsNullOrWhiteSpace(response)) return false;
         var payload = Unwrap(response);
         var line = FromModel(payload);
         if (string.IsNullOrWhiteSpace(line)) return false;
-        var needsSource = AttributedStatement().IsMatch(line);
+        var plain = SpeechCues.Plain(line);
+        var addressee = testimony.Select(t => t.Speaker).Distinct().FirstOrDefault(name =>
+            Regex.IsMatch(plain, @"(?:^|[.!?…,]\s*)" + Regex.Escape(name) +
+                @"\s*[,—]\s*(?:ты\s+прав(?:а)?|вы\s+правы|я\s+(?:с\s+тобой|с\s+вами)\s+соглас(?:ен|на))\b", RegexOptions.IgnoreCase));
+        var needsSource = addressee is not null || AttributedStatement().IsMatch(plain);
         if (!payload.StartsWith('{')) return ownTurn && !needsSource;
         try
         {
@@ -255,6 +260,7 @@ public static partial class SummonedSpeech
             if (!hasSpeaker || !hasQuote || who.ValueKind != JsonValueKind.String || what.ValueKind != JsonValueKind.String) return false;
             var speaker = who.GetString()!.Trim();
             var quote = what.GetString()!.Trim();
+            if (addressee is not null && !string.Equals(addressee, speaker, StringComparison.OrdinalIgnoreCase)) return false;
             if (speaker.Length == 0) return quote.Length == 0 && !needsSource;
             // Line wrapping and non-breaking spaces are presentation only. Keep the
             // order, words and punctuation intact, including questions and negation.
@@ -262,6 +268,7 @@ public static partial class SummonedSpeech
             if (ownTurn || quote.Length == 0 || !testimony.Any(t => t.Speaker == speaker &&
                 FoldSpaces(t.Words).Contains(FoldSpaces(quote), StringComparison.OrdinalIgnoreCase))) return false;
             citedWords = quote;
+            citedSpeaker = speaker;
             return true;
         }
         catch (JsonException) { return false; }
