@@ -97,6 +97,20 @@ public static class ChatChannels
     public const string Table = "table";
 }
 
+public sealed class BotSpeechLogEntry
+{
+    public long Id { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public Guid GameId { get; set; }
+    public Guid BotId { get; set; }
+    public int Round { get; set; }
+    public Guid TurnId { get; set; }
+    public int Attempt { get; set; }
+    public required string Stage { get; set; }
+    public required string Reason { get; set; }
+    public required string Action { get; set; }
+}
+
 public static class ChatKinds
 {
     public const string Text = "text";

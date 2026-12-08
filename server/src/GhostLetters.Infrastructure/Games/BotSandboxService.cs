@@ -97,7 +97,7 @@ public sealed class BotSandboxService(GhostLettersDbContext db, BotAdminService 
                     list.Take(i).Where(p => p.Round == m.Round).TakeLast(5).Select(p => new Speech.TableLine(names[p.Author], p.Spoken ?? p.Text)).ToList(),
                     list.Take(i).Where(p => p.Author == m.Author).TakeLast(4).Select(p => p.Spoken ?? p.Text).ToList(),
                     names.Where(n => n.Key != m.Author).Select(n => n.Value).ToList());
-                var (text, why) = await writer.WriteAsync(passport, ct);
+                var (text, why, _) = await writer.WriteAsync(passport, ct);
                 lock (list) list[i] = m with { Ai = text ?? "не принято: " + why };
             }
             finally { limit.Release(); }

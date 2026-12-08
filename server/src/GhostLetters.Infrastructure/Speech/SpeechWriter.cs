@@ -179,15 +179,15 @@ public sealed partial class SpeechWriter
     /// Боты 2.0: модель пишет реплику целиком по паспорту — замыслу, характеру, адресату и тому, что звучало за столом.
     /// Ответ проверяется <see cref="SpeechCheck"/>; не прошёл или модель недоступна — null (бот скажет черновиком).
     /// </summary>
-    public async Task<(string? Text, string? Why)> WriteAsync(SpeechPassport passport, CancellationToken ct)
+    public async Task<(string? Text, string? Why, string? Code)> WriteAsync(SpeechPassport passport, CancellationToken ct)
     {
-        if (!Enabled) return (null, "Текстовая модель выключена или не настроена");
-        if (string.IsNullOrWhiteSpace(passport.Draft)) return (null, "пустой черновик");
+        if (!Enabled) return (null, "Текстовая модель выключена или не настроена", "disabled");
+        if (string.IsNullOrWhiteSpace(passport.Draft)) return (null, "пустой черновик", "empty_draft");
         lock (gate)
         {
             var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
             if (day != today) (day, calls, accepted, written) = (today, 0, 0, 0);
-            if (calls >= dailyCalls) return (null, "дневной лимит вызовов исчерпан");
+            if (calls >= dailyCalls) return (null, "дневной лимит вызовов исчерпан", "daily_limit");
             calls++;
         }
 
@@ -221,27 +221,33 @@ public sealed partial class SpeechWriter
             {
                 logger.LogWarning("Генератор реплик ответил {Status}", (int)response.StatusCode);
                 LastWriteProblem = $"Генератор реплик ответил {(int)response.StatusCode}";
-                return (null, LastWriteProblem);
+                return (null, LastWriteProblem, $"http_{(int)response.StatusCode}");
             }
 
             using var doc = JsonDocument.Parse(payload);
-            var text = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
-            var (result, why) = SpeechCheck.Accept(text, passport.Draft, passport.Names);
+            var reply = ReadReply(doc.RootElement);
+            if (reply.Outcome != "reply")
+            {
+                LastWriteProblem = $"Генератор реплик вернул {reply.Outcome}";
+                return (null, LastWriteProblem, reply.Outcome);
+            }
+            var text = reply.Text;
+            var (result, why, code) = SpeechCheck.Accept(text, passport.Draft, passport.Names);
             if (result is not null)
             {
                 lock (gate) written++;
                 LastWriteProblem = null;
-                return (RussianGender.Speaker(result, !passport.Speaker.Male), null);
+                return (RussianGender.Speaker(result, !passport.Speaker.Male), null, null);
             }
             LastWriteProblem = $"не прошла проверку ({why}): «{(text is { Length: > 120 } t ? t[..120] + "…" : text)}»";
-            return (null, LastWriteProblem);
+            return (null, LastWriteProblem, code);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
         {
             if (ct.IsCancellationRequested) throw;
             logger.LogWarning(e, "Реплика Ботов 2.0 не написана");
             LastWriteProblem = e.GetType().Name + ": " + e.Message;
-            return (null, LastWriteProblem);
+            return (null, LastWriteProblem, e is OperationCanceledException ? "timeout" : e is HttpRequestException ? "network_error" : "invalid_envelope");
         }
     }
 

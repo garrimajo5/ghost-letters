@@ -11,38 +11,38 @@ public static partial class SpeechCheck
 {
     public const int MaxLength = 600;
 
-    public static (string? Text, string? Why) Accept(string? text, string draft, IReadOnlyCollection<string> names)
+    public static (string? Text, string? Why, string? Code) Accept(string? text, string draft, IReadOnlyCollection<string> names)
     {
-        if (string.IsNullOrWhiteSpace(text)) return (null, "пустой ответ");
+        if (string.IsNullOrWhiteSpace(text)) return (null, "пустой ответ", "empty");
         var clean = Regex.Replace(text.Trim().Trim('"', '«', '»', '“', '”'), @"[ \t]+", " ").Replace("\r", "").Trim();
         clean = Regex.Replace(clean, @"^(?:реплика|ответ)\s*:\s*", "", RegexOptions.IgnoreCase);
-        if (clean.Length < 4) return (null, "слишком коротко");
+        if (clean.Length < 4) return (null, "слишком коротко", "invalid_length");
         var limit = Math.Min(MaxLength, Math.Max(160, draft.Length * 2 + 60));
-        if (clean.Length > limit) return (null, $"длиннее {limit} символов");
-        if (Foreign().IsMatch(clean)) return (null, "латиница или разметка");
-        if (Meta().IsMatch(clean)) return (null, "говорит об ИИ или правилах");
+        if (clean.Length > limit) return (null, $"длиннее {limit} символов", "invalid_length");
+        if (Foreign().IsMatch(clean)) return (null, "латиница или разметка", "invalid_markup");
+        if (Meta().IsMatch(clean)) return (null, "говорит об ИИ или правилах", "meta_comment");
 
         var want = Refs(draft);
         var got = Refs(clean);
-        if (want.Except(got).FirstOrDefault() is { } lost) return (null, $"пропала ссылка «{lost}»");
-        if (got.Except(want).FirstOrDefault() is { } extra) return (null, $"лишняя ссылка «{extra}»");
+        if (want.Except(got).FirstOrDefault() is { } lost) return (null, $"пропала ссылка «{lost}»", "missing_links");
+        if (got.Except(want).FirstOrDefault() is { } extra) return (null, $"лишняя ссылка «{extra}»", "extra_links");
 
         var bare = names.Select(BotNames.Bare).Where(n => n.Length >= 2).Distinct().ToList();
         foreach (var n in bare)
         {
             var inDraft = Mentions(draft, n);
             var inText = Mentions(clean, n);
-            if (inDraft && !inText) return (null, $"пропало имя «{n}»");
-            if (!inDraft && inText) return (null, $"лишнее имя «{n}»");
+            if (inDraft && !inText) return (null, $"пропало имя «{n}»", "missing_name");
+            if (!inDraft && inText) return (null, $"лишнее имя «{n}»", "extra_name");
         }
 
         var ids = bare.Select((n, i) => (Id: new Guid(i + 1, 0, 0, new byte[8]), Name: n)).ToDictionary(x => x.Id, x => x.Name);
-        if (Accusations(draft, ids) != Accusations(clean, ids)) return (null, "обвинения не совпадают с замыслом");
+        if (Accusations(draft, ids) != Accusations(clean, ids)) return (null, "обвинения не совпадают с замыслом", "changed_accusation");
         var claims = PublicRoleClaims.Read([(Guid.Empty, draft)]);
         var newClaims = PublicRoleClaims.Read([(Guid.Empty, clean)]);
-        if (string.Join(",", claims.Values) != string.Join(",", newClaims.Values)) return (null, "заявление о роли не совпадает");
-        if (Negative().IsMatch(draft) != Negative().IsMatch(clean)) return (null, "«исключаю» и «думаю» перепутаны");
-        return (clean, null);
+        if (string.Join(",", claims.Values) != string.Join(",", newClaims.Values)) return (null, "заявление о роли не совпадает", "changed_role");
+        if (Negative().IsMatch(draft) != Negative().IsMatch(clean)) return (null, "«исключаю» и «думаю» перепутаны", "changed_polarity");
+        return (clean, null, null);
     }
 
     /// <summary>Ссылки на карты, как их читает стол: «мотив 1», «тайна 2», «Подсказка р.1 №2», «Зацепка», «вот это».</summary>

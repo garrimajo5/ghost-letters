@@ -323,6 +323,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         public int RenCalls { get; private set; }
         public int MircallaCalls { get; private set; }
         public int RejectedReviews { get; private set; }
+        public bool FailNextReview { get; set; }
         public bool KeepUnsupportedFact { get; set; }
         public int FactRetries { get; private set; }
         private string? _groundingFacts;
@@ -335,6 +336,11 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             var context = JsonSerializer.Deserialize<JsonElement>(messages[1].Str("content"));
             if (body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review")
             {
+                if (FailNextReview)
+                {
+                    FailNextReview = false;
+                    return new(HttpStatusCode.ServiceUnavailable);
+                }
                 var claim = context.Str("line").Contains("вы избрали");
                 if (claim)
                 {
@@ -669,6 +675,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 return await db.SaveChangesAsync();
             });
             var driver = new GameDriver(game);
+            model.FailNextReview = true;
             for (var i = 0; i < 400 && (await game.StateAsync()).Status == "active"; i++)
             {
                 factory.Time.Advance(TimeSpan.FromMinutes(3));
@@ -680,6 +687,12 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
                 m.Channel == "public" && (m.AuthorId == lida || m.AuthorId == mircalla)).Select(m => m.Text).ToListAsync());
             var historyUrl = $"/api/v1/games/{gameId}/chat?channel=public&limit=200";
             var adminHistory = await admin.GetAsync(historyUrl);
+            var replayUrl = $"/api/v1/lab/replays/{gameId}";
+            var events = (await admin.GetAsync(replayUrl)).GetProperty("speechLog").EnumerateArray().ToList();
+            var retry = events.Single(e => e.Str("action") == "retry_review" && e.Str("reason") == "http_503");
+            retry.Str("stage").Should().Be("review");
+            events.Where(e => e.Id("turn") == retry.Id("turn")).Select(e => e.Str("action"))
+                .Should().ContainInOrder("retry_review", "recovered");
             adminHistory.EnumerateArray().Where(m => m.Str("text")?.StartsWith("Я проверяла письмо.") == true)
                 .Select(m => m.Str("botTextSource")).Should().Contain("model");
             var config = factory.Services.GetRequiredService<IConfiguration>();
@@ -687,6 +700,8 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             try
             {
                 var playerHistory = await admin.GetAsync(historyUrl);
+                var publicReplay = await admin.GetAsync(replayUrl);
+                (publicReplay.TryGetProperty("speechLog", out var hidden) && hidden.ValueKind != JsonValueKind.Null).Should().BeFalse();
                 playerHistory.EnumerateArray().Where(m => m.TryGetProperty("botTextSource", out var value) &&
                     value.ValueKind != JsonValueKind.Null).Should().BeEmpty();
             }

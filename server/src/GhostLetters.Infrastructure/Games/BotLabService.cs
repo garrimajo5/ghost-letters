@@ -15,8 +15,9 @@ public sealed record LabHint(int Round, IReadOnlyList<string> Cards);
 public sealed record ReviewMessage(int Round, DateTimeOffset At, int? DurationMs, string Author, string Role, string Text,
     IReadOnlyList<string> Cards, IReadOnlyList<string> Notes);
 public sealed record ReviewRow(string Category, IReadOnlyList<string> Cards, int Truth, int? Vote);
+public sealed record ReviewSpeechEvent(DateTimeOffset At, string Bot, int Round, Guid Turn, int Attempt, string Stage, string Reason, string Action);
 public sealed record GameReview(string Discussion, string Winner, int CorrectRows, IReadOnlyList<ReviewRow> Board, IReadOnlyList<LabHint> Hints,
-    IReadOnlyList<ReviewMessage> Messages, IReadOnlyDictionary<string, string> Names);
+    IReadOnlyList<ReviewMessage> Messages, IReadOnlyDictionary<string, string> Names, IReadOnlyList<ReviewSpeechEvent>? SpeechLog);
 
 /// <param name="Players">Состав по правилам Озона (поле, раунды): 3–11.</param>
 /// <param name="Seed">Номер раздачи; null — случайный.</param>
@@ -137,7 +138,7 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
         return new LabGame(game.Id, game.FinishedAt, state.Players.Count, state.TotalRounds, board, truth.ToList(), hints, pool, names, new(players, reports, gameId));
     }
 
-    public async Task<GameReview> ReviewAsync(Guid gameId, CancellationToken ct)
+    public async Task<GameReview> ReviewAsync(Guid gameId, Guid viewer, CancellationToken ct)
     {
         var game = await db.Games.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameId &&
             (g.Status == GameStatuses.Finished || g.Status == GameStatuses.Abandoned), ct);
@@ -161,7 +162,15 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
                 Speech.SpeechCardIds.Render(Bots.SummonedSpeech.ForDisplay(m.Id, m.Text) ?? "", tags.NameOf), m.CardIds, m.CardNotes)).ToList();
         var names = board.SelectMany(r => r.Cards).Concat(hints.SelectMany(h => h.Cards)).Concat(messages.SelectMany(m => m.Cards))
             .Distinct().ToDictionary(c => c, c => tags.NameOf(c) ?? c);
-        return new(state.Settings.Discussion.ToString(), result.Side.ToString(), result.CorrectRows, board, hints, messages, names);
+        var speechLog = admins.IsAdmin(viewer)
+            ? await (from entry in db.BotSpeechLog.AsNoTracking()
+                     join u in db.Users on entry.BotId equals u.Id
+                     where entry.GameId == gameId
+                     orderby entry.Id
+                     select new ReviewSpeechEvent(entry.CreatedAt, u.Nickname, entry.Round, entry.TurnId,
+                         entry.Attempt, entry.Stage, entry.Reason, entry.Action)).ToListAsync(ct)
+            : null;
+        return new(state.Settings.Discussion.ToString(), result.Side.ToString(), result.CorrectRows, board, hints, messages, names, speechLog);
     }
 
     public async Task<LabResult> ThinkAsync(Guid viewer, LabThinkRequest request, CancellationToken ct)

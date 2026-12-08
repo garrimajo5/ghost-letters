@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace GhostLetters.Infrastructure.Bots;
 
-public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter writer, ILogger<SummonedSession> logger)
+public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter writer, ILogger<SummonedSession> logger, SpeechFailureLog failures)
 {
     public sealed record Decision(GameCommand Command, string? Memory = null, bool FromModel = false);
     // This JSON is text for a language model. Keep Russian labels readable in its context window.
@@ -153,6 +153,7 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         if (!writer.Enabled)
         {
             Trace(view, bot, "speech", "disabled", "fallback");
+            await failures.RecordAsync(view.GameId, bot.Id, view.Round, Guid.NewGuid(), 1, "generation", "disabled", "fallback", ct);
             return (null, "fallback:disabled");
         }
         var team = request.Channel == ChatChannels.KillerTeam;
@@ -337,10 +338,26 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                     possibleAgreement = new { from = previousReading.Speaker, text = previousReading.Words } }));
         }
         var originalInstruction = messages[^1].Content;
+        var turn = Guid.NewGuid();
+        var attempt = 1;
+        var loggedFailure = false;
+        var stage = "generation";
+        async Task RecordAsync(string step, string code, string action)
+        {
+            if (view is null) return; // A lab preview is not an utterance in the replayed game.
+            await failures.RecordAsync(view.GameId, bot.Id, view.Round, turn, attempt, step, code, action, ct);
+            loggedFailure = true;
+        }
         var speakers = testimony.Select(t => t.Speaker).Distinct().ToArray();
         var ownTurn = speakers.Length == 0;
         var reply = await writer.ContinueAsync(messages, ct, speakers: speakers);
         string? reviewFailure = null;
+        string Reason(string verdict, string provider) => verdict switch
+        {
+            "review_unavailable" => reviewFailure ?? verdict,
+            "fallback" => provider == "reply" ? "invalid_reply" : provider,
+            _ => verdict
+        };
         var (line, result, appendReport) = await CheckAsync(reply);
         var verifiedFirst = result == "flat_delivery" ? line : null;
         string? lastFailure = null;
@@ -352,6 +369,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             var failure = temporary ? "transport" : result;
             if ((!temporary && !repairable) || failure == lastFailure || retry > 0 && (verifiedFirst is not null || result == "flat_delivery")) break;
             lastFailure = failure;
+            await RecordAsync(stage, Reason(result, reply.Outcome), "retry_generation");
+            attempt++;
             if (view is not null) Trace(view, bot, "speech_retry", reply.Outcome, result);
             if (temporary)
             {
@@ -401,6 +420,11 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             (line, result, appendReport) = await CheckAsync(reply);
         }
         // A stylistic retry must never displace an already verified move with a worse reading.
+        var reason = Reason(result, reply.Outcome);
+        if (result != "accepted")
+            await RecordAsync(stage, reason, result == "flat_delivery" || verifiedFirst is not null ? "use_verified" : "fallback");
+        else if (loggedFailure)
+            await RecordAsync(stage, "accepted", "recovered");
         if (result == "flat_delivery") result = "accepted";
         else if (result != "accepted" && verifiedFirst is not null)
         {
@@ -408,7 +432,6 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             result = "accepted";
             appendReport = report && !SpeechCues.Plain(line).Contains(draft, StringComparison.Ordinal);
         }
-        var reason = result == "review_unavailable" ? reviewFailure ?? result : result == "fallback" ? reply.Outcome : result;
         if (result != "accepted" && view is not null) Trace(view, bot, "speech_rejected", reply.Outcome, reason);
         if ((requireLinks || batch || focus.OwnMiss is not null || depictedParts.Length > 0) && result != "accepted")
         {
@@ -437,6 +460,8 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
 
         async Task<(string? Line, string Result, bool Append)> CheckAsync(SessionReply answer)
         {
+            stage = answer.Outcome == "reply" ? "validation" : "generation";
+            reviewFailure = null;
             var marked = SummonedSpeech.FromModel(answer.Text, id => cardFacts.EnumerateArray()
                 .Where(c => c.GetProperty("id").GetString() == id).Select(c => c.GetProperty("name").GetString()).FirstOrDefault());
             if (marked is not null && SummonedSpeech.NumberedRow().IsMatch(marked))
@@ -500,9 +525,13 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
                     new("user", Describe(new { table, readings = focus.Readings, references, cardFacts, statements, quote, silent, manner = bot.Dossier.Speech, draft = point, ownMiss = focus.OwnMiss, line }))
                 ];
                 var task = leadWithObservation ? SessionTask.ReviewClueOpening : SessionTask.Review;
+                stage = "review";
                 var reviewed = await writer.ContinueAsync(reviewMessages, ct, task);
                 if (reviewed.Outcome is "timeout" or "network_error" or "http_408" or "http_502" or "http_503" or "http_504" or "http_500")
+                {
+                    await RecordAsync(stage, reviewed.Outcome, "retry_review");
                     reviewed = await writer.ContinueAsync(reviewMessages, ct, task);
+                }
                 result = ReviewOutcome(reviewed);
                 reviewFailure = result == "review_unavailable" ? $"review_{(reviewed.Outcome == "reply" ? "invalid_verdict" : reviewed.Outcome)}" : null;
             }
