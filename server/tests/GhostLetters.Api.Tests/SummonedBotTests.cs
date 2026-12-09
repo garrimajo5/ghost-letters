@@ -225,13 +225,37 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
 
     private sealed class FixedSpeech(string line) : HttpMessageHandler
     {
+        public List<string> Prompts { get; } = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
             var review = body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review";
+            if (!review) Prompts.Add(body.GetProperty("messages").EnumerateArray().Last().Str("content"));
             var content = review ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new { text = line });
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content } } } }) };
         }
+    }
+
+    [Theory]
+    [InlineData("Очки ещё можно списать на совпадение. А на шлеме видите объектив? Я за камеру.", "accepted")]
+    [InlineData("Видите объектив на шлеме? Я за камеру.", "planner_links")]
+    public async Task SharedTargetCanBeSpokenOnceButBothCluesStillMatter(string words, string expected)
+    {
+        var model = new FixedSpeech(words);
+        await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
+            services.AddSingleton(sp => TestWriter(sp, model))));
+        await TestPlayer.LoginAsync(factory, "Участник");
+        using var scope = factory.Services.CreateScope();
+        var tags = CardTags.Empty.WithNames("""{"cam":["камера"],"helmet":["шлем"],"glasses":["очки"]}""");
+        const string draft = "Шлем указывает на камеру.\nОчки указывают на камеру.";
+        SummonedSpeech.Focus focus = new(draft, [new("helmet","шлем",2), new("glasses","очки",2), new("cam","камера",null)])
+            { Readings = [new("helmet","cam"), new("glasses","cam")] };
+        var session = scope.ServiceProvider.GetRequiredService<SummonedSession>();
+        var result = await session.PreviewAsync(SummonedBot.All.Single(b => b.Name == "Вельсар"), new { }, tags,
+            focus.Cards.Select(c => c.Id), draft, [], default, focus);
+        Assert.Equal(expected, result.Result.Outcome);
+        model.Prompts.Should().NotBeEmpty().And.OnlyContain(p => p.Contains("один ответ — камера") &&
+            !p.Contains("Для каждого назови письмо и его цель"));
     }
 
     [Theory]
