@@ -47,6 +47,8 @@ public static partial class SpeechCues
                 _ when word.Length > 4 && word.EndsWith("ок") => (word[..^2], "(?:ок(?:а|у|е|ом|и)?|к(?:а|у|е|ом|и))"),
                 _ when word.Length > 4 && word.EndsWith("ёк") => (word[..^2], "(?:[её]к|ьк(?:а|у|е|ом|и))"),
                 _ when word.EndsWith("ая") => (word[..^2], "(?:ая|ую|ой|ою)"),
+                _ when word.Length >= 4 && (word.EndsWith('ы') || word.EndsWith("ки") || word.EndsWith("ги") || word.EndsWith("чи")) =>
+                    (word[..^1], "(?:" + word[^1] + "|ов|ей|ам|ами|ах)"),
                 _ when word.EndsWith('а') => (word[..^1], "(?:а|у|е|ы|и|ой|ою)"),
                 _ when word.EndsWith('я') => (word[..^1], "(?:я|ю|е|и|ей)"),
                 _ when word.EndsWith('ь') => (word[..^1], "(?:ь|и|ью|я|ю|ем|е)"),
@@ -60,6 +62,18 @@ public static partial class SpeechCues
 
     public static bool NamesCard(string line, string name) => name.Length > 0 && Regex.IsMatch(line,
         @"(?<![\p{L}\d])(?:" + NamePattern(name) + @")(?![\p{L}\d])", RegexOptions.IgnoreCase);
+
+    // A card's public name takes precedence over another card's nickname. Ties still
+    // need an explicit pointer. Use the same names for validation and for playback.
+    internal static IEnumerable<(string Id, string Name)> SpokenNames(IEnumerable<(string Id, string Name, bool Primary)> names)
+    {
+        foreach (var group in names.Where(n => n.Name.Length > 0).GroupBy(n => n.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var candidates = group.Any(n => n.Primary) ? group.Where(n => n.Primary) : group;
+            var distinct = candidates.DistinctBy(n => n.Id).Take(2).ToArray();
+            if (distinct.Length == 1) yield return (distinct[0].Id, distinct[0].Name);
+        }
+    }
 
     internal static bool EndsWithCard(string line, string name) => name.Length > 0 && Regex.IsMatch(line,
         @"(?<![\p{L}\d])(?:" + NamePattern(name) + @")[»""]?\s*$", RegexOptions.IgnoreCase);
@@ -98,10 +112,8 @@ public static partial class SpeechCues
 
     public static string Plain(string text) => Code().Replace(text, "");
 
-    internal static bool MatchesHints(string text, IReadOnlyList<HintGroupView> hints, IReadOnlySet<string> allowed) =>
-        Code().Matches(text).Where(m => m.Groups[3].Success).All(m =>
-            hints.FirstOrDefault(h => h.Round == int.Parse(m.Groups[3].Value))?.Cards.ElementAtOrDefault(int.Parse(m.Groups[4].Value) - 1)
-                is { } id && allowed.Contains(id));
+    internal static bool MatchesCardPointers(string text, IReadOnlySet<string> allowed) =>
+        Code().Matches(text).All(m => m.Groups[1].Value.Equals("игрок", StringComparison.OrdinalIgnoreCase) || allowed.Contains(m.Value));
 
     public static (string Text, List<SpeechCue> Cues) Read(string source, GameState state, CardTags tags,
         IReadOnlyDictionary<Guid, string> players, IReadOnlyList<string> attached, IReadOnlyList<string> notes)
@@ -148,10 +160,10 @@ public static partial class SpeechCues
         if (claimed >= 0) Find("вот эт[уоа]", attached[claimed]);
         foreach (var (id, name) in players.Where(p => p.Value.Length > 0))
             Find(Regex.Escape(name), id.ToString(), true);
-        foreach (var group in visible.SelectMany(id => tags.NamesOf(id).Select(name => (id, name)))
-                     .Where(x => x.name.Length >= 3).GroupBy(x => NamePattern(x.name), StringComparer.OrdinalIgnoreCase)
-                     .Where(g => g.Select(x => x.id).Distinct().Count() == 1).OrderByDescending(g => g.Max(x => x.name.Length)))
-            Find(group.Key, group.First().id);
+        var spokenNames = SpokenNames(visible.SelectMany(id => tags.NamesOf(id).Select((name, i) => (id, name, i == 0))));
+        foreach (var group in spokenNames.Where(n => n.Name.Length >= 3).GroupBy(n => NamePattern(n.Name), StringComparer.OrdinalIgnoreCase)
+                     .Where(g => g.Select(n => n.Id).Distinct().Count() == 1).OrderByDescending(g => g.Max(n => n.Name.Length)))
+            Find(group.Key, group.First().Id);
         return (text, cues.Where(c => c.Offset < words.Length).OrderBy(c => c.Offset).ToList());
     }
 }

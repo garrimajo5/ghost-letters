@@ -10,8 +10,21 @@ public sealed class SpeechProsodyTests
     [Theory]
     [InlineData("Клубком можно связать шарф.", "клубок")]
     [InlineData("Эта карта с морским коньком.", "морской конёк")]
+    [InlineData("За часами здесь стоит время.", "часы")]
+    [InlineData("В письме не хватает очков.", "очки")]
     public void NamedCardsSurviveInflectionDuringDialogueReview(string line, string name) =>
         Assert.True(SpeechCues.NamesCard(line, name));
+
+    [Fact]
+    public void CameraOnFieldAndHelmetNicknameDoNotCompeteForTheSameGesture()
+    {
+        var state = new GameState {
+            Board = [new() { Category = Category.Place, Cards = ["caliper","camera"] }],
+            Hints = [new() { Round = 2, Cards = ["helmet","glasses"] }] };
+        var tags = CardTags.Empty.WithNames("""{"camera":["камера"],"helmet":["шлем","камера"],"glasses":["очки"]}""");
+        var (_, cues) = SpeechCues.Read("За очками я вижу камеру.", state, tags, new Dictionary<Guid,string>(), [], []);
+        Assert.Equal(new[] { "glasses", "camera" }, cues.Select(c => c.Target));
+    }
 
     [Fact]
     public void IvrasInflectedRowAndRoundResolveToDifferentCardsBeforeSynthesis()

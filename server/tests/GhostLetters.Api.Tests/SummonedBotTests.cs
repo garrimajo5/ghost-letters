@@ -223,6 +223,37 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         model.HeardAgreement.Should().Be(supportsPair);
     }
 
+    private sealed class FixedSpeech(string line) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            var review = body.GetProperty("response_format").GetProperty("json_schema").Str("name") == "dialogue_review";
+            var content = review ? """{"verdict":"ok"}""" : JsonSerializer.Serialize(new { text = line });
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { choices = new[] { new { message = new { content } } } }) };
+        }
+    }
+
+    [Theory]
+    [InlineData("Камеру я бы всё-таки проверила.", "камера", true)]
+    [InlineData("Камеру я бы всё-таки проверила.", "шлем", false)]
+    [InlineData("За очками здесь стоит больше, чем кажется.", "очки", true)]
+    [InlineData("Место 4 мне нравится больше камеры.", "камера", false)]
+    [InlineData("Вот это{место 2} я бы проверила.", "камера", false)]
+    public async Task ShortTurnAcceptsTheNamedCardBehindThePlannedPosition(string words, string card, bool accepted)
+    {
+        await using var factory = new DbApiFactory(postgres, b => b.ConfigureServices(services =>
+            services.AddSingleton(sp => TestWriter(sp, new FixedSpeech(words)))));
+        await TestPlayer.LoginAsync(factory, "Участник");
+        using var scope = factory.Services.CreateScope();
+        var tags = CardTags.Empty.WithNames("""{"камера":["камера"],"шлем":["шлем","камера"],"очки":["очки"]}""");
+        const string draft = "Я бы проверила место 2.";
+        SummonedSpeech.Focus focus = new(draft, [new(card,"место 2",null)]);
+        var session = scope.ServiceProvider.GetRequiredService<SummonedSession>();
+        var result = await session.PreviewAsync(SummonedBot.All[0], new { }, tags, ["камера","шлем","очки"], draft, [], default, focus);
+        Assert.Equal(accepted ? "accepted" : "card_refs_mismatch", result.Result.Outcome);
+    }
+
     private sealed class PartialReading(bool correctOnRetry, bool omitDetail, bool missed = false, bool tooLong = false,
         string? firstFailure = null) : HttpMessageHandler
     {
@@ -235,11 +266,12 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
             const string complete = "Запись связывает диктофон с кассетой. У колёсного блокиратора пара — домкрат.";
             var text = omitDetail ? complete : "Колёсный блокиратор ведёт к домкрату.";
             if (!reviewing) Attempts++;
+            if (!reviewing && firstFailure == "progress" && Attempts == 1) text = "Начну с самого заметного.";
             if (reviewing && ++Reviews == 1 && firstFailure == "review_timeout")
                 return new(HttpStatusCode.GatewayTimeout);
             if (!reviewing && Attempts == 1 && firstFailure is "unavailable" or "unauthorized")
                 return new(firstFailure == "unavailable" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Unauthorized);
-            if (!reviewing && Attempts == (firstFailure == "attribution" ? 3 : 2) && correctOnRetry)
+            if (!reviewing && Attempts == (firstFailure is "attribution" or "progress" ? 3 : 2) && correctOnRetry)
             {
                 text = complete;
                 if (missed) text += " Мой диктофон исчез, и теперь я меньше верю в кассету.";
@@ -265,6 +297,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
     [InlineData(false, true)]
     [InlineData(true, false, true)]
     [InlineData(true, false, false, "attribution")]
+    [InlineData(true, false, false, "progress")]
     [InlineData(true, false, false, "unavailable")]
     [InlineData(true, false, false, "review_timeout")]
     [InlineData(false, false, false, "unauthorized")]
@@ -289,7 +322,7 @@ public sealed class SummonedBotTests(PostgresFixture postgres)
         result.Result.Outcome.Should().Be(correctOnRetry ? "accepted" : "planner_links");
         result.Words.Should().ContainEquivalentOf("диктофон").And.Contain("домкрат");
         if (omitDetail) result.Words.Should().Contain("катушк");
-        model.Attempts.Should().Be(firstFailure switch { "attribution" => 3, "unauthorized" => 1, _ => 2 });
+        model.Attempts.Should().Be(firstFailure switch { "attribution" or "progress" => 3, "unauthorized" => 1, _ => 2 });
         if (firstFailure == "review_timeout") model.Reviews.Should().Be(2);
     }
 
