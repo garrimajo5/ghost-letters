@@ -32,6 +32,27 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void HelmetCameraAndGlassesKeepTheSecurityCameraAheadOfMeasuringTools()
+    {
+        const string helmet = "orig_0475", glasses = "orig_0028", camera = "orig_0660";
+        LabRow[] board = [
+            new("Motive", ["orig_0652","orig_0273","orig_0357","zhizha_0051","orig_0114"]),
+            new("Place", ["zhizha_0190",camera,"zhizha_0064","orig_0479","zhizha_0164"]),
+            new("Method", ["orig_0502","orig_0233","zhizha_0120","zhizha_0188","orig_0737"]),
+            new("Secret", ["zhizha_0161","orig_0599","orig_0221","zhizha_0006","orig_0461"])];
+        LabHint[] hints = [new(0,["orig_0480"]), new(1,["orig_0653","orig_0492"]), new(2,[helmet,glasses]),
+            new(3,["orig_0219","orig_0265"]), new(4,["zhizha_0111"])];
+        var catalog = Catalog();
+        var reading = catalog.AtBoard(board.Select(r => new BoardRowView(Enum.Parse<Category>(r.Category), r.Cards)).ToList());
+        var candidates = board.SelectMany(r => r.Cards).ToArray();
+        foreach (var letter in new[] { helmet, glasses })
+            Assert.Equal(camera, candidates.MaxBy(c => reading.Similarity(letter, c)));
+        Assert.Contains("экшн-камера", reading.Explain(helmet, camera));
+        var final = BotLabService.Think(new(board, hints, Bots: ["Ивра","Савватий","Миркалла","Бис","Вельсар"]), catalog);
+        Assert.All(final.Bots, b => Assert.Equal(camera, b.Rows[1].Cards[b.Rows[1].Vote].Card));
+    }
+
+    [Fact]
     public void KnittingAndNeckwearKeepTheScarfDespiteAStripedTentReport()
     {
         LabRow[] board = [
