@@ -176,11 +176,13 @@ public static partial class SummonedSpeech
     private static string[] OpeningWords(string text) =>
         Words().Matches(text.ToLowerInvariant()).Take(3).Select(m => m.Value).ToArray();
 
-    public static bool EchoesTable(string line, IEnumerable<string> heard)
+    public static bool EchoesTable(string line, IEnumerable<string> heard) => EchoedPhrase(line, heard) != null;
+
+    internal static string? EchoedPhrase(string line, IEnumerable<string> heard)
     {
         static string[] Tokens(string text) => Words().Matches(text.ToLowerInvariant()).Select(m => m.Value).ToArray();
         var spoken = Tokens(line);
-        if (spoken.Length < 6) return false;
+        if (spoken.Length < 6) return null;
         // A speaker can independently repeat two card names. A whole clause copied
         // from the table remains a quotation even after adding a lead-in or punctuation.
         var length = Math.Min(8, spoken.Length);
@@ -190,9 +192,9 @@ public static partial class SummonedSpeech
         {
             var words = Tokens(statement);
             for (var i = 0; i + length <= words.Length; i++)
-                if (phrases.Contains(string.Join(" ", words, i, length))) return true;
+                if (phrases.TryGetValue(string.Join(" ", words, i, length), out var phrase)) return phrase;
         }
-        return false;
+        return null;
     }
 
     public static bool CopiesClueOpening(string line, string point, IReadOnlyList<string> ownHistory)
