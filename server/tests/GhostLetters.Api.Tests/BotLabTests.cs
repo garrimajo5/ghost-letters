@@ -31,15 +31,17 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
             .WithReviewedWeights(File.ReadAllText(Path.Combine(cards, "weights.json")));
     }
 
+    private static readonly BoardRowView[] SmokerBoard = [
+            new(Category.Motive, ["orig_0492", "orig_0402", "zhizha_0021", "orig_0188", "orig_0541"]),
+            new(Category.Place, ["orig_0277", "orig_0175", "orig_0350", "zhizha_0130", "orig_0024"]),
+            new(Category.Method, ["zhizha_0041", "zhizha_0002", "orig_0447", "zhizha_0083", "orig_0099"]),
+            new(Category.Secret, ["orig_0352", "orig_0512", "zhizha_0060", "zhizha_0051", "zhizha_0045"])];
+
     [Fact]
     public void BeekeepersSmokerPointsToHoneycombBeforeTheWheelbarrowHandle()
     {
         const string smoker = "zhizha_0145", comb = "zhizha_0002", barrow = "zhizha_0051";
-        BoardRowView[] board = [
-            new(Category.Motive, ["orig_0492", "orig_0402", "zhizha_0021", "orig_0188", "orig_0541"]),
-            new(Category.Place, ["orig_0277", "orig_0175", "orig_0350", "zhizha_0130", "orig_0024"]),
-            new(Category.Method, ["zhizha_0041", comb, "orig_0447", "zhizha_0083", "orig_0099"]),
-            new(Category.Secret, ["orig_0352", "orig_0512", "zhizha_0060", barrow, "zhizha_0045"])];
+        var board = SmokerBoard;
         var catalog = Catalog();
         foreach (var bot in SummonedBot.All)
         {
@@ -48,6 +50,38 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
             board.SelectMany(r => r.Cards).MaxBy(c => reading.Similarity(smoker, c)).Should().Be(comb, bot.Name);
             reading.Explain(smoker, comb).Should().MatchRegex("пч[её]л|м[её]д");
         }
+    }
+
+    [Fact]
+    public void MirkallaCanTestAnotherLeadAfterTheAnchorInsteadOfRepeatingTheBottle()
+    {
+        var catalog = Catalog();
+        var bot = SummonedBot.All.Single(b => b.Name == "Миркалла");
+        var players = SummonedBot.All.Where(b => b.Id != bot.Id).Take(5).Append(bot).Select((b, i) =>
+            new PlayerInfoView(b.Id, i, i == 0, null, false, 5)).ToArray();
+        // The last draw was appended automatically after the fourth letter was sent.
+        string[] hand = ["orig_0516", "orig_0598", "zhizha_0057", "orig_0678", "orig_0601"];
+        var view = new PlayerView(Guid.NewGuid(), 1, Phase.Mailbox, 4, 4, DiscussionMode.FreeChat, SmokerBoard,
+            [new(0, []), new(1, []), new(2, []), new(3, ["zhizha_0145"])], 0, players,
+            new(bot.Id, Role.Detective, hand, [new(1, "orig_0264", false), new(2, "orig_0349", false), new(3, "zhizha_0145", true)]),
+            null, 0, null, null, null, null, [], [nameof(SendLetter)], null);
+        string[][] reports = [
+            ["orig_0715", "orig_0250", "orig_0134", "orig_0708"],
+            ["orig_0373", "orig_0416", "orig_0101", "orig_0202"],
+            ["zhizha_0104", "orig_0270", "orig_0500", "orig_0451"]];
+        var mind = BotMind.Neutral with {
+            Personality = bot.Traits,
+            Claims = reports.SelectMany((round, r) => round.Select((id, i) => new ClaimedLetter(players[i + 1].Id, id, r + 1))).ToList()
+        };
+        var reading = catalog.AtTable(view, bot.Traits);
+        foreach (var letter in hand)
+            output.WriteLine($"{catalog.NameOf(letter)}: " + string.Join(", ", SmokerBoard.SelectMany(r => r.Cards)
+                .OrderByDescending(c => reading.Similarity(letter, c)).Take(3).Select(c => $"{catalog.NameOf(c)} {reading.Similarity(letter, c):F3}")));
+        var proposed = (SendLetter)BotPlayer.Decide(view, new Random(42), catalog, mind)!;
+        var options = SummonedSession.Options(view, proposed, catalog, bot.Traits, mind).Cast<SendLetter>().ToList();
+        output.WriteLine("Варианты: " + string.Join(", ", options.Select(o => catalog.NameOf(o.CardIds.Single()))));
+        proposed.CardIds.Should().NotContain("orig_0601");
+        options.Should().NotBeEmpty().And.OnlyContain(l => !l.CardIds.Contains("orig_0601"));
     }
 
     [Fact]

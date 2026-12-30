@@ -74,12 +74,65 @@ public sealed class BotWinrateTests
     }
 
     [Fact]
+    public void FreshCheckBeatsAnAlreadyMissedTargetEvenWhenTheLetterIsDifferent()
+    {
+        var tags = CardTags.Parse("""
+            {"ring":["jewelry"],"wallet":["money"],"boat":["water"],"sword":["weapon"],"cat":["animal"],"rose":["plant"],
+             "crown":["jewelry"],"tiara":["jewelry"],"dagger":["weapon"]}
+            """);
+        var view = View(Role.Detective, [nameof(SendLetter)], ["tiara", "dagger"]) with { Round = 2 };
+        var own = view with { Me = view.Me! with { Letters = [new(1, "crown", false)] } };
+        var report = Mind() with { Claims = [new(Ann, "crown", 1)] };
+        foreach (var (v, mind) in new[] { (own, Mind()), (view, report) })
+        {
+            var proposed = (SendLetter)BotPlayer.Decide(v, new Random(1), tags, mind)!;
+            proposed.CardIds.Should().Equal("dagger");
+            SummonedSession.Options(v, proposed, tags, mind.Personality, mind).Cast<SendLetter>()
+                .Should().OnlyContain(l => l.CardIds.Single() == "dagger");
+        }
+        var forced = own with { Me = own.Me! with { Hand = ["tiara", "unrelated"] } };
+        ((SendLetter)BotPlayer.Decide(forced, new Random(1), tags, Mind())!).CardIds.Should().Equal("tiara");
+    }
+
+    [Fact]
+    public void ASharedThemeSplitsAnOpenRowAndASeparateLetterCanThenConfirmOneCandidate()
+    {
+        var tags = CardTags.Parse("""
+            {"oak":["tree","acorn"],"pine":["tree","cone"],"ring":["jewelry"],"coin":["money"],"ship":["sea"],
+             "forest":["tree"],"crown":["jewelry"],"nut":["acorn"]}
+            """);
+        var view = View(Role.Detective, [nameof(SendLetter)], ["forest", "crown"]) with {
+            Board = [new(Category.Motive, ["oak", "pine", "ring", "coin", "ship"])]
+        };
+        string Pick(PlayerView v) => ((SendLetter)BotPlayer.Decide(v, new Random(1), tags, Mind())!).CardIds.Single();
+        Pick(view).Should().Be("forest");
+        var next = view with { Round = 2, Me = view.Me! with { Hand = ["nut", "crown"] } };
+        Pick(next with { Hints = [new(1, ["forest"])] }).Should().Be("nut");
+        Pick(next with { Me = next.Me! with { Letters = [new(1, "forest", false)] } }).Should().Be("crown");
+    }
+
+    [Fact]
+    public void TwoLettersShouldAskDifferentQuestions()
+    {
+        var tags = CardTags.Parse("""
+            {"ring":["jewelry"],"wallet":["money"],"boat":["water"],"sword":["weapon"],"cat":["animal"],"rose":["plant"],
+             "crown":["jewelry"],"tiara":["jewelry"],"dagger":["weapon"]}
+            """);
+        var view = View(Role.Detective, [nameof(SendLetter)], ["tiara", "crown", "dagger"]);
+        view = view with { Players = view.Players.Take(2).ToArray() };
+        var proposed = (SendLetter)BotPlayer.Decide(view, new Random(1), tags, Mind())!;
+        proposed.CardIds.Should().HaveCount(2).And.Contain("dagger");
+        SummonedSession.Options(view, proposed, tags).Cast<SendLetter>()
+            .Should().OnlyContain(l => l.CardIds.Contains("dagger"));
+    }
+
+    [Fact]
     public void Detectives_SplitCloseProbesBetweenSeats()
     {
         // Корона и кинжал — равноценные проверки; игроки на соседних местах берут разные.
         PlayerView ForSeat(Guid id, int seat)
         {
-            var v = View(Role.Detective, [nameof(SendLetter)], ["crown", "dagger"]);
+            var v = View(Role.Detective, [nameof(SendLetter)], seat == 1 ? ["crown", "dagger"] : ["dagger", "crown"]);
             return v with
             {
                 Players = v.Players.Select(p => p.Id == id ? p with { Seat = 1 } : p.Id == Me ? p with { Seat = seat } : p).ToList(),
