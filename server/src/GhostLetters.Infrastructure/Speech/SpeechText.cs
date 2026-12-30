@@ -57,15 +57,21 @@ public static partial class SpeechText
 
         var spoken = CardRef().Replace(source, m =>
         {
+            string Describe(string label, string? cardId, string fallback)
+            {
+                if (cardId is null || tags.NameOf(cardId) is not { } name) return fallback;
+                namesUsed?.Add(name);
+                return SpeechCues.FollowingName(source, m, tags.NamesOf(cardId)) is not null
+                    ? label : $"{label} — {name}{Named}";
+            }
+
             if (m.Groups[2].Success)
             {
                 var round = int.Parse(m.Groups[2].Value);
                 var index = int.Parse(m.Groups[3].Value) - 1;
                 var hint = hints.FirstOrDefault(h => h.Round == round);
-                var name = hint is not null && index >= 0 && index < hint.Cards.Count ? tags.NameOf(hint.Cards[index]) : null;
                 var which = HintLabel(m.Groups["hint"].Value.ToLowerInvariant(), round);
-                if (name is not null) namesUsed?.Add(name);
-                return name is null ? which : $"{which} — {name}{Named}";
+                return Describe(which, hint?.Cards.ElementAtOrDefault(index), which);
             }
 
             if (m.Groups[4].Success)
@@ -73,22 +79,11 @@ public static partial class SpeechText
                 var word = m.Groups[4].Value;
                 var column = int.Parse(m.Groups[5].Value) - 1;
                 var row = board.FirstOrDefault(r => MatchesRow(r.Category, word));
-                var name = row is not null && column >= 0 && column < row.Cards.Count ? tags.NameOf(row.Cards[column]) : null;
-                if (name is not null) namesUsed?.Add(name);
-                return name is null ? m.Value : $"{word} — {name}{Named}";
+                return Describe(word, row?.Cards.ElementAtOrDefault(column), m.Value);
             }
 
-            if (m.Groups[6].Success)
-            {
-                var first = hints.FirstOrDefault(h => h.Round == 0)?.Cards.FirstOrDefault();
-                var name = first is null ? null : tags.NameOf(first);
-                if (name is not null) namesUsed?.Add(name);
-                return name is null ? m.Value : $"{m.Value} — {name}{Named}";
-            }
-
-            var own = claimed is null ? null : tags.NameOf(claimed);
-            if (own is not null) namesUsed?.Add(own);
-            return own is null ? m.Value : $"{m.Value} — {own}{Named}";
+            var card = m.Groups[6].Success ? hints.FirstOrDefault(h => h.Round == 0)?.Cards.FirstOrDefault() : claimed;
+            return Describe(m.Value, card, m.Value);
         });
 
         spoken = UnnumberedHint().Replace(spoken, m => HintLabel(m.Groups["hint"].Value.ToLowerInvariant(), int.Parse(m.Groups[1].Value)));
