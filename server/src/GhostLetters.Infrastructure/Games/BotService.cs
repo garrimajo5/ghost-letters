@@ -648,7 +648,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         try
         {
             var decision = SummonedBot.Find(botId) is { } summoned && writer.Enabled && (await LobbyMediaAsync(state.Id, ct)).AiSpeech
-                ? await sessions.ChooseAsync(summoned, view, tags, command, ct)
+                ? await sessions.ChooseAsync(summoned, view, tags, command, ct, mind)
                 : new SummonedSession.Decision(command);
             await games.ExecuteAsync(state.Id, botId, Request(decision.Command, state.Version), ct, decision.Memory);
             if (decision.FromModel)

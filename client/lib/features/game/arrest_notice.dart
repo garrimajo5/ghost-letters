@@ -91,7 +91,10 @@ class _ArrestNoticeState extends State<ArrestNotice> with SingleTickerProviderSt
                       ),
                       child: Row(children: [
                         Stack(clipBehavior: Clip.none, children: [
-                          Avatar(nickname: name, color: player?.avatarColor ?? '#3D6A99', photoId: player?.avatarId, size: 66, ring: AppColors.redSoft),
+                          Material(
+                            type: MaterialType.transparency,
+                            child: Avatar(nickname: name, color: player?.avatarColor ?? '#3D6A99', photoId: player?.avatarId, size: 66, ring: AppColors.redSoft),
+                          ),
                           Positioned.fill(child: ClipOval(child: Transform.translate(
                             offset: Offset(0, -66 * (1 - bars)),
                             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [

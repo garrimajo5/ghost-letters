@@ -21,9 +21,9 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
     private async Task<SummonedProfile> ProfileAsync(SummonedBot bot, CancellationToken ct) =>
         bot.Profile(await db.SummonedPersonas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bot.Id, ct));
 
-    public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct)
+    public async Task<Decision> ChooseAsync(SummonedBot bot, PlayerView view, CardTags tags, GameCommand proposed, CancellationToken ct, BotMind? mind = null)
     {
-        var choices = Options(view, proposed, tags, bot.Traits);
+        var choices = Options(view, proposed, tags, bot.Traits, mind);
         proposed = choices[0];
         var finalBallot = proposed is CastVote { Suspect: not null };
         if (choices.Count < 2 && !finalBallot) return new(proposed);
@@ -33,6 +33,10 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
             return new(proposed);
         }
         var (messages, _) = await ContextAsync(bot, view, tags, privateTurn: true, [], ct);
+        if (proposed is SendLetter && view.Me?.Role is Role.Detective or Role.Witness)
+            messages.Add(new("user", "Выбери полезную проверку. Учти свои прошлые письма и публичные проверки других игроков. " +
+                "Если письмо откроют, какую версию это подтвердит? Если оно исчезнет, какие карты станут менее вероятны? " +
+                "Не повторяй проверку без нового основания. При равной пользе бери вариант 0 — он учитывает твоё место за столом."));
         if (finalBallot)
             messages.Add(new("user", "Ты уже взвесил проверки, подозрения и интересы роли и выбрал, за кого проголосовать. Зафиксируй причину выбора в memory для следующей партии. Единственный ход — твой бюллетень, choice=0."));
         messages.Add(new("user", "Выбери ход ради победы своей роли. У смысловых связей карт приоритет над цветом и формой. " +
@@ -66,8 +70,14 @@ public sealed class SummonedSession(GhostLettersDbContext db, SpeechWriter write
         return new(proposed);
     }
 
-    public static IReadOnlyList<GameCommand> Options(PlayerView view, GameCommand proposed, CardTags? tags = null, BotPersonality? personality = null)
+    public static IReadOnlyList<GameCommand> Options(PlayerView view, GameCommand proposed, CardTags? tags = null, BotPersonality? personality = null, BotMind? mind = null)
     {
+        if (proposed is SendLetter send && tags is not null && BotTuning.Current.Probe && !BotTuning.Current.LetterModel &&
+            view.Me?.Role is Role.Detective or Role.Witness)
+        {
+            var checks = BotPlayer.ProbeOptions(view, tags, mind ?? BotMind.Neutral with { Personality = personality ?? BotPersonality.Default }, send.CardIds.Count);
+            if (checks.Count > 0) return checks;
+        }
         var choices = Choices(view, proposed).Prepend(proposed)
             .DistinctBy(c => JsonSerializer.Serialize(c, c.GetType(), GameJson.Options)).ToList();
         if (proposed is RevealHints plan && choices.Count > 1 && tags is not null && view.Truth is { } truth)

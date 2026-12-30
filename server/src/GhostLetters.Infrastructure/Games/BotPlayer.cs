@@ -1088,6 +1088,11 @@ public static partial class BotPlayer
                 return me.Hand.OrderByDescending(h => ReadingBefore(view.Round).Top(h) >= RevealFallback)
                     .ThenByDescending(h => model.InfoGain(h) + P.Variability * .05 * rng.NextDouble() + Noise()).Take(count).ToList();
             }
+            else if (!Classic && BotTuning.Current.Probe && !ExpertAims() && me.Role.IsDetectiveTeam() &&
+                     Probes(count).FirstOrDefault() is { } plan)
+            {
+                return plan.CardIds;
+            }
             else if (!Classic && BotTuning.Current.Probe && !ExpertAims() && Probe() is { } probe)
             {
                 return [probe, .. me.Hand.Where(h => h != probe).OrderByDescending(h => ProbeValue(h) + Noise()).Take(count - 1)];
