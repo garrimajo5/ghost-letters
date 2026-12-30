@@ -67,6 +67,34 @@ Future<void> tapCta(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('арест и доарест показываются по очереди, без повторов на переподключении', (tester) async {
+    final app = await openGame(tester, phaseSnapshot('Voting', const []));
+    final first = phaseSnapshot('Voting', const [], finale: {
+      'arrested': ['u3'],
+      'outcomes': [{'stage': 1, 'kind': 'Killer', 'row': -1, 'suspect': 'u3', 'revealedRole': 'Accomplice'}],
+    });
+    final next = phaseSnapshot('Finished', const [], finale: {
+      'arrested': ['u3', 'u2'], 'currentStage': null, 'result': result,
+    });
+    final card = find.byKey(const Key('arrest-notice'));
+    app.realtime.viewsCtl.add((view: first.view, deadline: null));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.descendant(of: card, matching: find.text('Марпл')), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text('Сообщник')), findsOneWidget);
+    app.realtime.snapshotsCtl.add(next);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2400));
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.descendant(of: card, matching: find.text('Ватсон')), findsOneWidget);
+    expect(find.text('ВЫ ПОД АРЕСТОМ'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    app.realtime.snapshotsCtl.add(next);
+    await tester.pump();
+    expect(card, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final stage in [('AwardNomination', 'Nominate'), ('AwardVoting', 'AwardVote')]) {
     testWidgets('нижняя кнопка пропуска наград: ${stage.$1}', (tester) async {
       final app = await openGame(tester, phaseSnapshot(stage.$1, [stage.$2], finale: {'currentStage': null, 'result': result}));

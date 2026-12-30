@@ -22,6 +22,7 @@ import '../../widgets/common.dart';
 import '../../widgets/connection_banner.dart';
 import '../lobby/settings_sheet.dart';
 import 'action_panel.dart';
+import 'arrest_notice.dart';
 import 'chat_card_text.dart';
 import 'game_sheets.dart';
 import 'game_state.dart';
@@ -739,6 +740,13 @@ class GameScreenState extends ConsumerState<GameScreen> {
       );
     }
 
+    return Stack(fit: StackFit.expand, children: [
+      _buildTable(context, snap),
+      ArrestNotice(key: ValueKey(snap.view.gameId), snapshot: snap),
+    ]);
+  }
+
+  Widget _buildTable(BuildContext context, GameSnapshot snap) {
     final v = snap.view;
     if (zoomed) return _ZoomedTable(screen: this);
     // Новый стол: основной или сеанс по выбору в меню.

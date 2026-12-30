@@ -32,6 +32,25 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     [Fact]
+    public void BeekeepersSmokerPointsToHoneycombBeforeTheWheelbarrowHandle()
+    {
+        const string smoker = "zhizha_0145", comb = "zhizha_0002", barrow = "zhizha_0051";
+        BoardRowView[] board = [
+            new(Category.Motive, ["orig_0492", "orig_0402", "zhizha_0021", "orig_0188", "orig_0541"]),
+            new(Category.Place, ["orig_0277", "orig_0175", "orig_0350", "zhizha_0130", "orig_0024"]),
+            new(Category.Method, ["zhizha_0041", comb, "orig_0447", "zhizha_0083", "orig_0099"]),
+            new(Category.Secret, ["orig_0352", "orig_0512", "zhizha_0060", barrow, "zhizha_0045"])];
+        var catalog = Catalog();
+        foreach (var bot in SummonedBot.All)
+        {
+            var reading = catalog.AtBoard(board, bot.Traits);
+            output.WriteLine($"{bot.Name}: соты {reading.Similarity(smoker, comb):F3}, тачка {reading.Similarity(smoker, barrow):F3}, {reading.Explain(smoker, comb)}");
+            board.SelectMany(r => r.Cards).MaxBy(c => reading.Similarity(smoker, c)).Should().Be(comb, bot.Name);
+            reading.Explain(smoker, comb).Should().MatchRegex("пч[её]л|м[её]д");
+        }
+    }
+
+    [Fact]
     public void HelmetCameraAndGlassesKeepTheSecurityCameraAheadOfMeasuringTools()
     {
         const string helmet = "orig_0475", glasses = "orig_0028", camera = "orig_0660";
