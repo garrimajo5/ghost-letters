@@ -78,6 +78,20 @@ public static partial class SpeechCues
     internal static bool EndsWithCard(string line, string name) => name.Length > 0 && Regex.IsMatch(line,
         @"(?<![\p{L}\d])(?:" + NamePattern(name) + @")[»""]?\s*$", RegexOptions.IgnoreCase);
 
+    // «Мотив 1 — бутылка с письмом» — одно упоминание и для озвучки, и для показа карты.
+    internal static (int Start, int End)? FollowingName(string text, Match reference, IReadOnlyList<string> names)
+    {
+        var after = reference.Index + reference.Length;
+        var tail = text[after..];
+        foreach (var name in names.OrderByDescending(n => n.Length))
+        {
+            var match = Regex.Match(tail, @"^[ \t]*(?:[—–:,-][ \t]*)?(?:[(«""“„][ \t]*)?(?<name>" +
+                NamePattern(name) + @")(?![\p{L}\d])", RegexOptions.IgnoreCase);
+            if (match.Success) return (after + match.Groups["name"].Index, after + match.Length);
+        }
+        return null;
+    }
+
     // The full planner report can stay in the chat foldout. Only gestures made in the
     // spoken line become public claims that other players can see and reason about.
     public static SendChatRequest SpokenAttachments(SendChatRequest request, IReadOnlyList<SpeechCue> cues)
@@ -145,6 +159,8 @@ public static partial class SpeechCues
             foreach (Match match in Regex.Matches(words, @"(?<![\p{L}\d])(?:" + pattern + @")(?![\p{L}\d])", RegexOptions.IgnoreCase))
                 if (!cues.Any(c => c.Offset == match.Index)) cues.Add(new(match.Index, target, player));
         }
+        var claimed = Enumerable.Range(0, Math.Min(attached.Count, notes.Count)).FirstOrDefault(i => notes[i].StartsWith("кидал"), -1);
+        var named = new List<(string Target, int Start, int End)>();
         foreach (Match m in SpeechText.CardRef().Matches(words))
         {
             string? target = null;
@@ -154,16 +170,21 @@ public static partial class SpeechCues
                 target = state.Board.FirstOrDefault(r => SpeechText.MatchesRow(r.Category, m.Groups[4].Value))?.Cards.ElementAtOrDefault(int.Parse(m.Groups[5].Value) - 1);
             else if (m.Groups[6].Success)
                 target = state.Hints.FirstOrDefault(h => h.Round == 0)?.Cards.FirstOrDefault();
-            if (target is not null && !cues.Any(c => c.Offset == m.Index)) cues.Add(new(m.Index, target));
+            else if (claimed >= 0)
+                target = attached[claimed];
+            if (target is null) continue;
+            if (!cues.Any(c => c.Offset == m.Index)) cues.Add(new(m.Index, target));
+            if (FollowingName(words, m, tags.NamesOf(target)) is { } span)
+                named.Add((target, span.Start, span.End));
         }
-        var claimed = Enumerable.Range(0, Math.Min(attached.Count, notes.Count)).FirstOrDefault(i => notes[i].StartsWith("кидал"), -1);
-        if (claimed >= 0) Find("вот эт[уоа]", attached[claimed]);
+        if (claimed >= 0) Find("вот эта", attached[claimed]);
         foreach (var (id, name) in players.Where(p => p.Value.Length > 0))
             Find(Regex.Escape(name), id.ToString(), true);
         var spokenNames = SpokenNames(visible.SelectMany(id => tags.NamesOf(id).Select((name, i) => (id, name, i == 0))));
         foreach (var group in spokenNames.Where(n => n.Name.Length >= 3).GroupBy(n => NamePattern(n.Name), StringComparer.OrdinalIgnoreCase)
                      .Where(g => g.Select(n => n.Id).Distinct().Count() == 1).OrderByDescending(g => g.Max(n => n.Name.Length)))
             Find(group.Key, group.First().Id);
+        cues.RemoveAll(c => !c.Player && named.Any(n => n.Target == c.Target && c.Offset >= n.Start && c.Offset < n.End));
         return (text, cues.Where(c => c.Offset < words.Length).OrderBy(c => c.Offset).ToList());
     }
 }

@@ -46,6 +46,40 @@ public sealed class SpeechTests
     }
 
     [Fact]
+    public void SavvatysNamedChecksAreSpokenAndPointedToOncePerMention()
+    {
+        var state = new GameState { Board = [
+            new() { Category = Category.Secret, Cards = ["scope"] },
+            new() { Category = Category.Motive, Cards = ["bottle", "coconut"] }
+        ] };
+        var tags = CardTags.Empty.WithNames("""
+            {"tank":["акваланг"],"scope":["перископ"],"bottle":["бутылка с письмом","бутылка"],"coconut":["кокос"]}
+            """);
+        const string line = "Отправлял вот эту — исчезла. Проверял: тайна 1 — перископ, мотив 1 — бутылка с письмом, мотив 2 — кокос. " +
+            "Помню, как однажды подглядывал в перископ.";
+        string[] ids = ["tank", "scope", "bottle", "coconut"];
+        string[] notes = ["кидал эту", "проверял эту, исчезла:0", "проверял эту, исчезла:0", "проверял эту, исчезла:0"];
+        var (visible, cues) = SpeechCues.Read(line, state, tags, new Dictionary<Guid, string>(), ids, notes);
+        visible.Should().Be(line);
+        SpeechText.For(visible, ids, notes, state.Board, [], tags, keepWhole: true).Should().Be(
+            "Отправлял вот эту — акваланг, исчезла. Проверял: тайна — перископ, мотив — бутылка с письмом, мотив — кокос. " +
+            "Помню, как однажды подглядывал в перископ.");
+        cues.Select(c => c.Target).Should().Equal("tank", "scope", "bottle", "coconut", "scope");
+        cues[1].Offset.Should().Be(line.IndexOf("тайна", StringComparison.Ordinal));
+        cues[^1].Offset.Should().Be(line.LastIndexOf("перископ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Мотив 2 — «Птичья клетка».", "Мотив — «Птичья клетка».")]
+    [InlineData("Подсказка р.2 №1: колокол.", "подсказка второго раунда: колокол.")]
+    [InlineData("Зацепка — кошка.", "Зацепка — кошка.")]
+    [InlineData("Кидал вот эту кошку.", "Кидал вот эту кошку.")]
+    [InlineData("Мотив 2 — роза, а потом клетка.", "Мотив — клетка, роза, а потом клетка.")]
+    [InlineData("Место 1 — кошачья лапа.", "Место — кошка, кошачья лапа.")]
+    public void OnlyAnAdjacentMatchingNameReplacesAutomaticNaming(string line, string expected) =>
+        SpeechText.For(line, ["cat"], ["кидал эту"], Board, Hints, Tags).Should().Be(expected);
+
+    [Fact]
     public void LongText_IsCutAtSentence_AndChunkedUnder250()
     {
         var sentence = string.Join(" ", Enumerable.Repeat("слово", 30)) + ". ";
