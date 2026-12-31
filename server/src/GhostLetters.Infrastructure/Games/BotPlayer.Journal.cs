@@ -133,7 +133,6 @@ public static partial class BotPlayer
             var clues = new List<Clue>();
             var board = view.Board.SelectMany(r => r.Cards).ToList();
             var none = new Dictionary<Guid, double>();
-            var noCards = new Dictionary<string, double>();
 
             Dictionary<string, double> OnBoard(Func<string, double> support) =>
                 board.Select(c => (c, support(c))).Where(x => x.Item2 != 0).ToDictionary(x => x.c, x => x.Item2);
@@ -169,6 +168,14 @@ public static partial class BotPlayer
                             $"исчезнувшее письмо {tags.NameOf(report.Card) ?? report.Card} указывало на {CardName(support.MinBy(x => x.Value).Key)}"));
                 }
 
+            clues.AddRange(RoleClues());
+            return clues;
+        }
+
+        public List<Clue> RoleClues(bool includeReportUpdates = false)
+        {
+            var clues = new List<Clue>();
+            var noCards = new Dictionary<string, double>();
             // Улики против игроков — по одной на вид, чтобы у каждой была своя причина.
             foreach (var p in view.Players.Where(p => !p.IsGhost && p.Id != me.Id))
             {
@@ -180,9 +187,12 @@ public static partial class BotPlayer
 
                 if (!KillerTeam)
                 {
+                    if (includeReportUpdates)
+                        Add(ClueKind.Useless, ReportSuspicion(p.Id), .5, "исчезнувшее письмо указывает на карту, которую подтверждают другие улики");
                     Add(ClueKind.Lied, BotTuning.Current.LieDetect * LiedChecks(p.Id), .9, "отверг карту, на которую ясно указывает открытое письмо");
                     Add(ClueKind.ClaimConflict, ClaimConflict(p.Id), 1, "назвал своим письмо, которое было не его");
                     Add(ClueKind.Useless, UnclearLetters(p.Id), .3, "в сообщённом письме не видно проверки ни одной карты поля");
+                    Add(ClueKind.Useless, MissingCheck(p.Id), .65, "показал исчезнувшее письмо, но не объяснил, что им проверял");
                     Add(ClueKind.Useless, UnexplainedReveal(p.Id), .5, "назвал открытое письмо своим, но не объяснил его связь с полем");
                     Add(ClueKind.Useless, .6 * Useless(p.Id), .4, "проверяет уже ясные ряды");
                 }

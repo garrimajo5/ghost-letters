@@ -541,6 +541,14 @@ public sealed class CardTags
         // A bluff has to stand up to a listener's scrutiny. Use the actual overlap
         // without the single-association bonus used to explore possible readings.
         public double BluffSupport(string letter, string target) => For(letter, target).WithoutAssociationBonus.Score;
+        // A shared action or subject can identify one card in each of two rows.
+        // Only use reviewed primary meanings, never incidental colours or materials.
+        public bool SharedSubject(string clue, string first, string second) =>
+            tags._meaningWeights.TryGetValue(clue, out var meanings) &&
+            tags._meaningWeights.TryGetValue(first, out var a) && tags._meaningWeights.TryGetValue(second, out var b) &&
+            meanings.Any(m => m.Value >= .75 && !IsMaterial(m.Key) && Group(m.Key) == 0 &&
+                a.GetValueOrDefault(m.Key) >= .75 && b.GetValueOrDefault(m.Key) >= .75);
+
         public double Support(string letter, string target, double focus)
         {
             if (!_top.TryGetValue(letter, out var top))

@@ -167,6 +167,7 @@ public sealed record BotMind(
 
     // Board choices actually shown while discussing one's own letter, across public turns.
     public IReadOnlyDictionary<ClaimedLetter, string[]> DiscussedTargets { get; init; } = new Dictionary<ClaimedLetter, string[]>();
+    public IReadOnlyList<ClaimedLetter> UnexplainedLetters { get; init; } = [];
 
     /// <summary>Что этот бот сам показывал вслух («думаю, эта») в прошлых репликах — чтобы чёрный не твердил одну ложь.</summary>
     public IReadOnlyList<ChatOpinion> OwnSaid => Own ?? [];

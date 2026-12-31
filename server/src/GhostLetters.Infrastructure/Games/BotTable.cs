@@ -125,10 +125,14 @@ public static class BotTable
                     return new($"Моё письмо р.{letter.Round} Призрак не открыл — оно исчезло. Кладу его на доску.",
                         [letter.CardId], ["письмо"],
                         [new TableOp(TableOpKind.Claim, Source: letter.CardId, Round: letter.Round)]);
+                var before = new LetterReading(view, Sim, letter.Round);
                 var closest = view.Board.SelectMany(r => r.Cards)
-                    .Select(c => (Card: c, Score: Sim(letter.CardId, c)))
+                    .Select(c => (Card: c, Score: before.Match(letter.CardId, c)))
                     .OrderByDescending(x => x.Score).ThenBy(x => x.Card, StringComparer.Ordinal).First();
                 if (closest.Score < CheckThreshold || table.Checks.Any(k => k.Author == me.Id && k.Card == closest.Card)) continue;
+                if (before.Diversion(letter.CardId, closest.Card) is not null ||
+                    before.BetterReveal(letter.CardId, closest.Card, view.Hints.Where(h => h.Round == letter.Round)
+                        .SelectMany(h => h.Cards)) is not null) continue;
                 return new($"Письмо р.{letter.Round} похоже на «{Where(closest.Card)}», а оно исчезло. Вычёркиваю.",
                     [letter.CardId, closest.Card], ["письмо", "проверил"],
                     [new TableOp(TableOpKind.Check, Target: closest.Card)]);

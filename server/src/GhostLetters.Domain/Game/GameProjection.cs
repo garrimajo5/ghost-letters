@@ -139,17 +139,18 @@ public static class GameProjection
     /// <summary>Знает ли смотрящий роль игрока target.</summary>
     public static Role? KnownRole(GameState state, PlayerState? viewer, PlayerState target)
     {
-        if (target.Role == Role.Ghost)
-        {
-            return Role.Ghost;
-        }
-
         // После итогов роли открыты всем, включая экран стола.
         if (state.Result is not null)
         {
             return target.Role;
         }
 
+        return RoleDuringPlay(viewer, target);
+    }
+
+    public static Role? RoleDuringPlay(PlayerState? viewer, PlayerState target)
+    {
+        if (target.Role == Role.Ghost) return Role.Ghost;
         if (viewer is null)
         {
             return null;

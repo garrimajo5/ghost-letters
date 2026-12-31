@@ -355,7 +355,8 @@ public static partial class BotPlayer
                 var version = new List<string>();
                 // Карты, проверенные исчезнувшим письмом, бот покажет красными — в «целиком думаю так» их не зовут.
                 HashSet<(int Row, int Column)> gone = claimCard is not null && claimText.Contains("исчезла", StringComparison.Ordinal)
-                    ? Checked(claimCard, wide: true).Where(x => OutshoneBy(claimCard, RoundOf(claimCard), Card(x.Row, x.Column)) is null).ToHashSet()
+                    ? Checked(claimCard, wide: true).Where(x => OutshoneBy(claimCard, RoundOf(claimCard), Card(x.Row, x.Column)) is null &&
+                        Diversion(claimCard, RoundOf(claimCard), Card(x.Row, x.Column)) is null).ToHashSet()
                     : [];
                 for (var r = 0; r < view.Board.Count; r++)
                 {
@@ -437,8 +438,9 @@ public static partial class BotPlayer
             }
             // Письмо исчезло, но подсказка того же раунда ведёт к проверенной карте не хуже — Призрак выбрал лучшее.
             var lostRound = RoundOf(claimCard);
-            var outshone = checkedCards.Select(x => (x.Row, x.Column, By: OutshoneBy(claimCard, lostRound, Card(x.Row, x.Column))))
-                .Where(x => x.By is not null).ToList();
+            var outshone = checkedCards.Select(x => (x.Row, x.Column, By: OutshoneBy(claimCard, lostRound, Card(x.Row, x.Column)),
+                    Other: Diversion(claimCard, lostRound, Card(x.Row, x.Column))))
+                .Where(x => x.By is not null || x.Other is not null).OrderByDescending(x => x.By is not null).ToList();
             if (!claimText.Contains("исчезла", StringComparison.Ordinal)) outshone.Clear();
             var cards = new List<string> { claimCard };
             var notes = new List<string> { "кидал эту" };
@@ -452,9 +454,10 @@ public static partial class BotPlayer
                 var pending = !Classic && !gone && !claimText.Contains("открылось", StringComparison.Ordinal);
                 var version = !Classic && !blind && !exclude && Card(r, c) == card;
                 // Исчезло, но другие улики всё же ведут сюда — это версия бота, а не удачная проверка письмом: без связи с письмом.
-                var better = outshone.Any(x => x.Row == r && x.Column == c);
+                var better = outshone.FirstOrDefault(x => x.Row == r && x.Column == c);
                 if (gone && version) notes.Add("думаю, эта");
-                else if (gone && better) notes.Add("проверял эту, выложили лучше:0");
+                else if (gone && better.By is not null) notes.Add("проверял эту, выложили лучше:0");
+                else if (gone && better.Other is not null) notes.Add("проверял эту, неоднозначно:0");
                 else notes.Add((gone ? "проверял эту, исчезла" : pending ? "проверял эту, ждём"
                     : version ? "проверял эту; думаю, эта" : "проверял эту") + (Classic ? "" : ":0"));
             }
@@ -482,9 +485,15 @@ public static partial class BotPlayer
             var checkedText = checks.Count == 0 ? "Проверял: явных связей с картами поля я не вижу." :
                 "Проверял: " + string.Join("; ", checks.Select(check => $"{string.Join(", ", check.Cards!)} — {check.Why}")) + ".";
             var vanished = claimText.Contains("исчезла", StringComparison.Ordinal);
-            var outshoneText = outshone.Count == 0 ? "" :
-                $"Но {OutshoneHint(lostRound!.Value, outshone[0].By!)} ведёт на {SpeechWords.Acc(Where(outshone[0].Row, outshone[0].Column))} не хуже — Призрак просто выбрал лучшее, эту карту не вычёркиваю.";
-            var conclusion = vanished && outshone.Count > 0 && outshone.Count == checkedCards.Count ? outshoneText
+            var saved = outshone.FirstOrDefault();
+            var alternate = saved.By is null ? null : OutshoneHint(lostRound!.Value, saved.By);
+            var revealed = saved.By is not null && tags.NameOf(saved.By) is { } title ? $"карта «{title}»" : alternate?.ToLowerInvariant();
+            var outshoneText = outshone.Count == 0 ? "" : saved.Other is null
+                ? $"{alternate} ведёт на {SpeechWords.Acc(Where(saved.Row, saved.Column))} не хуже. Призрак выбрал лучшее, эту карту не вычёркиваю."
+                : $"С моим письмом все могли выбрать карту «{tags.NameOf(saved.Other) ?? CardName(saved.Other)}». " +
+                    (revealed is null ? "" : $"А {revealed} яснее указывает на {SpeechWords.Acc(Where(saved.Row, saved.Column))}. ") +
+                    $"Так что {Where(saved.Row, saved.Column)} не вычёркиваю.";
+            var conclusion = vanished && outshone.Count > 0 ? outshoneText
                 : vanished
                 ? checkedCards.Count == 0 ? ""
                     : NegativeWeight > 0 ? new[]
@@ -505,12 +514,12 @@ public static partial class BotPlayer
             };
             if (checks.Count == 0) letterThoughts.Add(new(ThoughtKind.CheckNothing));
             else letterThoughts.AddRange(checks);
-            if (vanished && checkedCards.Count > 0 && outshone.Count < checkedCards.Count)
+            if (vanished && checkedCards.Count > 0 && outshone.Count == 0)
                 letterThoughts.Add(new(NegativeWeight > 0 ? ThoughtKind.LostConclusion : ThoughtKind.LostIgnored));
             if (vanished && outshone.Count > 0)
             {
-                letterThoughts.Add(new(ThoughtKind.LostOutshone, Where(outshone[0].Row, outshone[0].Column), Hint: OutshoneHint(lostRound!.Value, outshone[0].By!)));
-                if (outshone.Count < checkedCards.Count) conclusion += " " + outshoneText;
+                letterThoughts.Add(new(ThoughtKind.LostOutshone, Where(saved.Row, saved.Column), Hint: alternate,
+                    Why: saved.Other is null ? null : outshoneText));
             }
             else if (!vanished && claimText.Contains("открыл", StringComparison.Ordinal) && checkedCards.Count > 0)
                 letterThoughts.Add(new(ThoughtKind.OpenConclusion));

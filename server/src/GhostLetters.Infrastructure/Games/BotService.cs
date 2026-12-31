@@ -650,7 +650,16 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
             var decision = SummonedBot.Find(botId) is { } summoned && writer.Enabled && (await LobbyMediaAsync(state.Id, ct)).AiSpeech
                 ? await sessions.ChooseAsync(summoned, view, tags, command, ct, mind)
                 : new SummonedSession.Decision(command);
-            await games.ExecuteAsync(state.Id, botId, Request(decision.Command, state.Version), ct, decision.Memory);
+            var stage = decision.Command switch
+            {
+                ReadyNextRound => "Обсуждение",
+                EndTurn when state.Phase == Phase.Discussion => "Выступление",
+                CastVote when view.Finale?.CurrentStage is { Kind: not VoteStageKind.Row } vote =>
+                    $"Арест {state.Arrested.Count + 1} · голосование {vote.Attempt}",
+                _ => null
+            };
+            var roles = stage is null ? null : BotPlayer.RoleSnapshot(view, tags, mind, stage);
+            await games.ExecuteAsync(state.Id, botId, Request(decision.Command, state.Version), ct, decision.Memory, roles);
             if (decision.FromModel)
                 logger.LogInformation("SummonedAI game={GameId} bot={BotId} round={Round} op=move_committed source=model",
                     state.Id, botId, state.Round);
@@ -1025,6 +1034,16 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
         var latestOpinions = opinions.GroupBy(o => (o.Author, o.CardId, o.IsCheck)).Select(g => g.Last()).ToList();
         var latestAccusations = accusations.GroupBy(a => (a.Author, a.Target)).Select(g => g.Last()).ToList();
         var claims = PublicRoleClaims.Read(others.Select(m => (m.Author, m.Text ?? "")));
+        // A table claim alone is not a speech. A general version attached to the same
+        // turn is not an explanation either. A later linked check resolves the doubt.
+        var explained = opinions.Where(o => o.Public && o.SourceCard is not null)
+            .Select(o => (o.Author, o.SourceCard)).ToHashSet();
+        var unexplained = others.Where(m => m.Public && !string.IsNullOrWhiteSpace(m.Text))
+            .SelectMany(m => m.Cards.Select((card, i) => (card, i))
+                .Where(x => m.Notes.ElementAtOrDefault(x.i)?.StartsWith("кидал", StringComparison.Ordinal) == true &&
+                    !explained.Contains((m.Author, x.card)) &&
+                    !m.Notes.Any(n => n.StartsWith("проверял", StringComparison.Ordinal) && !n.Contains(':')))
+                .Select(x => new ClaimedLetter(m.Author, x.card, m.Round))).Distinct().ToList();
         return new BotMind(personality, history, latestOpinions, names, latestAccusations,
             Breadth(others.Select(m => (m.Author, m.Notes))), affinities ?? new Dictionary<Guid, int>(), claims,
             BotMind.Latest(perMessage.Where(o => o.Count > 0 && o[0].Public)), own,
@@ -1033,6 +1052,7 @@ public sealed partial class BotService(GhostLettersDbContext db, GameService gam
                     .Select(x => new ClaimedLetter(m.Author, x.Card, m.Round))).ToList(),
             opinions.Concat(own).Where(o => o.Public && o.ExplicitCut).ToList())
         {
+            UnexplainedLetters = unexplained,
             DiscussedTargets = others.Where(m => m.Public && !string.IsNullOrWhiteSpace(m.Text) && m.Cards.Any(board.Contains))
                 .SelectMany(m => m.Cards.Select((card, i) => (card, i))
                     .Where(x => m.Notes.ElementAtOrDefault(x.i)?.StartsWith("кидал", StringComparison.Ordinal) == true)

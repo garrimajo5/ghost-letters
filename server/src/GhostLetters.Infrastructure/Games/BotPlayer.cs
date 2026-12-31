@@ -345,6 +345,7 @@ public static partial class BotPlayer
             var sim = reading.Match(letter, card);
             var top = reading.Top(letter);
             var read = GhostCluePolicy.Read(sim, top, Focus);
+            if (sim > 0 && reading.Diversion(letter, card) is not null) return .2 * read;
             if (!BotTuning.Current.VanishWide || sim <= read) return read;
             return GhostCluePolicy.WouldReveal(sim, top) ? sim : read;
         }
@@ -513,7 +514,7 @@ public static partial class BotPlayer
         /// <summary>Итоговое подозрение к игроку: память, чужие обвинения и странные советы в чате.</summary>
         private double Suspicion(Guid id) => 3 * PastSuspicion(id) + 1.5 * Accused(id) +
             (0.5 + P.Strictness) * ChatContrarian(id) + Contrarian(id) - .25 * (mind?.AffinityBias(id) ?? 0) +
-            (KillerTeam ? 0 : BotTuning.Current.LieDetect * LiedChecks(id) + ClaimConflict(id) + UnclearLetters(id) + UnexplainedReveal(id));
+            (KillerTeam ? 0 : BotTuning.Current.LieDetect * LiedChecks(id) + ClaimConflict(id) + UnclearLetters(id) + MissingCheck(id) + UnexplainedReveal(id));
 
         /// <summary>
         /// Два игрока назвали своим одно письмо — один из них точно врёт: подозрение обоим. Если назвали моё письмо —
@@ -799,15 +800,14 @@ public static partial class BotPlayer
         private double OutshoneFactor(string letter, int? round, string card) =>
             Outshone(letter, round, card) ? BotTuning.Current.Outshone : 1;
 
-        /// <summary>Чем Призрак «перебил» исчезнувшее письмо для этой карты: открытая в том же раунде подсказка, не хуже по сходству; нет — null.</summary>
+        private string? Diversion(string letter, int? round, string card) =>
+            Classic || round is null ? null : ReadingBefore(round.Value).Diversion(letter, card);
+
         private string? OutshoneBy(string letter, int? round, string card)
         {
             if (Classic || round is null) return null;
-            var mine = Sim(letter, card);
-            if (mine <= 0) return null;
-            return view.Hints.Where(h => h.Round == round).SelectMany(h => h.Cards).Where(h => h != letter)
-                .Select(h => (Card: h, Score: Sim(h, card))).Where(x => x.Score >= mine)
-                .OrderByDescending(x => x.Score).Select(x => x.Card).FirstOrDefault();
+            return ReadingBefore(round.Value).BetterReveal(letter, card,
+                view.Hints.Where(h => h.Round == round).SelectMany(h => h.Cards));
         }
 
         private bool Outshone(string letter, int? round, string card) => OutshoneBy(letter, round, card) is not null;
@@ -1415,7 +1415,9 @@ public static partial class BotPlayer
             var cut = Classic ? 0 : Math.Max(RevealFallback, scored[0].s * minRelative);
             var wideEnough = wide && !Classic && BotTuning.Current.VanishWide;
             return scored.Where((x, i) => i < MyBreadth && x.s >= cut ||
-                    (wideEnough && GhostCluePolicy.WouldReveal(x.s, scored[0].s)))
+                    (wideEnough && (GhostCluePolicy.WouldReveal(x.s, scored[0].s) ||
+                        x.s >= Math.Max(.15, RevealFallback) && reading.Diversion(letter, Card(x.x.Row, x.x.Column)) is not null &&
+                        OutshoneBy(letter, RoundOf(letter), Card(x.x.Row, x.x.Column)) is not null)))
                 .Take(ChatService.MaxCards - 1)
                 .Select(x => x.x)
                 .ToList();

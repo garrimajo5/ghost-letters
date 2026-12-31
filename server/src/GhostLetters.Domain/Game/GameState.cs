@@ -53,9 +53,15 @@ public sealed class LetterRecord
     public bool Revealed { get; set; }
 }
 
+// Server-only decision history. Never include these records in PlayerView.
+public sealed record RoleEstimate(Guid Target, double Black, Role? KnownRole, List<string> Reasons);
+public sealed record BotRoleSnapshot(int Round, Guid Observer, string Stage, List<RoleEstimate> Estimates);
+
 /// <summary>Полное состояние партии. Хранится на сервере целиком, клиентам уходят только проекции.</summary>
 public sealed partial class GameState
 {
+    public List<BotRoleSnapshot> RoleSnapshots { get; init; } = [];
+
     public Guid Id { get; init; }
 
     public int Seed { get; init; }

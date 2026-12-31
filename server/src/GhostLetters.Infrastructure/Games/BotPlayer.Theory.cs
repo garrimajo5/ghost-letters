@@ -165,15 +165,30 @@ public static partial class BotPlayer
 
             // One letter may deliberately link two subjects. Compare that interpretation with the
             // strongest single reading. Surface matches and a sender's claim cannot create a second target.
-            var semanticLift = !t.TheoryVersions || t.TheoryMulti <= 0 ? [] : hintCards.Select(hint => view.Board.Select((row, r) =>
+            var semanticLift = !t.TheoryVersions || t.TheoryMulti <= 0 ? [] : hintCards.Select(hint =>
             {
-                var supports = row.Cards.Select(c => _reading.Kind(hint, c) == CardTags.LinkKind.Meaning
-                    ? _reading.Support(hint, c, Focus) : 0).ToArray();
-                Normalize(supports, t.TheoryFocus, out var probs);
-                var relative = supports.Max() / Math.Max(1e-9, HintTop(hint));
-                var relevance = t.TheoryRowFloor + (1 - t.TheoryRowFloor) * relative;
-                return supports.Select((s, i) => s > 0 ? probs[i] * sizes[r] * relevance : 0).ToArray();
-            }).ToArray()).ToArray();
+                var primary = onBoard.MaxBy(c => Sim(hint, c))!;
+                return view.Board.Select((row, r) =>
+                {
+                    var supports = row.Cards.Select(c => _reading.Kind(hint, c) == CardTags.LinkKind.Meaning
+                        ? _reading.Support(hint, c, Focus) : 0).ToArray();
+                    // For a second, distinctive use of the same meaning compare against
+                    // rivals in its own row. ReadVersion still charges for the extra target.
+                    if (!row.Cards.Contains(primary) && _reading.Kind(hint, primary) == CardTags.LinkKind.Meaning)
+                    {
+                        var best = row.Cards.MaxBy(c => Sim(hint, c))!;
+                        var score = Sim(hint, best);
+                        if (score >= Math.Max(.15, .45 * HintTop(hint)) && _reading.SharedSubject(hint, primary, best) &&
+                            row.Cards.All(c => c == best || Sim(hint, c) < .75 * score))
+                            supports = row.Cards.Select(c => _reading.Kind(hint, c) == CardTags.LinkKind.Meaning
+                                ? GhostCluePolicy.Read(Sim(hint, c), score, Focus) : 0).ToArray();
+                    }
+                    Normalize(supports, t.TheoryFocus, out var probs);
+                    var relative = supports.Max() / Math.Max(1e-9, HintTop(hint));
+                    var relevance = t.TheoryRowFloor + (1 - t.TheoryRowFloor) * relative;
+                    return supports.Select((s, i) => s > 0 ? probs[i] * sizes[r] * relevance : 0).ToArray();
+                }).ToArray();
+            }).ToArray();
             // Related clues often repeat a target. Discount the two-target interpretation by the
             // support already available for each of its cards. A single confirmation keeps its full lift.
             var previous = sizes.Select(n => Enumerable.Repeat(1.0, n).ToArray()).ToArray();

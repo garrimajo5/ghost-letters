@@ -9,6 +9,8 @@ internal sealed class LetterReading
     private readonly Dictionary<string, double> _attention = new();
     private readonly Dictionary<string, bool> _pointsToOpenRow = new();
     private readonly Dictionary<string, double> _tops = new();
+    private readonly Dictionary<(string, string), string?> _diversions = new();
+    private readonly HashSet<string> _open = new();
     private readonly string[] _cards;
     private readonly IReadOnlyList<BoardRowView> _rows;
     private readonly Dictionary<string, HashSet<string>> _targets = new();
@@ -27,6 +29,7 @@ internal sealed class LetterReading
         {
             if (rows[r].Count < 2) continue;
             var best = table.Best(r);
+            if (table.P(r, best) <= .55) _open.UnionWith(rows[r]);
             var settled = Math.Clamp((table.P(r, best) - .55) / .4, 0, 1);
             for (var c = 0; c < rows[r].Count; c++)
                 _attention[rows[r][c]] = 1 - settled * (c == best ? .35 : .8);
@@ -48,6 +51,27 @@ internal sealed class LetterReading
 
     public double StrongestAlternative(string letter, string target) =>
         _cards.Where(c => c != letter && c != target).Select(c => Match(letter, c)).DefaultIfEmpty().Max();
+
+    // A public reveal may send everyone to another unresolved row. Several targets
+    // within the same row are still a useful group check.
+    public string? Diversion(string letter, string target)
+    {
+        if (_diversions.TryGetValue((letter, target), out var cached)) return cached;
+        var cut = Math.Max(.15, .8 * Match(letter, target));
+        return _diversions[(letter, target)] = _rows.Where(r => !r.Cards.Contains(target))
+            .SelectMany(r => r.Cards).Where(c => c != letter && _open.Contains(c) && Match(letter, c) >= cut)
+            .OrderByDescending(c => Match(letter, c)).FirstOrDefault();
+    }
+
+    public string? BetterReveal(string letter, string target, IEnumerable<string> shown)
+    {
+        var mine = _similarity(letter, target);
+        if (mine <= 0) return null;
+        return shown.Where(h => h != letter).Select(h => (Card: h, Score: _similarity(h, target)))
+            .Where(x => x.Score >= mine || x.Score >= Math.Max(.12, .55 * mine) &&
+                Diversion(letter, target) is not null && Diversion(x.Card, target) is null && x.Score >= .9 * Top(x.Card))
+            .OrderByDescending(x => x.Score).Select(x => x.Card).FirstOrDefault();
+    }
 
     public double Top(string letter)
     {
