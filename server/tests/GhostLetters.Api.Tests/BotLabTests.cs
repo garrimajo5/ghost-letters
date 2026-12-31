@@ -19,6 +19,140 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
 
     private static readonly LabRow[] Board = [new("Motive", ["ring", "wallet", "boat"]), new("Method", ["sword", "cat", "rose"])];
 
+    private static readonly BoardRowView[] LockBoard = [
+        new(Category.Motive, ["orig_0471","orig_0429","orig_0556","orig_0675","orig_0276"]),
+        new(Category.Place, ["orig_0691","orig_0619","orig_0123","orig_0406","orig_0722"]),
+        new(Category.Method, ["orig_0246","orig_0762","orig_0353","orig_0356","orig_0371"]),
+        new(Category.Secret, ["orig_0720","orig_0209","orig_0488","orig_0425","orig_0602"])];
+
+    [Theory]
+    [InlineData("Пуаро")]
+    [InlineData("Коломбо")]
+    [InlineData("Жеглов")]
+    public void OneLockCanPointToBothCuffsAndValve(string name)
+    {
+        var tags = Catalog();
+        var p = BotPresets.All.Single(b => b.Name == name).P.Clamped();
+        var me = Guid.NewGuid();
+        var players = Enumerable.Range(0, 6).Select(i => new PlayerInfoView(i == 1 ? me : Guid.NewGuid(), i, i == 0, null, false, 5)).ToArray();
+        var view = new PlayerView(Guid.NewGuid(), 1, Phase.Discussion, 3, 4, DiscussionMode.FreeChat, LockBoard,
+            [new(0, ["orig_0233"]), new(1, ["orig_0136"]), new(2, []), new(3, ["orig_0217"])], 0, players,
+            new(me, Role.Detective, [], [new(3, "orig_0193", false)]), null, 0, null, null, null, null, [], [], null);
+        var mind = BotMind.Neutral with { Personality = p };
+        var reading = tags.AtTable(view, p);
+        foreach (var h in new[] { "orig_0233", "orig_0136", "orig_0193", "orig_0217", "orig_0666" })
+            output.WriteLine($"{tags.NameOf(h)} " + string.Join(", ", LockBoard.SelectMany(r => r.Cards)
+                .OrderByDescending(c => reading.Similarity(h, c)).Take(5).Select(c => $"{tags.NameOf(c)} {reading.Similarity(h, c):F3}")));
+        var speech = BotPlayer.Say(view, new Random(2), tags, mind)!.Value;
+        output.WriteLine(speech.Text + string.Join(",", speech.Notes));
+        var theory = BotPlayer.Theory(view, tags, mind)!;
+        var clue = theory.Explanations.Single(h => h.Hint == "orig_0136");
+        var plan = BotPlayer.Plan(view, tags, mind, new Random(1));
+        output.WriteLine(string.Join(",", plan) + " " + clue.Card + " " + clue.SecondCard);
+        speech.Text.Should().Contain("ворон").And.Contain("коса").And.Contain("не вычёркиваю");
+        speech.Cards.Zip(speech.Notes).Should().NotContain(x => x.First == "orig_0619" && x.Second.Contains("исчезла"));
+        new[] { clue.Card, clue.SecondCard }.Should().BeEquivalentTo("orig_0246", "orig_0425");
+        plan[2].Should().Be(0);
+        // Even without a competing scythe, the raven makes a missed squirrel inconclusive.
+        var noScythe = view with { Hints = [.. view.Hints.Take(3), new(3, [])] };
+        var noRaven = noScythe with { Board = [LockBoard[0], LockBoard[1],
+            new(Category.Method, [.. LockBoard[2].Cards.Take(4), "orig_0134"]), LockBoard[3]] };
+        double Penalty(PlayerView v) => BotPlayer.Evidence(v with { Me = v.Me! with { Letters = [] } }, tags, mind, "orig_0619") -
+            BotPlayer.Evidence(v, tags, mind, "orig_0619");
+        Penalty(noScythe).Should().BeLessThan(Penalty(noRaven));
+    }
+
+    [Fact]
+    public void LockStillExplainsTheValveAfterPublicMissesAndBaton()
+    {
+        var players = new[] { "Ватсон", "Жеглов", "Коломбо", "Марпл", "Пуаро" }
+            .Select((name, i) => (name, id: new Guid(i + 1, 0, 0, new byte[8]))).ToDictionary(x => x.id, x => x.name);
+        var ids = players.Keys.ToList();
+        string[][] letters = [
+            ["0399", "0493", "0274", "0464", "0136"], ["0368", "0354", "0474", "0098", "0610"],
+            ["0475", "0162", "0193", "0635", "0666"], ["0472", "0112", "0165", "0701", "0141"]];
+        // The fourth letters were private. Only the first three sets of checks were reported.
+        BotService.MindMessage Report(int r, int seat, string[] checks, string[] versions)
+        {
+            var letter = letters[r - 1][seat];
+            var check = letter == "0136" ? "проверял эту:0" : "проверял эту, исчезла:0";
+            return new(ids[seat], r, checks.Length == 0 ? "Кидал почти наугад." : "Проверял.",
+                new[] { letter }.Concat(checks).Concat(versions).Select(c => "orig_" + c).ToList(),
+                ["кидал эту", .. checks.Select(c => letter == "0136" && c == "0425" ? "проверял эту; думаю, эта:0" : check),
+                    .. versions.Select(_ => "думаю, эта")], true);
+        }
+        BotService.MindMessage[] reports = [
+            Report(1, 0, [], []), Report(1, 1, ["0123"], ["0425"]), Report(1, 2, ["0356"], ["0425", "0619", "0246"]),
+            Report(1, 3, [], ["0425"]), Report(1, 4, ["0425", "0246"], ["0619"]),
+            Report(2, 0, ["0356"], []), Report(2, 1, ["0675", "0762"], ["0425"]),
+            Report(2, 2, ["0488", "0722", "0675"], ["0425", "0619"]), Report(2, 3, ["0276", "0762"], []),
+            Report(2, 4, ["0406", "0556"], ["0425", "0619"]), Report(3, 1, ["0371"], ["0619"]),
+            Report(3, 2, ["0602", "0619"], ["0425", "0471"]), Report(3, 3, ["0488"], []),
+            Report(3, 4, ["0762", "0471", "0246"], ["0425", "0619"]), Report(3, 0, ["0675"], ["0425"])];
+        var tags = Catalog();
+        foreach (var seat in new[] { 1, 2, 4 })
+        {
+            var me = ids[seat];
+            var p = BotPresets.All.Single(b => b.Name == players[me]).P.Clamped();
+            var mind = BotService.BuildMind(me, p, new Dictionary<Guid, PlayerHistory>(), reports,
+                LockBoard.SelectMany(r => r.Cards).ToHashSet(), players);
+            var own = letters.Select((row, r) => new MyLetterView(r + 1, "orig_" + row[seat], row[seat] == "0136")).ToList();
+            var view = new PlayerView(Guid.Empty, 1, Phase.Voting, 4, 4, DiscussionMode.FreeChat, LockBoard,
+                [new(0, ["orig_0233"]), new(1, ["orig_0136"]), new(2, []), new(3, ["orig_0217"]), new(4, [])], 0,
+                [new(Guid.Empty, 0, true, Role.Ghost, false, 5), .. ids.Select((id, i) => new PlayerInfoView(id, i + 1, false, null, false, 5))],
+                new(me, Role.Detective, [], own), null, 0, null, null, null, null, [], [], null);
+            var votes = BotPlayer.Plan(view, tags, mind, new Random(1));
+            output.WriteLine($"{players[me]} {string.Join(",", votes)}");
+            votes[2].Should().Be(0, players[me]);
+        }
+    }
+
+    [Fact]
+    public void RoleHistorySeparatesRecordedOpinionsFromRoundLimitedReconstruction()
+    {
+        var players = new[] { Role.Ghost, Role.Detective, Role.Killer, Role.Accomplice, Role.Detective, Role.Witness }
+            .Select((role, i) => new PlayerState { Id = Guid.NewGuid(), Seat = i, Role = role }).ToList();
+        var names = players.ToDictionary(p => p.Id, p => new[] { "Федя", "Пуаро", "Ватсон", "Марпл", "Жеглов", "Коломбо" }[p.Seat]);
+        var me = players[1].Id;
+        var watson = players[2].Id;
+        var marple = players[3].Id;
+        var state = new GameState
+        {
+            Round = 2, TotalRounds = 2, Players = players,
+            Board = [new() { Category = Category.Motive, Cards = ["ring", "wallet", "boat"] }],
+            Hints = [new() { Round = 1 }, new() { Round = 2, Cards = ["crown"] }],
+            VoteRecords = [new() { Voter = players[4].Id, Suspect = marple, Attempt = 1 }]
+        };
+        var bots = new Dictionary<Guid, BotPersonality> { [me] = BotPersonality.Default, [players[5].Id] = BotPersonality.Default };
+        List<BotService.MindMessage> messages = [
+            new(watson, 1, "Кидал почти наугад.", ["stone"], ["кидал эту"], true),
+            new(marple, 1, "Не вижу связи.", ["knife", "ring"], ["кидала эту", "думаю, эта"], true),
+            new(players[4].Id, 1, null, ["rose"], ["кидал эту"], true),
+            new(watson, 2, "Проверял кольцо.", ["stone", "ring"], ["кидал эту", "проверял эту:0"], true),
+            new(players[4].Id, 2, "Подозреваю Марпл.", [], [], true),
+            new(players[4].Id, 1, "Убийца Ватсон.", [], [], false)];
+        List<ReviewRole> Review() => BotLabService.ReviewRoles(state, Tags, names, bots, messages, default);
+        var history = Review();
+        var first = history.Where(h => h.Observer == "Пуаро" && h.Round == 1).ToList();
+        first.Should().OnlyContain(h => h.Reconstructed && h.Role == null);
+        var neutral = first.Single(h => h.Target == "Жеглов").Black;
+        foreach (var target in new[] { "Марпл", "Ватсон" })
+        {
+            var read = first.Single(h => h.Target == target);
+            read.Black.Should().BeGreaterThan(neutral!.Value);
+            read.Reasons.Should().Contain(r => r.Contains("не объяснил"));
+        }
+        history.Single(h => h.Observer == "Пуаро" && h.Round == 2 && h.Target == "Ватсон")
+            .Reasons.Should().NotContain(r => r.Contains("не объяснил"));
+        history.Should().Contain(h => h.Observer == "Коломбо" && h.Target == "Ватсон" && h.Role == "Killer");
+        history.Should().NotContain(h => h.Observer == "Жеглов" && h.Round == 1);
+        history.Should().Contain(h => h.Observer == "Жеглов" && h.Target == "Марпл" && h.Stage == "Голос за арест");
+        state.RoleSnapshots.Add(new(1, me, "Обсуждение", [new(watson, .777, null, ["Запись"])]));
+        var saved = Review();
+        saved.Should().NotContain(h => h.Reconstructed);
+        saved.Should().Contain(h => h.Black == .777 && h.Reasons.Contains("Запись"));
+    }
+
     private static CardTags Catalog()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

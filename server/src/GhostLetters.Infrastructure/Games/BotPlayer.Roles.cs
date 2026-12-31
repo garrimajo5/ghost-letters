@@ -1,4 +1,6 @@
+using GhostLetters.Domain.Game;
 using GhostLetters.Domain.Roles;
+using GhostLetters.Infrastructure.Bots;
 
 namespace GhostLetters.Infrastructure.Games;
 
@@ -10,6 +12,26 @@ namespace GhostLetters.Infrastructure.Games;
 /// </summary>
 public static partial class BotPlayer
 {
+    internal static BotRoleSnapshot? RoleSnapshot(PlayerView view, CardTags tags, BotMind? mind, string stage)
+    {
+        if (mind is null || view.Me is not { Role: not Role.Ghost } me) return null;
+        var brain = new Brain(view, me, new Random(0), tags, mind);
+        var others = view.Players.Where(p => !p.IsGhost && p.Id != me.Id).ToArray();
+        var odds = others.ToDictionary(p => p.Id, p => brain.BlackOf(p.Id));
+        var clues = brain.RoleClues(includeReportUpdates: true);
+        var estimates = new List<RoleEstimate>();
+        foreach (var p in others.OrderByDescending(p => odds[p.Id]))
+        {
+            var reasons = clues.Where(c => c.Source == p.Id && c.Roles.GetValueOrDefault(p.Id) > 0)
+                .OrderByDescending(c => c.Roles[p.Id]).Take(3).Select(c => c.Reason).ToList();
+            if (p.KnownRole is not null) reasons = ["Роль известна по правилам партии"];
+            else if (reasons.Count == 0) reasons.Add(odds[p.Id] == 0 ? "Все чёрные уже известны" :
+                "Нет прямых улик. Оценка зависит от состава и подозрений к другим игрокам");
+            estimates.Add(new(p.Id, Math.Round(odds[p.Id], 3), p.KnownRole, reasons));
+        }
+        return new(view.Round, me.Id, stage, estimates);
+    }
+
     private sealed partial class Brain
     {
         private Dictionary<Guid, double>? _black;
@@ -161,6 +183,14 @@ public static partial class BotPlayer
             return _baseBlack is not null ? Math.Max(0, updated - _baseBlack.GetValueOrDefault(id)) * 4 : 0;
         }
 
+        private double MissingCheck(Guid author)
+        {
+            if (Classic || KillerTeam || mind is null) return 0;
+            return Math.Min(1.6, .85 * mind.UnexplainedLetters
+                .Where(l => l.Author == author && ReportedMisses().Contains(l))
+                .Select(l => l.Round).Distinct().Sum(r => Recall(r, .65)));
+        }
+
         private double UnexplainedReveal(Guid author)
         {
             if (Classic || KillerTeam || mind is null) return 0;
@@ -187,6 +217,7 @@ public static partial class BotPlayer
                 (RepeatedClaim(id) ? 3.1 : 0, "дважды назвал своим одно и то же письмо — брошенное письмо в руку не возвращается"),
                 (ClaimConflict(id), "назвал своим письмо, которое было не его"),
                 (UnclearLetters(id), "я не вижу, какую карту поля можно было проверить таким письмом"),
+                (MissingCheck(id), "показал исчезнувшее письмо, но не объяснил, что им проверял"),
                 (UnexplainedReveal(id), "назвал открытое письмо своим, но не показал, какую карту им проверял"),
                 (.6 * Useless(id), "проверяет уже ясные ряды — пользы от него мало"),
                 ((0.5 + P.Strictness) * ChatContrarian(id), "его версия хуже объясняет открытые подсказки, чем соседние карты"),

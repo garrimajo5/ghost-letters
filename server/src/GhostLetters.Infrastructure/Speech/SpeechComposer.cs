@@ -128,6 +128,7 @@ public static partial class SpeechComposer
                          && (voice.Emotions is null || voice.Emotions.Contains(l.Emotion)) && (addresseeKnown || !RussianGender.DependsOnAddressee(l.Template))))
                 candidates.Add((l.Template, 2 * Fit(l.Emotion, mood), true));
         }
+        if (t.Kind == ThoughtKind.LostOutshone && t.Why is { Length: > 0 }) return t.Why;
         foreach (var line in Generic(t.Kind, intent.Mood, voice.Manner, earlier))
             candidates.Add((line, 1.5 * Fit(PhraseBook.EmotionOf(line), mood), false));
 

@@ -31,6 +31,7 @@ public static partial class BotPlayer
                 foreach (var target in cards)
                 {
                     if (!GhostCluePolicy.WouldReveal(previous.Match(source, target), previous.Top(source))) continue;
+                    if (previous.Diversion(source, target) is not null) continue;
                     var weight = trust * OutshoneFactor(source, round, target);
                     tested[target] = Math.Max(tested.GetValueOrDefault(target), weight);
                 }
@@ -53,7 +54,8 @@ public static partial class BotPlayer
                 var fresh = targets.Average(c => 1 - tested.GetValueOrDefault(c) * (1 - prior.P(c)));
                 var kind = targets.Max(c => _reading.Kind(letter, c));
                 questions[letter] = (string.Join("|", targets), kind);
-                quality[letter] = Math.Min(1, top / .25) * (.2 + .8 * fresh) * (kind == CardTags.LinkKind.Meaning ? 1 : .65);
+                var clarity = targets.Average(c => context.Diversion(letter, c) is null ? 1 : .45);
+                quality[letter] = Math.Min(1, top / .25) * (.2 + .8 * fresh) * clarity * (kind == CardTags.LinkKind.Meaning ? 1 : .65);
             }
             if (quality.Count == 0) return [];
 

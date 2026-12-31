@@ -55,6 +55,8 @@ class _GameReviewState extends ConsumerState<GameReviewScreen> {
         if (review != null) ...[
           const SizedBox(height: 16),
           Text('${T.sides[review['winner']] ?? review['winner']} · угадано рядов ${review['correctRows']} из ${(review['board'] as List).length}'),
+          if (review['roleHistory'] case final List roles when roles.isNotEmpty)
+            RoleHistoryPanel(key: ObjectKey(roles), entries: roles.cast<Json>()),
           if (review['speechLog'] case final List events)
             ExpansionTile(
               title: const Text('Журнал отказов ИИ'),
@@ -126,4 +128,70 @@ class _GameReviewState extends ConsumerState<GameReviewScreen> {
   static const _stages = {
     'archive': 'из истории чата', 'generation': 'генерация', 'validation': 'проверка игры', 'review': 'проверка моделью',
   };
+}
+
+class RoleHistoryPanel extends StatefulWidget {
+  const RoleHistoryPanel({super.key, required this.entries});
+  final List<Json> entries;
+
+  @override
+  State<RoleHistoryPanel> createState() => _RoleHistoryState();
+}
+
+class _RoleHistoryState extends State<RoleHistoryPanel> {
+  String? _observer;
+
+  @override
+  Widget build(BuildContext context) {
+    final observers = widget.entries.map((e) => e['observer'] as String).toSet();
+    final observer = _observer ?? observers.first;
+    final entries = widget.entries.where((e) => e['observer'] == observer);
+    final rounds = entries.map((e) => e['round'] as int).toSet().toList()..sort();
+    return ExpansionTile(
+      title: const Text('Кого подозревали и почему'),
+      subtitle: const Text('Версии о ролях по раундам'),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      childrenPadding: const EdgeInsets.only(bottom: 12),
+      children: [
+        const Text('Чьими глазами смотреть'),
+        Wrap(spacing: 6, children: [
+          for (final name in observers)
+            ChoiceChip(
+              label: Text(name),
+              selected: name == observer,
+              onSelected: (_) => setState(() => _observer = name),
+            ),
+        ]),
+        if (entries.any((e) => e['black'] != null))
+          Text(entries.any((e) => e['reconstructed'] == true)
+              ? 'Пересчёт по данным каждого раунда. В этой партии оценки не записывались. Процент показывает, насколько бот подозревает игрока в игре за чёрных.'
+              : 'Оценки бота в момент решения. Процент показывает, насколько бот подозревал игрока в игре за чёрных.')
+        else
+          const Text('Здесь видны публичные заявления и решения игрока.'),
+        for (final round in rounds)
+          ExpansionTile(
+            key: ValueKey((observer, round)),
+            initiallyExpanded: round == rounds.first,
+            tilePadding: EdgeInsets.zero,
+            title: Text(round == 0 ? 'До первого раунда' : 'Раунд $round'),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final stage in entries.where((e) => e['round'] == round).map((e) => e['stage']).toSet()) ...[
+                Text('$stage', style: Theme.of(context).textTheme.titleSmall),
+                for (final e in entries.where((e) => e['round'] == round && e['stage'] == stage))
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text([
+                      e['target'] as String,
+                      if (e['role'] != null) T.role(e['role'] as String)
+                      else if (e['black'] case final num odds) 'чёрные · ${(100 * odds).round()}%',
+                    ].join(' — ')),
+                    subtitle: Text((e['reasons'] as List).join('\n')),
+                  ),
+              ],
+            ],
+          ),
+      ],
+    );
+  }
 }

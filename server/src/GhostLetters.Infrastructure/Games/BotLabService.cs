@@ -16,8 +16,11 @@ public sealed record ReviewMessage(int Round, DateTimeOffset At, int? DurationMs
     IReadOnlyList<string> Cards, IReadOnlyList<string> Notes);
 public sealed record ReviewRow(string Category, IReadOnlyList<string> Cards, int Truth, int? Vote);
 public sealed record ReviewSpeechEvent(DateTimeOffset At, string Bot, int Round, Guid Turn, int Attempt, string Stage, string Reason, string Action);
+public sealed record ReviewRole(int Round, string Observer, string Stage, string Target, double? Black, string? Role,
+    IReadOnlyList<string> Reasons, bool Reconstructed = false);
 public sealed record GameReview(string Discussion, string Winner, int CorrectRows, IReadOnlyList<ReviewRow> Board, IReadOnlyList<LabHint> Hints,
-    IReadOnlyList<ReviewMessage> Messages, IReadOnlyDictionary<string, string> Names, IReadOnlyList<ReviewSpeechEvent>? SpeechLog);
+    IReadOnlyList<ReviewMessage> Messages, IReadOnlyDictionary<string, string> Names, IReadOnlyList<ReviewSpeechEvent>? SpeechLog,
+    IReadOnlyList<ReviewRole>? RoleHistory = null);
 
 /// <param name="Players">Состав по правилам Озона (поле, раунды): 3–11.</param>
 /// <param name="Seed">Номер раздачи; null — случайный.</param>
@@ -170,7 +173,81 @@ public sealed class BotLabService(BotAdminService admins, CardCatalog catalog, C
                      select new ReviewSpeechEvent(entry.CreatedAt, u.Nickname, entry.Round, entry.TurnId,
                          entry.Attempt, entry.Stage, entry.Reason, entry.Action)).ToListAsync(ct)
             : null;
-        return new(state.Settings.Discussion.ToString(), result.Side.ToString(), result.CorrectRows, board, hints, messages, names, speechLog);
+        var history = admins.CanUseLab(viewer) ? await RoleHistoryAsync(state, tags, publicMessages.Select((m, i) => (m, i))
+            .Where(x => game.FinishedAt is null || x.m.CreatedAt <= game.FinishedAt)
+            .Select(x => new BotService.MindMessage(x.m.Id, x.m.Round, messages[x.i].Text, x.m.CardIds, x.m.CardNotes, true)).ToList(), ct) : null;
+        return new(state.Settings.Discussion.ToString(), result.Side.ToString(), result.CorrectRows, board, hints, messages, names, speechLog, history);
+    }
+
+    private async Task<List<ReviewRole>> RoleHistoryAsync(GameState state, CardTags tags, List<BotService.MindMessage> messages,
+        CancellationToken ct)
+    {
+        var ids = state.Players.Select(p => p.Id).ToArray();
+        var roster = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.Nickname, u.IsBot }).ToListAsync(ct);
+        var names = roster.ToDictionary(u => u.Id, u => u.Nickname);
+        var bots = roster.Where(u => u.IsBot).Select(u => u.Id).ToArray();
+        var profiles = state.RoleSnapshots.Count > 0 ? [] :
+            await db.BotProfiles.AsNoTracking().Where(p => bots.Contains(p.UserId)).ToDictionaryAsync(p => p.UserId, ct);
+        var traits = state.RoleSnapshots.Count > 0 ? [] : bots.ToDictionary(id => id, id => (SummonedBot.Find(id)?.Traits ??
+            BotAdminService.Personality(profiles.GetValueOrDefault(id) ?? new BotProfile { UserId = id })).ForGame(state.Id, id));
+        return ReviewRoles(state, tags, names, traits, messages, ct);
+    }
+
+    public static List<ReviewRole> ReviewRoles(GameState state, CardTags tags, IReadOnlyDictionary<Guid, string> names,
+        IReadOnlyDictionary<Guid, BotPersonality> bots, List<BotService.MindMessage> messages, CancellationToken ct)
+    {
+        var history = new List<ReviewRole>();
+        string Name(Guid id) => names.GetValueOrDefault(id, "Игрок");
+        void Add(BotRoleSnapshot snapshot, bool reconstructed)
+        {
+            foreach (var e in snapshot.Estimates)
+                history.Add(new(snapshot.Round, Name(snapshot.Observer), snapshot.Stage, Name(e.Target), e.Black,
+                    e.KnownRole?.ToString(), e.Reasons, reconstructed));
+        }
+        foreach (var snapshot in state.RoleSnapshots) Add(snapshot, false);
+        // Old games lack decision snapshots. Rebuild a round-limited view, never
+        // GameProjection.For(finished), which would reveal everyone's roles and the answer.
+        if (state.RoleSnapshots.Count == 0 && state.Board.Count > 0)
+        {
+            var board = state.Board.Select(r => new BoardRowView(r.Category, r.Cards)).ToList();
+            var cards = board.SelectMany(r => r.Cards).ToHashSet();
+            for (var round = 1; round <= state.Round; round++)
+            {
+                var hints = state.Hints.Where(h => h.Round <= round).Select(h => new HintGroupView(h.Round, h.Cards)).ToList();
+                var visible = new GameState { Board = state.Board, Hints = state.Hints.Where(h => h.Round <= round).ToList() };
+                var reports = messages.Where(m => m.Public && m.Round <= round && names.ContainsKey(m.Author))
+                    .Select(m => BotService.ReadStatement(m, !bots.ContainsKey(m.Author), visible, tags)).ToList();
+                reports.AddRange(state.Table.Claims.Where(c => c.Round <= round)
+                    .Select(c => new BotService.MindMessage(c.Author, c.Round, null, [c.Card], ["кидал эту"], true)));
+                foreach (var observer in state.Players.Where(p => p.Role != Role.Ghost && bots.ContainsKey(p.Id)))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var players = state.Players.Select(p => new PlayerInfoView(p.Id, p.Seat, p.Role == Role.Ghost,
+                        GameProjection.RoleDuringPlay(observer, p), false, 0)).ToList();
+                    var own = state.Letters.Where(l => l.Round <= round && l.From == observer.Id)
+                        .Select(l => new MyLetterView(l.Round, l.CardId, l.Revealed)).ToList();
+                    var view = new PlayerView(state.Id, 1, Phase.Discussion, round, state.TotalRounds, state.Settings.Discussion,
+                        board, hints, 0, players, new(observer.Id, observer.Role, [], own), null, 0, null, null, null, null, [], [], null);
+                    var mind = BotService.BuildMind(observer.Id, bots[observer.Id], new Dictionary<Guid, PlayerHistory>(), reports, cards, names);
+                    if (BotPlayer.RoleSnapshot(view, tags, mind, "Обсуждение") is { } snapshot) Add(snapshot, true);
+                }
+            }
+        }
+        foreach (var m in messages.Where(m => m.Public && names.ContainsKey(m.Author) && !string.IsNullOrWhiteSpace(m.Text)))
+        {
+            foreach (var a in AccusationReader.Read(m.Author, m.Text, names))
+                history.Add(new(m.Round, Name(m.Author), "Подозрение в чате", Name(a.Target), null,
+                    a.Strength >= 1 ? nameof(Role.Killer) : null, [m.Text!]));
+            foreach (var claim in PublicRoleClaims.Read([(m.Author, m.Text!)]))
+                history.Add(new(m.Round, Name(m.Author), "Заявление о себе", Name(m.Author), null, claim.Value.ToString(), [m.Text!]));
+        }
+        foreach (var v in state.VoteRecords)
+            if (v.Suspect is { } suspect)
+                history.Add(new(state.Round, Name(v.Voter), "Голос за арест", Name(suspect), null, null,
+                    [$"Этап {v.Stage + 1} · голосование {v.Attempt}"]));
+        if (state.Hunt is { Target: { } target, Guess: { } guess } && state.Players.Find(p => p.Role == Role.Killer) is { } killer)
+            history.Add(new(state.Round, Name(killer.Id), "Охота", Name(target), null, guess.ToString(), ["Выбор роли при охоте"]));
+        return history;
     }
 
     public async Task<LabResult> ThinkAsync(Guid viewer, LabThinkRequest request, CancellationToken ct)
