@@ -38,6 +38,7 @@ Future<TestApp> _open(WidgetTester tester, Size size,
   (j['roster'] as List)[2] = {'id': 'u3', 'nickname': 'Марпл', 'avatarColor': '#E5647A', 'seat': 2, 'isBot': true};
   edit?.call(view);
   app.realtime.game = GameSnapshot.fromJson(j);
+  app.api.snapshotResult = app.realtime.game;
   app.go('/game/g1');
   await tester.pumpAndSettle();
   return app;
@@ -91,6 +92,44 @@ void main() {
   });
   const phone = Size(800, 360);
   const portrait = Size(390, 844);
+
+  testWidgets('раздача роли: переворот на месте, повторное нажатие скрывает карту', (tester) async {
+    await _open(tester, const Size(1250, 620), phase: 'RoleReveal', allowed: ['AckRole']);
+    final card = find.byKey(const Key('role-card'));
+    final bounds = tester.getRect(card);
+    expect(find.text('ВАША РОЛЬ'), findsOneWidget);
+    expect(find.text('ДЕТЕКТИВ'), findsNothing);
+    await tester.tap(card);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+    final turn = tester.widget<Transform>(find.byKey(const Key('role-turn')));
+    expect(turn.transform.entry(0, 0), inExclusiveRange(0, 1));
+    expect(tester.getRect(card), bounds);
+    await tester.pumpAndSettle();
+    expect(find.text('ДЕТЕКТИВ'), findsOneWidget);
+    expect(tester.getRect(card), bounds);
+    await _shot(tester, 'role-open');
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(find.text('ДЕТЕКТИВ'), findsNothing);
+    expect(tester.getRect(card), bounds);
+  });
+
+  testWidgets('сброс: крестики только на картах, выбор не сбрасывает без подтверждения', (tester) async {
+    final app = await _open(tester, phone, phase: 'Refill', allowed: ['Discard']);
+    expect(app.api.named('voiceAccess'), hasLength(1));
+    expect(find.byKey(const Key('discard-orig_0200')), findsOneWidget);
+    expect(find.byKey(const Key('discard-orig_0201')), findsOneWidget);
+    expect(find.byKey(const Key('discard-__emoji')), findsNothing);
+    await _shot(tester, 'discard-hand');
+    await tester.tapAt(tester.getCenter(find.byKey(const Key('discard-orig_0200'))));
+    await tester.pumpAndSettle();
+    expect(app.api.named('command'), isEmpty);
+    expect(find.text('СБРОСИТЬ И ДОБРАТЬ'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cta')));
+    await tester.pumpAndSettle();
+    expect(app.api.named('command').single.$2[0], 'Discard');
+  });
 
   // Размеры: телефон боком/стоя, маленький телефон, планшет, ноутбук, браузер во весь экран Full HD и 2K.
   for (final size in const [phone, portrait, Size(844, 390), Size(360, 740), Size(1024, 768), Size(768, 1024),
@@ -393,6 +432,7 @@ void main() {
 
   testWidgets('карту вытаскивают из веера на стол — письмо отправлено', (tester) async {
     final app = await _open(tester, phone, phase: 'Mailbox', allowed: const ['SendLetter']);
+    expect(find.byKey(const Key('discard-orig_0200')), findsNothing);
 
     final gesture = await tester.startGesture(tester.getCenter(find.byKey(const Key('hand-orig_0201'))));
     await gesture.moveBy(const Offset(0, -40));

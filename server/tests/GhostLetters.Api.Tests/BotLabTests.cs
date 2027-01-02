@@ -153,6 +153,58 @@ public sealed class BotLabTests(Xunit.Abstractions.ITestOutputHelper output)
         saved.Should().Contain(h => h.Black == .777 && h.Reasons.Contains("Запись"));
     }
 
+    [Fact]
+    public void FourCluesCanFormTwoIndependentArguments()
+    {
+        var tags = Catalog();
+        const string soap = "orig_0142";
+        var saved = tags.AnnotationOf(soap) with {
+            Details = [new("flower", .10757575757575756, "Цветок"), new("plant", .06, "Растение")]
+        };
+        tags = tags.WithAnnotations(new Dictionary<string, CardAnnotation> { [soap] = saved });
+        BoardRowView[] board = [
+            new(Category.Motive, ["orig_0562","orig_0714","orig_0670","orig_0715","orig_0731"]),
+            new(Category.Place, ["orig_0142","orig_0215","orig_0181","orig_0692","orig_0641"]),
+            new(Category.Method, ["orig_0238","orig_0090","orig_0287","orig_0178","zhizha_0072"]),
+            new(Category.Secret, ["zhizha_0067","orig_0183","zhizha_0066","orig_0164","orig_0257"])];
+        var group = new[] { "orig_0206", "orig_0165", "zhizha_0179", "zhizha_0053" };
+        var bot = SummonedBot.All.Single(b => b.Name == "Лида");
+        var players = SummonedBot.All.Take(6).Select((b, i) => new PlayerInfoView(b.Id, i, i == 0, null, false, 5)).ToArray();
+        var view = new PlayerView(Guid.Empty, 1, Phase.Discussion, 3, 4, DiscussionMode.FreeChat, board,
+            [new(0, []), new(1, ["orig_0550"]), new(2, []), new(3, group)], 0, players,
+            new(bot.Id, Role.Detective, [], [new(3, "zhizha_0179", true)]), null, 0, null, null, null, null, [], [], null);
+        var mind = BotMind.Neutral with { Personality = bot.Traits };
+        var theory = BotPlayer.Theory(view, tags, mind)!;
+        var reading = tags.AtTable(view, bot.Traits);
+        foreach (var e in theory.Explanations)
+            output.WriteLine($"{tags.NameOf(e.Hint)} → {e.Card} {e.Kind} {e.SecondCard}: " + string.Join(", ", board.SelectMany(r => r.Cards)
+                .OrderByDescending(c => reading.Similarity(e.Hint, c)).Take(4).Select(c => $"{tags.NameOf(c)} {reading.Similarity(e.Hint, c):F3}")));
+        output.WriteLine(string.Join(",", theory.Best));
+        var draft = BotPlayer.Say(view, new Random(2), tags, mind)!.Value.Text;
+        output.WriteLine(draft);
+        var focus = SummonedSpeech.DiscussionFocus(draft, board, view.Hints, 3, bot.Number, "zhizha_0179");
+        var speech = SummonedSpeech.RenderPlan(bot, focus, focus.Cards.ToDictionary(c => c.Id, c => tags.NameOf(c.Id)!), 3);
+        output.WriteLine(speech);
+        focus.Readings.Select(r => r.Letter).Should().BeEquivalentTo(group);
+        speech.Split("бонсай").Should().HaveCount(2);
+        speech.Split("кирпич").Should().HaveCount(2);
+        speech.Should().Contain("по цвету подходит и другая карта");
+        theory.Best.Should().Equal("orig_0670", "orig_0142", "orig_0090", "orig_0257");
+        foreach (var hint in new[] { "orig_0206", "zhizha_0179" })
+        {
+            var link = theory.Explanations.Single(e => e.Hint == hint);
+            link.Card.Should().Be("orig_0670");
+            link.PossibleLink!.Card.Should().Be(soap);
+            link.PossibleLink.InVersion.Should().BeTrue();
+            link.PossibleLink.Reason.Should().Contain("цветок").And.Contain("растение");
+            reading.Similarity(hint, soap).Should().BeGreaterThan(.05);
+            tags.AtBoard(board, bot.Traits, [new(3, [hint, hint])], 3).RepeatedDetail(hint, soap).Should().BeNull();
+            tags.AtTable(view, bot.Traits with { Details = 0 }).RepeatedDetail(hint, soap).Should().BeNull();
+        }
+        var reordered = view with { Hints = [.. view.Hints.Take(3), new(3, group.Reverse().ToArray())] };
+        BotPlayer.Theory(reordered, tags, mind)!.Best.Should().Equal(theory.Best);
+    }
+
     private static CardTags Catalog()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

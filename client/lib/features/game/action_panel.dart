@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -1138,35 +1140,46 @@ class RoleReveal extends StatefulWidget {
   State<RoleReveal> createState() => _RoleRevealState();
 }
 
-class _RoleRevealState extends State<RoleReveal> {
-  late bool _open = widget.open;
+class _RoleRevealState extends State<RoleReveal> with SingleTickerProviderStateMixin {
+  late final _flip = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 480),
+    value: widget.open ? 1 : 0,
+  );
+
+  void _turn() {
+    final hide = _flip.status == AnimationStatus.forward || _flip.isCompleted;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _flip.value = hide ? 0 : 1;
+    } else if (hide) {
+      _flip.reverse();
+    } else {
+      _flip.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _flip.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final killer = isKillerTeam(widget.role);
     final w = widget.width;
-    final card = GestureDetector(
-        key: const Key('role-card'),
-        onTap: () => setState(() => _open = !_open),
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 400),
-          transitionBuilder: (child, animation) => ScaleTransition(
-            scale: Tween<double>(begin: 0.85, end: 1).animate(animation),
-            child: FadeTransition(opacity: animation, child: child),
-          ),
-          child: Container(
-            key: ValueKey(_open),
-            foregroundDecoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: _open ? Border.all(color: killer ? AppColors.redBright : AppColors.ice, width: 2) : null,
-            ),
-            child: AppImage(_open ? roleImage(widget.role) : 'role_back', width: w, height: w * 1.42, radius: 18),
-          ),
-        ),
-      );
     final align = widget.horizontal ? TextAlign.start : TextAlign.center;
-    final texts = <Widget>[
-      if (!_open) ...[
+    final cross = widget.horizontal ? CrossAxisAlignment.start : CrossAxisAlignment.center;
+    final back = AppImage('role_back', width: w, height: w * 1.42, radius: 18);
+    final front = DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: killer ? AppColors.redBright : AppColors.ice, width: 2),
+      ),
+      child: AppImage(roleImage(widget.role), width: w, height: w * 1.42, radius: 18),
+    );
+    final prompt = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: cross, children: [
         Text('ВАША РОЛЬ', style: heading(24, color: AppColors.ice, spacing: 2)),
         const SizedBox(height: 6),
         Text(
@@ -1174,21 +1187,52 @@ class _RoleRevealState extends State<RoleReveal> {
           textAlign: align,
           style: const TextStyle(fontSize: 15, color: AppColors.muted, height: 1.5),
         ),
-      ] else ...[
+    ]);
+    final description = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: cross, children: [
         Text(T.role(widget.role).toUpperCase(), style: heading(32, color: killer ? AppColors.redSoft : AppColors.ice, spacing: 3)),
         const SizedBox(height: 6),
         Text(T.roleHints[widget.role] ?? '', textAlign: align, style: const TextStyle(fontSize: 15, height: 1.5)),
         if (widget.footer != null) ...[const SizedBox(height: 14), widget.footer!],
-      ],
-    ];
-    if (widget.horizontal) {
-      return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
-        card,
-        const SizedBox(width: 24),
-        Flexible(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: texts)),
-      ]);
-    }
-    return Column(mainAxisSize: MainAxisSize.min, children: [card, const SizedBox(height: 16), ...texts]);
+    ]);
+    return AnimatedBuilder(
+      animation: _flip,
+      builder: (context, _) {
+        final t = Curves.easeInOutCubic.transform(_flip.value);
+        final open = t >= .5;
+        // Keep both faces laid out and decoded. Only the visible face participates
+        // in painting and accessibility. The tap target stays still, even edge-on.
+        final card = Semantics(
+          button: true,
+          label: open ? 'Скрыть роль' : 'Открыть роль',
+          child: GestureDetector(
+            key: const Key('role-card'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _turn,
+            child: Transform(
+              key: const Key('role-turn'),
+              alignment: Alignment.center,
+              transformHitTests: false,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, .0012)
+                ..rotateY(math.pi * (open ? t - 1 : t)),
+              child: IndexedStack(index: open ? 1 : 0, children: [back, front]),
+            ),
+          ),
+        );
+        final text = Opacity(
+          opacity: (2 * t - 1).abs(),
+          child: IndexedStack(
+            index: open ? 1 : 0,
+            alignment: widget.horizontal ? Alignment.centerLeft : Alignment.topCenter,
+            children: [prompt, description],
+          ),
+        );
+        if (widget.horizontal) {
+          return Row(children: [card, const SizedBox(width: 24), Expanded(child: text)]);
+        }
+        return Column(mainAxisSize: MainAxisSize.min, children: [card, const SizedBox(height: 16), text]);
+      },
+    );
   }
 }
 

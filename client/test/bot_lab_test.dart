@@ -41,6 +41,8 @@ void main() {
             'explanations': [
               {'hint': 'orig_0010', 'round': 1, 'card': 'orig_0001', 'secondCard': 'orig_0003', 'kind': 'direct', 'with': null, 'lift': 2.4},
               {'hint': 'orig_0011', 'round': 2, 'kind': 'none', 'possibleLink': {'card': 'orig_0002', 'inVersion': false, 'reason': 'общий цвет'}},
+              {'hint': 'orig_0002', 'round': 3, 'card': 'orig_0001', 'kind': 'direct', 'lift': 2.1,
+                'possibleLink': {'card': 'orig_0003', 'inVersion': true, 'reason': 'на карте «нож» — цветок'}},
             ],
             'rows': [
               {
@@ -156,6 +158,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('корона — указывает на «клетка» и «нож» ×2.4'), findsOneWidget);
       expect(find.text('шляпа — возможная альтернатива «роза». общий цвет'), findsOneWidget);
+      expect(find.text('роза — указывает на «клетка» ×2.1\nДополнительно — на карте «нож» — цветок'), findsOneWidget);
       expect(find.text('По своей версии — «роза». С учётом мнений игроков голосует за «клетка».'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

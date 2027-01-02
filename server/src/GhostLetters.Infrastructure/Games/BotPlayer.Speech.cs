@@ -314,7 +314,7 @@ public static partial class BotPlayer
             var linked = view.Hints.SelectMany(h => h.Cards.Select((id, i) => (Id: id, h.Round, Number: i + 1)))
                 .Where(h => HintWeight(h.Id, card) > (Classic ? .01 : RevealFallback)).OrderByDescending(h => HintWeight(h.Id, card)).Take(2).ToList();
             if (exclude) linked.Clear();
-            var links = linked.Select(h => $"{BotDiscussion.HintRef(h.Round, h.Number)} → {Where(target, column)}: {Connection(h.Id, card)}.").ToList();
+            var readings = linked.Select(h => (h.Id, h.Round, Target: card)).ToList();
             if (!Classic && !exclude && !KillerTeam && Theory() is { } theory)
             {
                 // Voice the current batch in the context of the whole solution. Unexplained
@@ -324,13 +324,35 @@ public static partial class BotPlayer
                 {
                     var (r, c) = Position(e.Card!);
                     if (r < 0 || BestColumn(r, null) != c) continue;
-                    var hintRef = OutshoneHint(e.Round, e.Hint);
-                    var reason = Connection(e.Hint, e.Card!);
-                    links.Add($"{hintRef} → {Where(r, c)}: {reason}.");
-                    thoughts.Add(new Thought(ThoughtKind.Link, Where(r, c), Why: reason, Hint: hintRef));
+                    readings.Add((e.Hint, e.Round, e.Card!));
                 }
             }
-            thoughts.AddRange(linked.Select(h => new Thought(ThoughtKind.Link, Where(target, column), Why: Connection(h.Id, card), Hint: BotDiscussion.HintRef(h.Round, h.Number))));
+            var links = new List<string>();
+            foreach (var group in readings.GroupBy(h => (h.Round, h.Target)))
+            {
+                var (r, c) = Position(group.Key.Target);
+                var at = Where(r, c);
+                var ids = group.Select(h => h.Id).Distinct().ToList();
+                var refs = ids.Select(id => OutshoneHint(group.Key.Round, id)).ToList();
+                var reason = Connection(ids[0], group.Key.Target);
+                if (ids.Count > 1)
+                {
+                    var reasons = ids.Select(id =>
+                    {
+                        var why = Connection(id, group.Key.Target).Split(';')[0];
+                        var prefix = $"на карте «{tags.NameOf(id)}» — ";
+                        return why.StartsWith(prefix, StringComparison.Ordinal) ? why[prefix.Length..] : why;
+                    }).Distinct().ToArray();
+                    reason = string.Join(", ", reasons);
+                    if (reasons.All(why => why.StartsWith("по цвету", StringComparison.OrdinalIgnoreCase)) &&
+                        view.Board.SelectMany(row => row.Cards).Any(other => other != group.Key.Target &&
+                            ids.All(id => Sim(id, other) >= .9 * Sim(id, group.Key.Target))))
+                        reason += ". Но по цвету подходит и другая карта";
+                }
+                var hint = refs.Count == 1 ? refs[0] : string.Join(", ", refs.SkipLast(1)) + " и " + refs[^1];
+                links.Add($"{hint} → {at}: {reason}.");
+                thoughts.Add(new Thought(ThoughtKind.Link, at, Why: reason, Hint: hint, Cards: refs.Count > 1 ? refs : null));
+            }
             if (links.Count > 0) opinion += "\n" + string.Join("\n", links);
             else if (!exclude)
             {

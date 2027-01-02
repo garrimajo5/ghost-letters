@@ -425,6 +425,7 @@ public sealed class CardTags
                         matches[card] = new(0,0,signal,0,0,0,true, DetailCue:detail, Context:ContextOf(targets.Count - 1, rivals));
                 }
             }
+            ReadRepeatedDetails(letter, matches);
             if (attention.Color <= 0) return;
             foreach (var cue in tags.Of(letter).Where(t => t.StartsWith("cue-")))
             {
@@ -456,6 +457,36 @@ public sealed class CardTags
             }
         }
 
+        private readonly Dictionary<(string Hint, string Card), string> _repeatedDetails = new();
+
+        // A small detail on the answer can be intentional when several different
+        // subjects point to it together. Never count multiple labels as extra letters.
+        private void ReadRepeatedDetails(string letter, Dictionary<string, Match> matches)
+        {
+            if (details <= 0 || history is null || !tags._meaningWeights.TryGetValue(letter, out var meanings)) return;
+            var batch = history.FirstOrDefault(g => g.Cards.Contains(letter))?.Cards;
+            if (batch is null || batch.Count < 2) return;
+            foreach (var card in matches.Keys.ToArray())
+            {
+                if (!tags._details.TryGetValue(card, out var parts) || parts.Count == 0) continue;
+                var hits = parts.Where(d => d.Weight > 0 && Group(d.Tag) == 0 && !IsMaterial(d.Tag) &&
+                    meanings.GetValueOrDefault(d.Tag) >= .75 && batch.Any(h => h != letter &&
+                        tags._meaningWeights.GetValueOrDefault(h)?.GetValueOrDefault(d.Tag) >= .75)).ToList();
+                if (hits.Count == 0) continue;
+                var score = hits.Max(d => Math.Min(.42, d.Weight * (1.7 + 2.5 * details)) * meanings[d.Tag] /
+                    Math.Sqrt(_board.Count(c => tags._details.GetValueOrDefault(c)?.Any(v => v.Tag == d.Tag) == true)));
+                if (score < .05 || score <= matches[card].Score) continue;
+                _repeatedDetails[(letter, card)] = string.Join(", ", hits.Select(d => d.Label.ToLowerInvariant()).Distinct());
+                matches[card] = new(0, 0, score, 0, 0, 0, true, Context: "деталь подтверждают несколько подсказок");
+            }
+        }
+
+        public string? RepeatedDetail(string hint, string card)
+        {
+            _ = For(hint, card);
+            return _repeatedDetails.GetValueOrDefault((hint, card));
+        }
+
         private static string ContextOf(int rivals, double weighted) => rivals == 0 ? "единственное совпадение на поле" :
             weighted < .6 * rivals ? "конкурирующие совпадения слабее или в почти закрытом ряду" : $"других совпадений: {rivals}";
 
@@ -476,7 +507,53 @@ public sealed class CardTags
                     * tags._specificity.GetValueOrDefault(tag, 1) / Math.Sqrt(prevalence);
                 best = Math.Max(best, strength);
             }
+            // Count a repeated detail once, even if it matches several synonymous tags.
+            if (details > 0 && tags._details.GetValueOrDefault(target)?.Count > 0)
+                foreach (var h in hints)
+                    if (RepeatedDetail(h, target) is not null) best = Math.Max(best, Similarity(h, target));
             return Math.Log(1 + 4 * best);
+        }
+
+        // A clue can have a much stronger primary reading elsewhere. Two independent
+        // attributes of this card, each picked out by a different letter, still count.
+        // Multiple synonyms on one letter and duplicate colour matches cannot stack.
+        public double JointMeaning(string target, IReadOnlyList<string> hints)
+        {
+            if (!tags._graded.Contains(target) || hints.Count < 2) return 0;
+            var features = tags._meaningWeights[target].Where(m => m.Value >= .6 && Group(m.Key) == 0 &&
+                !IsMaterial(m.Key)).ToArray();
+            var signals = new List<(string Letter, string Tag, double Weight)>();
+            foreach (var hint in hints.Distinct())
+            {
+                if (!tags._meaningWeights.TryGetValue(hint, out var meanings)) continue;
+                // A recurring detail can corroborate an independent use or subject
+                // from another letter. Cap it below a primary meaning.
+                if (RepeatedDetail(hint, target) is not null)
+                {
+                    foreach (var part in tags._details[target].Where(d => meanings.GetValueOrDefault(d.Tag) >= .75))
+                    {
+                        var support = hints.Distinct().Where(h => RepeatedDetail(h, target) != null &&
+                            tags._meaningWeights[h].GetValueOrDefault(part.Tag) >= .75).Select(h => Similarity(h, target))
+                            .OrderDescending().Take(2).ToArray();
+                        if (support.Length == 2) signals.Add((hint, part.Tag, Math.Min(.6, support.Sum())));
+                    }
+                }
+                foreach (var (tag, value) in features)
+                {
+                    var strength = meanings.GetValueOrDefault(tag);
+                    if (strength < .75) continue;
+                    var others = _board.Count(c => c != target && tags._meaningWeights.GetValueOrDefault(c)?.GetValueOrDefault(tag) >= .6);
+                    signals.Add((hint, tag, strength * value / Math.Sqrt(1 + others)));
+                }
+            }
+            double best = 0;
+            foreach (var a in signals)
+                foreach (var b in signals)
+                    if (a.Letter != b.Letter && a.Tag != b.Tag &&
+                        tags._meaningWeights[a.Letter].GetValueOrDefault(b.Tag) < .6 &&
+                        tags._meaningWeights[b.Letter].GetValueOrDefault(a.Tag) < .6)
+                        best = Math.Max(best, a.Weight * b.Weight);
+            return Math.Log(1 + 5 * best);
         }
 
         private Match For(string letter, string target)
@@ -558,6 +635,7 @@ public sealed class CardTags
         public LinkKind Kind(string letter, string target) => For(letter, target).Kind;
 
         public string Explain(string letter, string target, bool bluff = false) => Similarity(letter, target) <= 0 ? "явной связи не вижу"
+            : RepeatedDetail(letter, target) is { } parts ? $"на карте «{tags.NameOf(target) ?? target}» — {parts}; {For(letter,target).Context}"
             : For(letter, target).SubjectCue is { } subject ? $"на карте «{tags.NameOf(letter) ?? letter}» — {subject.DepictedPart ?? subject.Label}; {For(letter,target).Context}"
             : For(letter, target).DetailCue is { } d ? $"на карте «{tags.NameOf(letter) ?? letter}» — {d.Label}; {For(letter,target).Context}"
             : For(letter, target).ColorCue is { } hue ? "по цвету: " + FeatureLabel(hue) + (For(letter,target).Context is { } why ? "; " + why : "")
@@ -567,7 +645,7 @@ public sealed class CardTags
             : tags.Explain(letter, target, attention, details, secondary, bluff);
 
         public string? ReasonChip(string letter, string target) => Similarity(letter, target) <= 0 ? null
-            : For(letter, target).DetailCue is not null ? "деталь" : For(letter, target).ColorCue is not null ? "цвет" : For(letter, target).MaterialPair is not null ? "материал"
+            : For(letter, target).DetailCue is not null || RepeatedDetail(letter, target) is not null ? "деталь" : For(letter, target).ColorCue is not null ? "цвет" : For(letter, target).MaterialPair is not null ? "материал"
             : tags.ReasonChip(letter, target, attention, secondary, details);
     }
 

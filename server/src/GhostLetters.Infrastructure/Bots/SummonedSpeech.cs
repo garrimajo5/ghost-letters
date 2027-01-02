@@ -84,7 +84,11 @@ public static partial class SummonedSpeech
         if (linked.Length == 0 && rows.Length == 0) return choices.FirstOrDefault() ?? new(draft, []);
         var pool = current.Length > 0 && !(finalOverview && rows.Length > 0) ? current : linked.Length > 0 ? linked : choices;
         var start = (character + Math.Max(1, round) - 1) % pool.Length;
-        var selected = pool.Skip(start).Concat(pool.Take(start)).GroupBy(f =>
+        // Prefer the complete argument over an isolated report about one's own
+        // letter. Retain the individual edges for the model and its validator.
+        var combined = pool.Where(f => f.Readings.Count > 1).SelectMany(f => f.Readings).ToHashSet();
+        var selected = pool.Skip(start).Concat(pool.Take(start))
+            .Where(f => f.Readings.Count != 1 || !combined.Contains(f.Readings[0])).GroupBy(f =>
             f.Cards.FirstOrDefault(c => c.RevealRound.HasValue)?.Id)
             .Select(g => g.OrderByDescending(f => f.Cards.Any(c => !c.ReportedLetter && c.RevealRound is null)).First())
             .Take(4).ToList();
@@ -111,6 +115,24 @@ public static partial class SummonedSpeech
                 return card.ReportedLetter && card.RevealRound is null ? $"карту «{name}»" : name;
             });
             var clause = lines[i].TrimStart('•', ' ');
+            var arrow = original.IndexOf(" → ", StringComparison.Ordinal);
+            if (arrow > 0)
+            {
+                var sources = SpeechText.CardRef().Matches(original[..arrow]).Select(m => m.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var together = focus.Readings.Where(p => focus.Cards.Any(c => c.Id == p.Letter && sources.Contains(c.Reference)) &&
+                    focus.Cards.Any(c => c.Id == p.Target && original[(arrow + 3)..].StartsWith(c.Reference + ":", StringComparison.OrdinalIgnoreCase))).ToList();
+                if (together.Count > 1)
+                {
+                    var letters = together.Select(p => $"«{names[p.Letter]}»").ToList();
+                    var targetName = names[together[0].Target];
+                    var why = original[(original.IndexOf(':', arrow) + 1)..].Trim();
+                    var subjects = string.Join(", ", letters.SkipLast(1)) + " и " + letters[^1];
+                    var intro = spokenPairs++ == 0 ? "Если взять вместе" : "А если объединить";
+                    lines[i] = $"{intro} {subjects}, я за карту «{targetName}». " +
+                        $"Вот что их связывает — {why.Replace("по цвету: ", "").Replace("по смыслу: ", "")}";
+                    continue;
+                }
+            }
             foreach (var pair in focus.Readings)
             {
                 var letter = names[pair.Letter];

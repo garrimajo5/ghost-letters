@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_letters/features/game/turn_notice.dart';
 import 'package:ghost_letters/models/models.dart';
 
 import 'support/fakes.dart';
@@ -67,6 +68,36 @@ Future<void> tapCta(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('подсказка гаснет, возвращается перед дедлайном и исчезает после хода', (tester) async {
+    final end = DateTime.now().add(const Duration(seconds: 16));
+    Future<void> show(List<String> commands) async {
+      final snap = phaseSnapshot('Mailbox', commands);
+      await tester.pumpWidget(MaterialApp(home: TurnNotice(snapshot: snap.withView(snap.view, end))));
+    }
+    final notice = find.byKey(const Key('turn-notice'));
+    double opacity() => tester.widget<AnimatedOpacity>(
+      find.ancestor(of: notice, matching: find.byType(AnimatedOpacity)).first,
+    ).opacity;
+    await show(['SendLetter']);
+    expect(find.text('Выберите карту и нажмите «Отправить письмо»'), findsOneWidget);
+    expect(opacity(), 1);
+    await tester.pump(const Duration(seconds: 4));
+    await show(['SendLetter']);
+    expect(opacity(), 0);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Осталось 10 секунд'), findsOneWidget);
+    expect(opacity(), 1);
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('Время вышло'), findsOneWidget);
+    await show(['RaiseHand']);
+    expect(notice, findsNothing);
+  });
+  testWidgets('на классическом столе крестик есть на каждой карте сброса', (tester) async {
+    await openGame(tester, phaseSnapshot('Refill', const ['Discard']));
+    expect(find.byKey(const Key('discard-orig_0200')), findsOneWidget);
+    expect(find.byKey(const Key('discard-orig_0201')), findsOneWidget);
+  });
+
   testWidgets('арест и доарест показываются по очереди, без повторов на переподключении', (tester) async {
     final app = await openGame(tester, phaseSnapshot('Voting', const []));
     final first = phaseSnapshot('Voting', const [], finale: {

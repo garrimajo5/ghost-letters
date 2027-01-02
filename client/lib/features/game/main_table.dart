@@ -1339,6 +1339,12 @@ class _FanState extends State<_Fan> {
     );
   }
 
+  Widget _face(String id, double size, double radius) {
+    final image = CardImage(cardId: id, size: size, radius: radius);
+    if (say.active || !screen.view!.can('Discard')) return image;
+    return _DiscardMark(id: id, size: size, selected: screen.selectedHand.contains(id), child: image);
+  }
+
   /// Карту можно вытащить из веера на стол — как настоящую: отпустили над столом — сыграна.
   Widget _draggable(String id, double card, {required bool enabled, required Widget child}) {
     if (!enabled) return child;
@@ -1351,7 +1357,7 @@ class _FanState extends State<_Fan> {
             borderRadius: BorderRadius.circular(11),
             boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 18, offset: Offset(0, 8))],
           ),
-          child: CardImage(cardId: id, size: card * 1.3, radius: 11),
+          child: _face(id, card * 1.3, 11),
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.25, child: child),
@@ -1434,7 +1440,7 @@ class _FanState extends State<_Fan> {
                       ),
                       child: Opacity(
                         opacity: selectable || say.active || !needsMe(v) ? 1 : 0.6,
-                        child: CardImage(cardId: items[i], size: card, radius: 9),
+                        child: _face(items[i], card, 9),
                       ),
                     ),
                   ),

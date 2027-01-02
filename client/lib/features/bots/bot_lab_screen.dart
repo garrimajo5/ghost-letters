@@ -577,7 +577,8 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
 
   String _explanationText(Map e) {
     final hint = _name(e['hint'] as String);
-    if (e['possibleLink'] case final Map link) {
+    final link = e['possibleLink'] as Map?;
+    if (link != null && e['card'] == null) {
       final reading = link['inVersion'] == true ? 'слабо поддерживает' : 'возможная альтернатива';
       return '$hint — $reading «${_name(link['card'] as String)}». ${link['reason']}';
     }
@@ -585,7 +586,8 @@ class _BotLabScreenState extends ConsumerState<BotLabScreen> {
         '${e['card'] == null ? '' : ' «${_name(e['card'] as String)}»'}'
         '${e['secondCard'] == null ? '' : ' и «${_name(e['secondCard'] as String)}»'}'
         '${e['with'] == null ? '' : ' (с «${_name(e['with'] as String)}»)'}'
-        '${e['card'] == null ? '' : ' ×${((e['lift'] as num?) ?? 1).toStringAsFixed(1)}'}';
+        '${e['card'] == null ? '' : ' ×${((e['lift'] as num?) ?? 1).toStringAsFixed(1)}'}'
+        '${link == null ? '' : '\n${link['inVersion'] == true ? 'Дополнительно' : 'Возможная альтернатива'} — ${link['reason']}'}';
   }
 
   Widget _thoughtRow(Map row) {
