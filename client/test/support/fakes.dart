@@ -26,6 +26,12 @@ typedef Call = (String, List<Object?>);
 class FakeApi extends Api {
   FakeApi(super.ref);
 
+  @override
+  Future<({String url, String token, bool canSpeak})> voiceAccess(String gameId) async {
+    calls.add(('voiceAccess', [gameId]));
+    throw StateError('No live voice service in widget tests');
+  }
+
   Json capabilities = {'text': true, 'voice': true};
   Json aiSettings = {'selected': 'openai', 'voiceAllowed': true, 'openAiReady': true,
       'openAiModel': 'gpt-4.1-mini'};

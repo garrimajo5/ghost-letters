@@ -46,6 +46,11 @@ public static partial class SpeechComposer
         var reasons = new HashSet<string>();
         foreach (var t in thoughts)
         {
+            if (t.Kind == ThoughtKind.Link && t.Cards is { Count: > 1 })
+            {
+                parts.Add($"{t.Hint} вместе указывают на {SpeechWords.Acc(t.Card!)} — {SpeechWords.SpokenLabels(t.Why!)}.");
+                continue;
+            }
             // Одна и та же причина дважды подряд («там тоже животные… и там животные») звучит как заевшая пластинка.
             if (t.Kind is ThoughtKind.Check or ThoughtKind.Link && t.Why is { } why0 && !reasons.Add(why0.Split(';')[0].Trim()) && t.Kind == ThoughtKind.Link) continue;
             if (t.Kind == ThoughtKind.Link && links++ > 0 && rng.NextDouble() < .7) continue;

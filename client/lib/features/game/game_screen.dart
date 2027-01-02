@@ -28,6 +28,7 @@ import 'game_sheets.dart';
 import 'game_state.dart';
 import 'game_audio.dart';
 import 'table_theory.dart';
+import 'turn_notice.dart';
 import 'voice_chat.dart';
 
 part 'main_table.dart';
@@ -46,10 +47,17 @@ class GameScreen extends ConsumerStatefulWidget {
 class GameScreenState extends ConsumerState<GameScreen> {
   GameSnapshot? _snap;
 
-  /// Живой голосовой чат партии — создаётся при первом включении.
+  /// Живой голосовой чат партии. При входе к другим людям только слушаем.
   VoiceChat? _voiceChat;
   VoiceChat get voiceChat => _voiceChat ??= VoiceChat(ref.read(apiProvider), widget.gameId)..addListener(_onVoice);
   bool get voiceStarted => _voiceChat != null;
+  void _listenToPlayers() {
+    final snap = _snap;
+    if (snap == null || snap.view.phase == 'Finished') return;
+    if (snap.roster.any((p) => !p.isBot && p.id != snap.view.me?.id)) {
+      unawaited(voiceChat.listen());
+    }
+  }
   String _speakingKey = '';
 
   /// Кто говорит вслух — подсвечиваем места; стол перестраиваем, только когда это поменялось.
@@ -270,6 +278,7 @@ class GameScreenState extends ConsumerState<GameScreen> {
 
   Future<void> _resync() async {
     _audioBaseline = true;
+    _listenToPlayers();
     try {
       await _realtime.resync();
     } catch (_) {
@@ -284,6 +293,7 @@ class GameScreenState extends ConsumerState<GameScreen> {
       // Снимок — сразу, чтобы обновления по хабу, пришедшие во время загрузки чата, не терялись.
       final current = _snap;
       setState(() => _snap = current != null && current.view.version > snap.view.version ? current : snap);
+      _listenToPlayers();
 
       _audio.baseline(_snap!.view, _snap!.deadline);
       _audioBaseline = false;
@@ -742,7 +752,28 @@ class GameScreenState extends ConsumerState<GameScreen> {
 
     return Stack(fit: StackFit.expand, children: [
       _buildTable(context, snap),
+      TurnNotice(snapshot: snap),
       ArrestNotice(key: ValueKey(snap.view.gameId), snapshot: snap),
+      if (_voiceChat case final voice?)
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: ListenableBuilder(
+            listenable: voice,
+            builder: (context, _) => !voice.playbackBlocked
+                ? const SizedBox.shrink()
+                : SafeArea(
+                    child: Center(
+                      child: FilledButton.icon(
+                        onPressed: voice.resumePlayback,
+                        icon: const Icon(Icons.volume_up),
+                        label: const Text('Включить звук игроков'),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
     ]);
   }
 
@@ -1971,19 +2002,19 @@ class _VoiceButton extends StatelessWidget {
       builder: (context, _) {
         final (icon, color, hint) = !voice.joined
             ? (voice.connecting ? Icons.hourglass_top : Icons.mic_off, voice.connecting ? AppColors.ice : AppColors.redBright,
-                voice.error ?? 'Подключиться к голосовому чату. Микрофон включится, когда вам дадут слово')
-            : !voice.canSpeak
-                ? (Icons.mic_off, AppColors.redBright, 'Вас не слышно: слово не у вас. Удержание — выйти из голосового чата')
+                voice.error ?? 'Подключиться к голосовому чату и включить микрофон, когда дадут слово')
+            : voice.live
+                ? (Icons.mic, AppColors.believed, 'Микрофон включён. Нажмите, чтобы выключить')
                 : voice.micWanted
-                    ? (Icons.mic, AppColors.believed, 'Вас слышат. Нажмите, чтобы выключить микрофон')
-                    : (Icons.mic_off, AppColors.redBright, 'Слово у вас, микрофон выключен — нажмите, чтобы говорить');
+                    ? (Icons.mic_none, AppColors.amber, 'Микрофон включится, когда можно говорить. Нажмите, чтобы отменить')
+                    : (Icons.headphones, AppColors.ice, voice.error ?? 'Слушаете игроков. Нажмите, чтобы включить микрофон, удерживайте для выхода');
         return Tooltip(
           message: hint,
           child: InkWell(
             key: const Key('voice-chat'),
             onTap: voice.connecting
                 ? null
-                : () => voice.joined ? (voice.canSpeak ? voice.toggleMic() : null) : voice.join(),
+                : () => voice.joined ? voice.toggleMic() : voice.join(microphone: true),
             onLongPress: voice.joined ? voice.leave : null,
             borderRadius: BorderRadius.circular(14),
             child: Container(
@@ -2061,6 +2092,43 @@ void _toggleHand(GameScreenState screen, String c, int limit) {
   screen.refresh();
 }
 
+/// The top left corner stays visible even in the overlapping fan.
+class _DiscardMark extends StatelessWidget {
+  const _DiscardMark({required this.id, required this.size, required this.selected, required this.child});
+
+  final String id;
+  final double size;
+  final bool selected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final diameter = (size * .27).clamp(15.0, 27.0);
+    return Semantics(
+      label: 'Карта для сброса',
+      selected: selected,
+      child: Stack(children: [
+        child,
+        Positioned(
+          top: 3, left: 3,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              key: Key('discard-$id'),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? AppColors.redBright : const Color(0xFFD32F3D),
+                border: Border.all(color: Colors.white, width: 1.2),
+                boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1))],
+              ),
+              child: SizedBox.square(dimension: diameter, child: Icon(Icons.close_rounded, color: Colors.white, size: diameter * .84)),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class _Hand extends StatelessWidget {
   const _Hand({required this.screen});
 
@@ -2097,7 +2165,10 @@ class _Hand extends StatelessWidget {
                       width: screen.selectedHand.contains(c) ? 3 : 1,
                     ),
                   ),
-                  child: Opacity(opacity: selectable || !needsMe(v) ? 1 : 0.6, child: CardImage(cardId: c, size: size, radius: 10)),
+                  child: v.can('Discard')
+                      ? _DiscardMark(id: c, size: size, selected: screen.selectedHand.contains(c),
+                          child: CardImage(cardId: c, size: size, radius: 10))
+                      : Opacity(opacity: selectable || !needsMe(v) ? 1 : 0.6, child: CardImage(cardId: c, size: size, radius: 10)),
                 ),
               ),
           ],

@@ -83,6 +83,8 @@ public static partial class BotPlayer
             var hintList = view.Hints.OrderBy(h => h.Round).SelectMany(h => h.Cards.Select(c => (Card: c, h.Round)))
                 .Where(h => !onBoard.Contains(h.Card)).ToList();
             var hintCards = hintList.Select(h => h.Card).ToList();
+            var grouped = t.TheoryVersions && t.TheoryCombo > 0 &&
+                hintList.GroupBy(h => h.Round).Any(g => g.Select(x => x.Card).Distinct().Count() >= 2);
             var beta = Beta;
             var sizes = view.Board.Select(b => b.Cards.Count).ToArray();
 
@@ -101,7 +103,8 @@ public static partial class BotPlayer
                 Normalize(full, beta, out var b);
                 for (var i = 0; i < cards.Count; i++) before[cards[i]] = b[i];
                 Normalize(noHints, beta, out var p);
-                logPrior[r] = p.Select((x, i) => Math.Log(Math.Max(1e-9, x)) + _reading.ThemeLogEvidence(cards[i], hintCards)).ToArray();
+                logPrior[r] = p.Select((x, i) => Math.Log(Math.Max(1e-9, x)) + _reading.ThemeLogEvidence(cards[i], hintCards)
+                    + (grouped ? _reading.JointMeaning(cards[i], hintCards) : 0)).ToArray();
             }
 
             // d[h][r][i]: насколько подсказка h выделяет карту i в ряду r — тем же тонким чтением, что и без теории.
@@ -261,7 +264,12 @@ public static partial class BotPlayer
                     remaining.RemoveAll(similar.Contains);
                     var hits = view.Board.Select(row => row.Cards.Select(c => reading.Targets(first).Contains(c)
                         && similar.All(h => reading.Targets(h).Contains(c))).ToArray()).ToArray();
-                    if (hits.Count(row => row.Any(hit => hit)) > 1) themeGroups.Add((similar.Count + 1, hits));
+                    // Repeating a colour highlights the colour, but does not mean
+                    // every object of that colour is true in a separate row.
+                    if (hits.Count(row => row.Any(hit => hit)) > 1 && reading.Targets(first).Any(c =>
+                            _reading.Kind(first, c) != CardTags.LinkKind.Surface ||
+                            similar.Any(h => _reading.Kind(h, c) != CardTags.LinkKind.Surface)))
+                        themeGroups.Add((similar.Count + 1, hits));
                 }
             }
 
@@ -378,7 +386,14 @@ public static partial class BotPlayer
                 var repeated = explained.Contains(card) && (secondCard is null || explained.Contains(secondCard));
                 var kind = viaCombo ? "combo" : secondCard is null && intent[j] == card ? "intent" : repeated ? "confirm" : "direct";
                 var with = viaCombo && comboWith[j][bestRow][bestPick[bestRow]] is >= 0 and var k ? hintCards[k] : null;
-                explanations.Add(new HintExplanation(hintCards[j], hintList[j].Round, card, kind, with, bestLift) { SecondCard = secondCard });
+                var clue = hintCards[j];
+                var detail = onBoard.Where(c => c != card && c != secondCard && _reading.RepeatedDetail(clue, c) != null)
+                    .OrderByDescending(c => _reading.Similarity(clue, c)).ThenBy(c => c).FirstOrDefault();
+                explanations.Add(new HintExplanation(clue, hintList[j].Round, card, kind, with, bestLift) {
+                    SecondCard = secondCard,
+                    PossibleLink = detail is null ? null : new(detail, _reading.Explain(clue, detail),
+                        view.Board.Select((row, r) => row.Cards[bestPick[r]]).Contains(detail))
+                });
                 explained.Add(card);
                 if (secondCard is not null) explained.Add(secondCard);
             }
