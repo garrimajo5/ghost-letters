@@ -92,6 +92,8 @@ class GameScreenState extends ConsumerState<GameScreen> {
   /// Мои подозрения из заметок: id игрока → от −2 (точно чист) до 2 (это он!).
   final suspicion = <String, int>{};
   final chat = <ChatMessage>[];
+  // Only hub events are live. History may arrive after the table is already visible.
+  final liveChatIds = <String>{};
   final chatChanges = ValueNotifier<int>(0);
 
   /// Ход мысли ботов у доски улик (канал table) — отдельно от чата: без звука и счётчика.
@@ -231,6 +233,7 @@ class GameScreenState extends ConsumerState<GameScreen> {
           m.authorId != view?.me?.id && DateTime.now().difference(m.createdAt).abs() < const Duration(seconds: 10)) {
         ref.read(soundProvider).play(Sfx.chat);
       }
+      liveChatIds.add(m.id);
       chat.add(m);
       if (readable && !chatDocked && !_chatOpen) unread++;
       chatChanges.value++;

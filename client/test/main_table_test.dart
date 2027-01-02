@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -46,10 +47,15 @@ Future<TestApp> _open(WidgetTester tester, Size size,
 
 class _RecordedVoice extends Voice {
   _RecordedVoice(super.api);
+  final played = <String>[];
+  int stops = 0;
+  @override
+  Future<void> stopPlaying() async { stops++; }
   void Function(Duration)? position;
   void Function()? ended;
   @override
   Future<void> play(String mediaId, {void Function(Duration)? onPosition, void Function()? onComplete}) async {
+    played.add(mediaId);
     position = onPosition;
     ended = onComplete;
   }
@@ -899,6 +905,58 @@ void main() {
     expect(find.byKey(const Key('say-mark-orig_0001')), findsNothing, reason: 'до карты реплика ещё не дошла');
     await tester.pump(const Duration(seconds: 7));
     expect(find.byKey(const Key('say-mark-orig_0001')), findsOneWidget);
+  });
+
+  ChatMessage botClip(String id) => ChatMessage(
+      id: id, channel: 'public', authorId: 'u3', kind: 'voice', text: 'Реплика $id',
+      cardIds: const [], mediaId: id, durationMs: 2000, createdAt: DateTime.now(), round: 4);
+
+  testWidgets('возвращение за стол не озвучивает историю, запись запускается вручную', (tester) async {
+    late _RecordedVoice voice;
+    final app = await _open(tester, phone, voice: (api) => voice = _RecordedVoice(api));
+    final old = botClip('old');
+    app.realtime.chatCtl.add(old);
+    await tester.pump();
+    expect(voice.played, ['old']);
+    app.go('/');
+    await tester.pumpAndSettle();
+    expect(voice.stops, 1);
+    final history = Completer<List<ChatMessage>>();
+    app.api.chatLoad = () => history.future;
+    app.go('/game/g1');
+    await tester.pumpAndSettle();
+    history.complete([botClip('earlier'), old]);
+    await tester.pumpAndSettle();
+    expect(find.text('Марпл: Реплика old'), findsOneWidget);
+    expect(voice.played, ['old']);
+    await tester.tap(find.byTooltip('Чат'));
+    await tester.pumpAndSettle();
+    expect(voice.played, ['old']);
+    await tester.tap(find.byIcon(Icons.play_circle_outline).last);
+    await tester.pumpAndSettle();
+    expect(voice.played, hasLength(2));
+  });
+
+  testWidgets('история не перебивает новую реплику и не повторяет её', (tester) async {
+    late _RecordedVoice voice;
+    final app = await _open(tester, phone, voice: (api) => voice = _RecordedVoice(api));
+    app.go('/');
+    await tester.pumpAndSettle();
+    final history = Completer<List<ChatMessage>>();
+    app.api.chatLoad = () => history.future;
+    app.go('/game/g1');
+    await tester.pumpAndSettle();
+    final live = botClip('live');
+    app.realtime.chatCtl.add(live);
+    await tester.pump();
+    history.complete([botClip('old'), live]);
+    await tester.pump();
+    voice.ended!();
+    await tester.pump(const Duration(seconds: 8));
+    expect(voice.played, ['live']);
+    app.realtime.chatCtl.add(botClip('next'));
+    await tester.pump();
+    expect(voice.played, ['live', 'next']);
   });
 
   testWidgets('голос, печать и указатель ждут одной позиции записи', (tester) async {
