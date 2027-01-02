@@ -2097,6 +2097,7 @@ class _Typing extends ChangeNotifier {
 
   /// Голос бота ждёт тишины: пока в голосовом чате говорит человек, бот «печатает…» и не перебивает.
   ChatMessage? _voiceWaiting;
+  Voice? _botVoice;
   DateTime _lastTalk = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Сколько тишины нужно после человека, прежде чем бот заговорит.
@@ -2144,7 +2145,14 @@ class _Typing extends ChangeNotifier {
       _show(all.lastOrNull, animate: false);
       return;
     }
-    for (final m in fresh) {
+    // History arrives asynchronously. Display its last line silently, without
+    // replacing a live message that arrived while the request was in flight.
+    final incoming = fresh.where((m) => screen.liveChatIds.contains(m.id)).toList();
+    if (incoming.isEmpty && fresh.isNotEmpty && current == null && _queue.isEmpty) {
+      _show(fresh.last, animate: false);
+      return;
+    }
+    for (final m in incoming) {
       if (m.authorId == v.me?.id) {
         // Свою реплику не ждём: показываем сразу.
         _queue.clear();
@@ -2239,12 +2247,14 @@ class _Typing extends ChangeNotifier {
     final duration = m.durationMs ?? 0;
     final start = shown;
     final voice = screen.ref.read(voiceProvider);
+    _botVoice = voice;
     _withAudio = duration > 0;
     // Allow time to fetch the clip. Playback position drives both the words and
     // the pointer, even when playback begins late.
     _voiceUntil = DateTime.now().add(Duration(milliseconds: duration + 5000));
     void released() {
       if (_disposed || current != m) return;
+      _botVoice = null;
       _withAudio = false;
       _voiceUntil = null;
     }
@@ -2364,6 +2374,8 @@ class _Typing extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // Invalidate pending downloads too, so a clip cannot start on the next screen.
+    if (_botVoice case final voice?) unawaited(voice.stopPlaying().catchError((Object _) {}));
     textTicks.dispose();
     _timer?.cancel();
     super.dispose();
